@@ -8,10 +8,12 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.ServiceConnectionHandshakeFailedException
 import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
@@ -28,7 +30,11 @@ import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
 
 private const val TAG = "FirebaseLiveVoiceCall"
-private const val LIVE_MODEL_NAME = "gemini-2.5-flash-native-audio-preview-12-2025"
+
+private val CANDIDATE_MODELS = listOf(
+    "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-preview-12-2025"
+)
 
 @OptIn(PublicPreviewAPI::class)
 class FirebaseLiveVoiceCallBridge(
@@ -66,10 +72,14 @@ class FirebaseLiveVoiceCallBridge(
                 errorMessage = null
             )
 
-            try {
-                withTimeout(30_000L) {
+            var connectedSession: LiveSession? = null
+            var lastHandshakeException: Throwable? = null
+
+            for (modelName in CANDIDATE_MODELS) {
+                try {
+                    Log.d(TAG, "Attempting Live AI connection with model: $modelName")
                     val model = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                        modelName = LIVE_MODEL_NAME,
+                        modelName = modelName,
                         generationConfig = liveGenerationConfig {
                             responseModality = ResponseModality.AUDIO
                             speechConfig = SpeechConfig(voice = Voice(voiceName))
@@ -78,35 +88,73 @@ class FirebaseLiveVoiceCallBridge(
                             text(systemPrompt)
                         }
                     )
-                    val session = model.connect()
-                    activeSession = session
-                    session.startAudioConversation()
+
+                    // withTimeout only guards the initial WebSocket handshake
+                    val session = withTimeout(20_000L) {
+                        model.connect()
+                    }
+                    connectedSession = session
+                    Log.i(TAG, "Successfully connected Live AI session using model: $modelName")
+                    break
+                } catch (e: CancellationException) {
+                    if (e is TimeoutCancellationException) {
+                        Log.w(TAG, "Timeout connecting model $modelName: ${e.message}")
+                        lastHandshakeException = e
+                    } else {
+                        runCatching { closeExistingSessionInternal() }
+                        throw e
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed connecting model $modelName: ${e.message}", e)
+                    lastHandshakeException = e
                 }
+            }
+
+            if (connectedSession == null) {
+                val err = lastHandshakeException
+                val errorMessage = when (err) {
+                    is TimeoutCancellationException -> "Voice call connection timed out. Please try again."
+                    is ServiceConnectionHandshakeFailedException -> {
+                        val detail = err.message ?: "channel closed by server"
+                        "Unable to establish live connection ($detail). Please check internet or try again."
+                    }
+                    else -> err?.localizedMessage ?: "Failed to connect live voice call"
+                }
+                _status.value = SpeakVoiceCallStatus(
+                    connectionState = SpeakCallConnectionState.Error,
+                    isMuted = false,
+                    errorMessage = errorMessage
+                )
+                return
+            }
+
+            activeSession = connectedSession
+            try {
+                connectedSession.startAudioConversation()
                 _status.value = SpeakVoiceCallStatus(
                     connectionState = SpeakCallConnectionState.Live,
                     isMuted = false,
                     errorMessage = null
                 )
-            } catch (e: CancellationException) {
-                if (e is TimeoutCancellationException) {
-                    Log.e(TAG, "Timed out connecting Live AI voice session", e)
-                    runCatching { closeExistingSessionInternal() }
-                    _status.value = SpeakVoiceCallStatus(
-                        connectionState = SpeakCallConnectionState.Error,
-                        isMuted = false,
-                        errorMessage = "Voice call connection timed out. Please try again."
+
+                // Trigger model opening greeting
+                runCatching {
+                    connectedSession.send(
+                        content = content("user") {
+                            text("Hello Shiro! Please start our conversation and greet me in Japanese.")
+                        },
+                        turnComplete = true
                     )
-                } else {
-                    runCatching { closeExistingSessionInternal() }
-                    throw e
+                }.onFailure { e ->
+                    Log.w(TAG, "Failed to send initial greeting trigger: ${e.message}")
                 }
             } catch (throwable: Exception) {
-                Log.e(TAG, "Failed to start Live AI voice session", throwable)
-                runCatching { closeExistingSessionInternal() }
+                Log.e(TAG, "Failed during startAudioConversation", throwable)
+                closeExistingSessionInternal()
                 _status.value = SpeakVoiceCallStatus(
                     connectionState = SpeakCallConnectionState.Error,
                     isMuted = false,
-                    errorMessage = throwable.localizedMessage ?: "Failed to connect live voice call"
+                    errorMessage = throwable.localizedMessage ?: "Failed to start microphone audio stream"
                 )
             }
         }
