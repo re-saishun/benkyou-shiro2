@@ -132,6 +132,7 @@ android {
 
 buildConfig {
 
+    className("CoreBuildConfig")
     packageName = "ua.syt0r.kanji"
 
     buildConfigField("versionCode", AppVersion.versionCode.toLong())

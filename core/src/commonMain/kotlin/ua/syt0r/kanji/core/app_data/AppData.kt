@@ -2,7 +2,7 @@ package ua.syt0r.kanji.core.app_data
 
 import kotlinx.coroutines.Deferred
 import kotlinx.serialization.Serializable
-import ua.syt0r.kanji.BuildConfig
+import ua.syt0r.kanji.CoreBuildConfig
 import ua.syt0r.kanji.core.app_data.data.CharacterRadical
 import ua.syt0r.kanji.core.app_data.data.DetailedJapaneseWord
 import ua.syt0r.kanji.core.app_data.data.FuriganaString
@@ -14,9 +14,9 @@ import ua.syt0r.kanji.core.app_data.db.AppDataDatabase
 
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 
-const val AppDataDatabaseVersion: Long = BuildConfig.appDataDatabaseVersion.toLong()
-const val AppDataDatabaseResourceName: String = BuildConfig.appDataAssetName
-const val AppDataIdDatabaseResourceName: String = BuildConfig.appDataIdAssetName
+const val AppDataDatabaseVersion: Long = CoreBuildConfig.appDataDatabaseVersion.toLong()
+const val AppDataDatabaseResourceName: String = CoreBuildConfig.appDataAssetName
+const val AppDataIdDatabaseResourceName: String = CoreBuildConfig.appDataIdAssetName
 
 interface AppDataDatabaseProvider {
     fun provideAsync(): Deferred<AppDataDatabase>

@@ -1,0 +1,522 @@
+
+3s
+Current runner version: '2.338.2'
+Runner Image Provisioner
+  Hosted Compute Agent
+  Version: 20261111.635
+  Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+  Build Date: 2026-11-11T01:49:01Z
+  Worker ID: {f2f64ba5-23b3-4127-8782-6d7dc6108e5e}
+  Region: centralus
+  Cloud: Azure
+Operating System
+  Ubuntu
+  26.04.1
+  LTS
+Runner Image
+  Image: ubuntu-26.04
+  Version: 20261122.9.1
+  Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+  Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+GITHUB_TOKEN Permissions
+  Contents: write
+  Metadata: read
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+Download action repository 'gradle/actions@v4' (SHA:ed408507eac070d1f99cc633dbcf757c94c7933a)
+Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+Download action repository 'softprops/action-gh-release@v2' (SHA:3bb12739c298aeb8a4eeaf626c5b8d85266b0e65)
+Complete job name: release-android
+1s
+Run actions/checkout@v4
+Syncing repository: re-saishun/benkyou-shiro2
+Getting Git version info
+Temporarily overriding HOME='/home/runner/work/_temp/4b15b8a1-7ac3-441c-90ca-cf7280d5aa25' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+/usr/bin/git config --global --add safe.directory /home/runner/work/benkyou-shiro2/benkyou-shiro2
+Deleting the contents of '/home/runner/work/benkyou-shiro2/benkyou-shiro2'
+Initializing the repository
+Disabling automatic garbage collection
+Setting up auth
+Fetching the repository
+Determining the checkout info
+/usr/bin/git sparse-checkout disable
+/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Checking out the ref
+/usr/bin/git log -1 --format=%H
+1829d5ee67d3bc56739f949c408fc5a1a4b7aaa9
+0s
+Run actions/setup-java@v4
+Warning: setup-java v4 is deprecated and will no longer receive updates. Please migrate to actions/setup-java@v5.
+Installed distributions
+Creating settings.xml with server-id: github
+Writing to /home/runner/.m2/settings.xml
+3s
+Run gradle/actions/setup-gradle@v4
+Merged default JDK locations into /home/runner/.m2/toolchains.xml
+Restore Gradle state from cache
+All Gradle Wrapper jars are valid
+0s
+Run if [ -n "$KEYSTORE" ]; then
+4m 42s
+Run chmod +x gradlew
+Downloading https://services.gradle.org/distributions/gradle-8.7-bin.zip
+...............................................................................................................................
+Unzipping /home/runner/.gradle/wrapper/dists/gradle-8.7-bin/bhs2wmbdwecv87pi65oeuq5iu/gradle-8.7-bin.zip to /home/runner/.gradle/wrapper/dists/gradle-8.7-bin/bhs2wmbdwecv87pi65oeuq5iu
+Set executable permissions for: /home/runner/.gradle/wrapper/dists/gradle-8.7-bin/bhs2wmbdwecv87pi65oeuq5iu/gradle-8.7/bin/gradle
+
+Welcome to Gradle 8.7!
+
+Here are the highlights of this release:
+ - Compiling and testing with Java 22
+ - Cacheable Groovy script compilation
+ - New methods in lazy collection properties
+
+For more details see https://docs.gradle.org/8.7/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.7/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :buildSrc:checkKotlinGradlePluginConfigurationErrors
+> Task :buildSrc:pluginDescriptors
+> Task :buildSrc:processResources NO-SOURCE
+> Task :buildSrc:compileKotlin
+> Task :buildSrc:compileJava NO-SOURCE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:classes UP-TO-DATE
+
+> Task :buildSrc:jar
+:jar: No valid plugin descriptors were found in META-INF/gradle-plugins
+
+> Configure project :app
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build.gradle.kts:32:13: Variable 'debug' is never used
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build.gradle.kts:37:13: Variable 'release' is never used
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build.gradle.kts:142:5: 'configPath: String?' is deprecated. Use `collect.configPath` instead. Warning: the new property is relative to the module directory (not project root)
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build.gradle.kts:143:5: 'excludeFields: Array<String>' is deprecated. Use `export.excludeFields` instead
+
+> Configure project :core
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build.gradle.kts:20:5: Experimental API in the Kotlin Gradle Plugin: No stability guarantees can be provided. The API could get removed in the future without replacement
+Configuration 'fdroidReleaseCompileClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Configuration 'fdroidReleaseRuntimeClasspath' was resolved during configuration time.
+This is a build performance and scalability issue.
+See https://github.com/gradle/gradle/issues/2298
+Run with --info for a stacktrace.
+Setting up dependency for prepareComposeResourcesTaskForAndroidMain
+Setting up dependency for copyNonXmlValueResourcesForAndroidMain
+Setting up dependency for prepareComposeResourcesTaskForCommonMain
+Setting up dependency for copyNonXmlValueResourcesForCommonMain
+Disabling task: injectCrashlyticsMappingFileIdFdroidRelease
+Disabling task: processFdroidReleaseGoogleServices
+Disabling task: mergeFdroidReleaseArtProfile
+Disabling task: expandFdroidReleaseArtProfileWildcards
+Disabling task: compileFdroidReleaseArtProfile
+Disabling task: uploadCrashlyticsMappingFileFdroidRelease
+
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preReleaseBuild UP-TO-DATE
+> Task :app:buildKotlinToolingMetadata
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:writeReleaseAarMetadata
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preFdroidReleaseBuild UP-TO-DATE
+> Task :core:generateReleaseResValues
+> Task :core:generateReleaseResources
+> Task :app:generateFdroidReleaseBuildConfig
+> Task :core:packageReleaseResources
+> Task :core:extractDeepLinksRelease
+> Task :core:processReleaseManifest
+> Task :core:parseReleaseLocalResources
+> Task :core:generateReleaseRFile
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:cleanupLegacyAppAssets
+
+> Task :core:prepareKanjiDojoAssetsForAndroidMain
+Preparing Kanji Dojo Assets for Android at /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/androidMain/composeResources/files...
+Asset ja-JP-Neural2-B.opus not found, downloading
+
+> Task :core:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :core:copyNonXmlValueResourcesForAndroidMain
+> Task :core:prepareComposeResourcesTaskForAndroidMain
+> Task :core:generateResourceAccessorsForAndroidMain
+> Task :app:checkFdroidReleaseAarMetadata
+> Task :app:generateFdroidReleaseResValues FROM-CACHE
+> Task :app:injectCrashlyticsMappingFileIdFdroidRelease SKIPPED
+> Task :app:prepareLibraryDefinitionsFdroidRelease
+> Task :app:processFdroidReleaseGoogleServices SKIPPED
+> Task :app:mapFdroidReleaseSourceSetPaths
+> Task :app:generateFdroidReleaseResources
+
+> Task :core:prepareKanjiDojoAssetsForCommonMain
+Preparing Kanji Dojo Assets for Common at /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/composeResources/files...
+Asset kanji-dojo-data-base-v15.sql not found, downloading
+Generating indonesian_patch.sql...
+
+> Task :app:mergeFdroidReleaseResources
+> Task :app:packageFdroidReleaseResources
+> Task :core:convertXmlValueResourcesForCommonMain
+> Task :core:copyNonXmlValueResourcesForCommonMain
+> Task :core:prepareComposeResourcesTaskForCommonMain
+> Task :core:generateResourceAccessorsForCommonMain
+> Task :core:generateActualResourceCollectorsForAndroidMain
+> Task :core:generateAndroidMainNonAndroidBuildConfig
+> Task :core:generateAndroidReleaseNonAndroidBuildConfig SKIPPED
+> Task :app:parseFdroidReleaseLocalResources
+> Task :app:createFdroidReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksFdroidRelease
+> Task :app:processFdroidReleaseMainManifest
+> Task :app:processFdroidReleaseManifest
+> Task :app:processFdroidReleaseManifestForPackage
+> Task :app:processFdroidReleaseResources
+> Task :app:javaPreCompileFdroidRelease
+> Task :app:extractProguardFiles
+> Task :app:mergeFdroidReleaseJniLibFolders
+> Task :app:checkFdroidReleaseDuplicateClasses
+> Task :core:generateCommonMainUserDataDatabaseInterface
+> Task :core:generateComposeResClass
+> Task :core:generateExpectResourceCollectorsForCommonMain
+> Task :core:generateNonAndroidBuildConfig
+> Task :core:generateReleaseBuildConfig
+> Task :core:convertXmlValueResourcesForAndroidRelease NO-SOURCE
+> Task :core:copyNonXmlValueResourcesForAndroidRelease NO-SOURCE
+> Task :core:prepareComposeResourcesTaskForAndroidRelease NO-SOURCE
+> Task :core:generateResourceAccessorsForAndroidRelease NO-SOURCE
+> Task :core:javaPreCompileRelease FROM-CACHE
+> Task :core:generateCommonMainAppDataDatabaseInterface
+> Task :core:copyReleaseComposeResourcesToAndroidAssets
+> Task :app:mergeFdroidReleaseStartupProfile
+> Task :app:mergeFdroidReleaseShaders
+> Task :app:compileFdroidReleaseShaders NO-SOURCE
+> Task :app:generateFdroidReleaseAssets UP-TO-DATE
+> Task :app:extractFdroidReleaseVersionControlInfo
+> Task :app:processApplicationManifestFdroidReleaseForBundle
+> Task :app:bundleFdroidReleaseResources
+> Task :app:validateSigningFdroidRelease
+> Task :app:writeFdroidReleaseAppMetadata
+> Task :app:writeFdroidReleaseSigningConfigVersions
+> Task :core:extractProguardFiles
+> Task :core:prepareLintJarForPublish
+> Task :core:mergeReleaseJniLibFolders
+> Task :core:mergeReleaseNativeLibs NO-SOURCE
+> Task :core:stripReleaseDebugSymbols NO-SOURCE
+> Task :core:copyReleaseJniLibsProjectAndLocalJars
+> Task :core:extractDeepLinksForAarRelease
+> Task :core:mergeReleaseShaders
+> Task :core:compileReleaseShaders NO-SOURCE
+> Task :core:generateReleaseAssets UP-TO-DATE
+> Task :core:releaseAssetsCopyForAGP NO-SOURCE
+> Task :core:packageReleaseAssets
+> Task :core:prepareReleaseArtProfile
+> Task :core:writeReleaseLintModelMetadata
+> Task :core:copyReleaseJniLibsProjectOnly
+> Task :app:mergeFdroidReleaseNativeLibs
+
+> Task :app:stripFdroidReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so.
+
+> Task :app:extractFdroidReleaseNativeSymbolTables
+> Task :app:mergeFdroidReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:mergeFdroidReleaseArtProfile SKIPPED
+> Task :app:mergeFdroidReleaseAssets
+> Task :app:compressFdroidReleaseAssets
+> Task :core:compileReleaseKotlinAndroid
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/androidMain/kotlin/ua/syt0r/kanji/core/backup/AndroidBackupArchiveHandler.kt:57:18 This declaration needs opt-in. Its usage should be marked with '@kotlinx.serialization.ExperimentalSerializationApi' or '@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/androidMain/kotlin/ua/syt0r/kanji/core/file/PlatformFile.kt:5:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/core/file/PlatformFile.kt:5:1 'expect'/'actual' classes (including interfaces, objects, annotations, enums, and 'actual' typealiases) are in Beta. Consider using the '-Xexpect-actual-classes' flag to suppress this warning. Also see: https://youtrack.jetbrains.com/issue/KT-61573
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/core/svg/SvgPathCreator.kt:44:17 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/core/svg/SvgPathCreator.kt:51:17 'fun relativeQuadraticBezierTo(dx1: Float, dy1: Float, dx2: Float, dy2: Float): Unit' is deprecated. Use relativeQuadraticTo() for consistency with relativeCubicTo().
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/core/sync/SyncManager.kt:54:37 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:7:8 'class UrlAnnotation : AnnotatedString.Annotation' is deprecated. Use LinkAnnotatation.Url(url) instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:24:5 'fun addUrlAnnotation(urlAnnotation: UrlAnnotation, start: Int, end: Int): Unit' is deprecated. Use LinkAnnotation API for links instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:24:38 'constructor(url: String): UrlAnnotation' is deprecated. Use LinkAnnotatation.Url(url) instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:33:5 'fun <R : Any> AnnotatedString.Builder.withAnnotation(urlAnnotation: UrlAnnotation, crossinline block: AnnotatedString.Builder.() -> R): R' is deprecated. Use LinkAnnotation API for links instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:34:25 'constructor(url: String): UrlAnnotation' is deprecated. Use LinkAnnotatation.Url(url) instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUrl.kt:42:5 'fun getUrlAnnotations(start: Int, end: Int): List<AnnotatedString.Range<UrlAnnotation>>' is deprecated. Use LinkAnnotation API instead.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUtils.kt:96:43 Using format strings is discouraged. If the format string is a constant, the corresponding builder-style Kotlin code can be obtained by calling `DateTimeFormat.formatAsKotlinBuilderDsl` on the resulting format.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUtils.kt:97:51 Using format strings is discouraged. If the format string is a constant, the corresponding builder-style Kotlin code can be obtained by calling `DateTimeFormat.formatAsKotlinBuilderDsl` on the resulting format.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ComposeUtils.kt:98:43 Using format strings is discouraged. If the format string is a constant, the corresponding builder-style Kotlin code can be obtained by calling `DateTimeFormat.formatAsKotlinBuilderDsl` on the resulting format.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ui/TinyCircularProgressBar.kt:71:25 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/common/ui/TinyCircularProgressBar.kt:82:48 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/MainScreenViewModel.kt:105:14 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/deck_details/use_case/DeckDetailsCreateLetterGroupsUseCase.kt:101:41 Unchecked cast of 'List<DeckDetailsItemData>' to 'List<DeckDetailsItemData.LetterData>'.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/deck_edit/use_case/LoadDeckEditVocabDataUseCase.kt:113:14 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/deck_picker/DeckPickerScreenUI.kt:191:29 'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/home/HomeViewModel.kt:41:14 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/home/HomeViewModel.kt:73:22 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/home/screen/search/ui/RadicalSearch.kt:210:37 'fun EnterTransition.with(exit: ExitTransition): ContentTransform' is deprecated. Infix fun EnterTransition.with(ExitTransition) has been renamed to togetherWith.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/home/screen/vocab_dashboard/VocabDashboardViewModel.kt:105:14 This declaration is in a preview state and can be changed in a backwards-incompatible manner with a best-effort migration. Its usage should be marked with '@kotlinx.coroutines.FlowPreview' or '@OptIn(kotlinx.coroutines.FlowPreview::class)' if you accept the drawback of relying on preview API
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/info/InfoScreenUI.kt:150:40 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/info/ui/LetterInfoHeadingUI.kt:208:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/sync/SyncScreenViewModel.kt:51:34 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/sync/SyncScreenViewModel.kt:56:42 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/benkyou-shiro2/benkyou-shiro2/core/src/commonMain/kotlin/ua/syt0r/kanji/presentation/screen/main/screen/vocab_card/VocabImportDialog.kt:60:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+
+> Task :core:compileReleaseJavaWithJavac
+> Task :core:bundleLibCompileToJarRelease
+> Task :core:bundleLibRuntimeToJarRelease
+> Task :core:processReleaseJavaRes
+> Task :core:createFullJarRelease
+> Task :core:generateReleaseLintModel
+> Task :app:compileFdroidReleaseKotlin
+> Task :app:compileFdroidReleaseJavaWithJavac
+> Task :app:generateFdroidReleaseLintVitalReportModel
+> Task :app:expandFdroidReleaseArtProfileWildcards SKIPPED
+> Task :app:mergeFdroidReleaseGeneratedProguardFiles
+> Task :app:processFdroidReleaseJavaRes
+> Task :core:extractReleaseAnnotations
+> Task :core:mergeReleaseGeneratedProguardFiles
+> Task :core:mergeReleaseConsumerProguardFiles
+> Task :core:mergeReleaseJavaResource
+> Task :app:mergeFdroidReleaseJavaResource
+> Task :core:syncReleaseLibJars
+> Task :core:bundleReleaseLocalLintAar
+> Task :core:generateReleaseLintVitalModel
+> Task :core:exportReleaseConsumerProguardFiles
+
+ERROR: /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar: R8: Type ua.syt0r.kanji.BuildConfig is defined multiple times: /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar:ua/syt0r/kanji/BuildConfig.class, /home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build/intermediates/javac/fdroidRelease/compileFdroidReleaseJavaWithJavac/classes/ua/syt0r/kanji/BuildConfig.class
+> Task :app:minifyFdroidReleaseWithR8 FAILED
+
+
+FAILURE: Build failed with an exception.
+> Task :core:lintVitalAnalyzeRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1795882762109.json
+
+* What went wrong:
+98 actionable tasks: 96 executed, 2 from cache
+Execution failed for task ':app:minifyFdroidReleaseWithR8'.
+> A failure occurred while executing com.android.build.gradle.internal.tasks.R8Task$R8Runnable
+   > Compilation failed to complete, origin: /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar:ua/syt0r/kanji/BuildConfig.class
+
+* Try:
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:minifyFdroidReleaseWithR8'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:130)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:282)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:128)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:200)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:195)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:157)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.operations.DefaultBuildOperationExecutor.call(DefaultBuildOperationExecutor.java:73)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:80)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:463)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:380)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing com.android.build.gradle.internal.tasks.R8Task$R8Runnable
+	at org.gradle.workers.internal.DefaultWorkerExecutor$WorkItemExecution.waitForCompletion(DefaultWorkerExecutor.java:287)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.lambda$waitForItemsAndGatherFailures$2(DefaultAsyncWorkTracker.java:130)
+	at org.gradle.internal.Factories$1.create(Factories.java:31)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLocks(DefaultWorkerLeaseService.java:336)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLocks(DefaultWorkerLeaseService.java:319)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLock(DefaultWorkerLeaseService.java:324)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:126)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:92)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForAll(DefaultAsyncWorkTracker.java:78)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForCompletion(DefaultAsyncWorkTracker.java:66)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:252)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:157)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+	at org.gradle.internal.operations.DefaultBuildOperationExecutor.run(DefaultBuildOperationExecutor.java:68)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:229)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:212)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:195)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:162)
+	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:105)
+	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:59)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:56)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:200)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:195)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:157)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.operations.DefaultBuildOperationExecutor.call(DefaultBuildOperationExecutor.java:73)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:56)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:41)
+	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:74)
+	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:50)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:28)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:67)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:37)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:61)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:26)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:67)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:45)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:40)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:29)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeAndStoreInCache(BuildCacheStep.java:145)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$4(BuildCacheStep.java:101)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$5(BuildCacheStep.java:101)
+	at org.gradle.internal.Try$Success.map(Try.java:164)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithCache(BuildCacheStep.java:85)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$0(BuildCacheStep.java:74)
+	at org.gradle.internal.Either$Left.fold(Either.java:115)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:73)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:48)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:76)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:54)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:54)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:36)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:65)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:36)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:106)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:55)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:64)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:43)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:125)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:56)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:289)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:48)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:35)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:61)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:127)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:200)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:195)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:157)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.operations.DefaultBuildOperationExecutor.call(DefaultBuildOperationExecutor.java:73)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:80)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:463)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:380)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: com.android.tools.r8.CompilationFailedException: Compilation failed to complete, origin: /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar:ua/syt0r/kanji/BuildConfig.class
+	at Version.fakeStackEntry(Version_8.5.35.java:0)
+	at com.android.tools.r8.T.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:5)
+	at com.android.tools.r8.internal.to.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:82)
+	at com.android.tools.r8.internal.to.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:32)
+	at com.android.tools.r8.internal.to.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:31)
+	at com.android.tools.r8.R8.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:79)
+	at com.android.tools.r8.R8.run(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:3)
+	at com.android.builder.dexing.R8Tool.runR8(r8Tool.kt:332)
+	at com.android.build.gradle.internal.tasks.R8Task$Companion.shrink(R8Task.kt:782)
+	at com.android.build.gradle.internal.tasks.R8Task$R8Runnable.execute(R8Task.kt:856)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:63)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:66)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:62)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:100)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:62)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:200)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:195)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:157)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.operations.DefaultBuildOperationExecutor.call(DefaultBuildOperationExecutor.java:73)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:59)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:174)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:187)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:120)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:162)
+	at org.gradle.internal.Factories$1.create(Factories.java:31)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:264)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:128)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:133)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:157)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:126)
+	... 2 more
+Caused by: com.android.tools.r8.internal.g: Type ua.syt0r.kanji.BuildConfig is defined multiple times: /home/runner/work/benkyou-shiro2/benkyou-shiro2/core/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar:ua/syt0r/kanji/BuildConfig.class, /home/runner/work/benkyou-shiro2/benkyou-shiro2/app/build/intermediates/javac/fdroidRelease/compileFdroidReleaseJavaWithJavac/classes/ua/syt0r/kanji/BuildConfig.class
+	at com.android.tools.r8.internal.x50.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:21)
+	at com.android.tools.r8.internal.LY.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:54)
+	at com.android.tools.r8.internal.LY.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:10)
+	at com.android.tools.r8.internal.LY.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:6)
+	at com.android.tools.r8.graph.p4$a.d(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:6)
+	at com.android.tools.r8.dex.c.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:95)
+	at com.android.tools.r8.dex.c.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:44)
+	at com.android.tools.r8.dex.c.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:9)
+	at com.android.tools.r8.R8.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:110)
+	at com.android.tools.r8.R8.b(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:1)
+	at com.android.tools.r8.internal.to.a(R8_8.5.35_9c55004e7c41a17b1ed47c4e1952cb6778b3dac6afb6afc113a2737c3cde13e0:28)
+	... 34 more
+
+
+BUILD FAILED in 4m 41s
+Error: Process completed with exit code 1.

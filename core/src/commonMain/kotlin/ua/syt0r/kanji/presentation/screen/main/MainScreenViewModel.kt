@@ -23,7 +23,7 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
-import ua.syt0r.kanji.BuildConfig
+import ua.syt0r.kanji.CoreBuildConfig
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.AccountManager
 import ua.syt0r.kanji.core.ApiRequestIssue
@@ -70,7 +70,7 @@ class MainScreenViewModel(
         }
 
         viewModelScope.launch {
-            val currentVersion = BuildConfig.versionName
+            val currentVersion = CoreBuildConfig.versionName
             val showVersionNotification = appPreferences
                 .lastAppVersionWhenChangesDialogShown.get() != currentVersion
             if (!showVersionNotification) return@launch

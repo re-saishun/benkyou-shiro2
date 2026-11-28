@@ -49,7 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import ua.syt0r.kanji.BuildConfig
+import ua.syt0r.kanji.CoreBuildConfig
 import ua.syt0r.kanji.PlatformFeature
 import ua.syt0r.kanji.presentation.common.AppDropdownMenu
 import ua.syt0r.kanji.presentation.common.AppDropdownMenuItem
@@ -122,7 +122,7 @@ fun AboutScreenUI(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = resolveString { about.version(BuildConfig.versionName) },
+                        text = resolveString { about.version(CoreBuildConfig.versionName) },
                         style = MaterialTheme.typography.labelLarge,
                         color = appColors.accent
                     )
