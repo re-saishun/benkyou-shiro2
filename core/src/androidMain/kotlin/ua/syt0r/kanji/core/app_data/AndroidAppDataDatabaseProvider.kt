@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -34,7 +35,7 @@ class AndroidAppDataDatabaseProvider(
     private val appPreferences: PreferencesContract.AppPreferences
 ) : AppDataDatabaseProvider {
 
-    private val coroutineScope = CoroutineScope(context = Dispatchers.IO)
+    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dbCache = ConcurrentHashMap<PreferencesContentLanguage, Deferred<AppDataDatabase>>()
 
     override fun provideAsync(): Deferred<AppDataDatabase> = coroutineScope.async {
@@ -43,11 +44,25 @@ class AndroidAppDataDatabaseProvider(
     }
 
     override fun provideAsync(language: PreferencesContentLanguage): Deferred<AppDataDatabase> {
-        return dbCache.getOrPut(language) {
-            coroutineScope.async {
+        val existing = dbCache[language]
+        if (existing != null && !existing.isCancelled) {
+            return existing
+        }
+        val deferred = coroutineScope.async {
+            try {
                 getExistingDatabaseIfUpdated(language) ?: createNewDatabase(language)
+            } catch (t: Throwable) {
+                dbCache.remove(language)
+                throw t
             }
         }
+        val raced = dbCache.putIfAbsent(language, deferred)
+        if (raced != null && !raced.isCancelled) {
+            deferred.cancel()
+            return raced
+        }
+        dbCache[language] = deferred
+        return deferred
     }
 
     private fun getDbName(language: PreferencesContentLanguage): String {
@@ -66,6 +81,7 @@ class AndroidAppDataDatabaseProvider(
             val legacyFile = context.getDatabasePath(LegacyDatabaseName)
             if (legacyFile.exists()) {
                 withContext(Dispatchers.IO) {
+                    dbFile.parentFile?.mkdirs()
                     Files.copy(legacyFile.toPath(), dbFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
             }
@@ -101,6 +117,7 @@ class AndroidAppDataDatabaseProvider(
         Logger.d("Creating new database for $language, isDeleted[$isDeleted]")
 
         val targetDbFile = context.getDatabasePath(dbName)
+        targetDbFile.parentFile?.mkdirs()
         val targetPath = targetDbFile.toPath()
 
         // If English database already exists on device, copy from it; otherwise copy from assets
@@ -110,13 +127,13 @@ class AndroidAppDataDatabaseProvider(
                 Files.copy(enDbFile.toPath(), targetPath, StandardCopyOption.REPLACE_EXISTING)
             }
         } else {
-            val databaseResourcePath = Res.getUri("files/$AppDataDatabaseResourceName")
-                .removePrefix("file:///android_asset/")
+            val databaseResourcePath = resolveAssetPath(AppDataDatabaseResourceName)
             Logger.d("databaseResourcePath[$databaseResourcePath]")
 
-            val input = context.assets.open(databaseResourcePath)
             withContext(Dispatchers.IO) {
-                Files.copy(input, targetPath, StandardCopyOption.REPLACE_EXISTING)
+                context.assets.open(databaseResourcePath).use { input ->
+                    Files.copy(input, targetPath, StandardCopyOption.REPLACE_EXISTING)
+                }
             }
         }
 
@@ -136,18 +153,16 @@ class AndroidAppDataDatabaseProvider(
         Logger.d("Applying Indonesian patch to ${dbFile.name}")
         withContext(Dispatchers.IO) {
             try {
-                val patchResourcePath = Res.getUri("files/indonesian_patch.sql")
-                    .removePrefix("file:///android_asset/")
-                val input = context.assets.open(patchResourcePath)
-
-                val sqliteDb = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    dbFile.path,
-                    null,
-                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
-                )
-                try {
-                    sqliteDb.beginTransaction()
-                    input.bufferedReader().use { reader ->
+                val patchResourcePath = resolveAssetPath("indonesian_patch.sql")
+                context.assets.open(patchResourcePath).use { input ->
+                    val sqliteDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                        dbFile.path,
+                        null,
+                        android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                    )
+                    try {
+                        sqliteDb.beginTransaction()
+                        input.bufferedReader().use { reader ->
                         val statementBuffer = StringBuilder()
                         reader.forEachLine { line ->
                             val trimmed = line.trim()
@@ -173,11 +188,12 @@ class AndroidAppDataDatabaseProvider(
                             }
                         }
                     }
-                    sqliteDb.setTransactionSuccessful()
-                    Logger.d("Indonesian patch applied successfully")
-                } finally {
-                    sqliteDb.endTransaction()
-                    sqliteDb.close()
+                        sqliteDb.setTransactionSuccessful()
+                        Logger.d("Indonesian patch applied successfully")
+                    } finally {
+                        sqliteDb.endTransaction()
+                        sqliteDb.close()
+                    }
                 }
             } catch (e: Exception) {
                 Logger.e("Failed to apply Indonesian patch: ${e.message}")
@@ -245,6 +261,15 @@ class AndroidAppDataDatabaseProvider(
             }
         }.onFailure {
             Logger.d("Skipping index creation: ${it.message}")
+        }
+    }
+
+    @OptIn(ExperimentalResourceApi::class)
+    private fun resolveAssetPath(fileName: String): String {
+        return runCatching {
+            Res.getUri("files/$fileName").removePrefix("file:///android_asset/")
+        }.getOrElse {
+            "composeResources/ua.syt0r.kanji/files/$fileName"
         }
     }
 }

@@ -96,7 +96,15 @@ actual val platformComponentsModule: Module = module {
         AndroidThemeManager(appPreferences = get())
     }
 
-    factory<WorkManager> { WorkManager.getInstance(androidContext()) }
+    factory<WorkManager> {
+        val ctx = androidContext()
+        if (!WorkManager.isInitialized()) {
+            runCatching {
+                WorkManager.initialize(ctx, androidx.work.Configuration.Builder().build())
+            }
+        }
+        WorkManager.getInstance(ctx)
+    }
     factory<NotificationManagerCompat> { NotificationManagerCompat.from(androidContext()) }
     factory<ActivityManager> { androidContext().getSystemService<ActivityManager>()!! }
 
