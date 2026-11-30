@@ -59,7 +59,11 @@ class DailyLimitScreenViewModel(
                 grammarSeparate = ScreenGrammarPracticeType.entries
                     .associateWith {
                         (configuration.grammarSeparatedLimit[it.dataType] ?: DefaultPracticeLimit).toScreenType()
-                    }
+                    },
+                isSpeakLimitEnabled = mutableStateOf(configuration.isSpeakLimitEnabled),
+                speakTargetMinutes = LimitInputData(
+                    mutableStateOf(configuration.speakDailyTargetMinutes.toString())
+                )
             )
         }
     }
@@ -147,7 +151,9 @@ class DailyLimitScreenViewModel(
                     vocabSeparatedLimit = vocabSeparatedLimit,
                     isGrammarLimitCombined = isGrammarLimitCombined,
                     grammarCombinedLimit = grammarCombinedLimit,
-                    grammarSeparatedLimit = grammarSeparatedLimit
+                    grammarSeparatedLimit = grammarSeparatedLimit,
+                    isSpeakLimitEnabled = isSpeakLimitEnabled.value,
+                    speakDailyTargetMinutes = (speakTargetMinutes.validated.value ?: 10).coerceAtLeast(1)
                 )
             }
 

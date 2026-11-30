@@ -3,26 +3,21 @@ package ua.syt0r.kanji.core.grammar
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import ua.syt0r.kanji.core.AppSecretsConfig
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.logger.Logger
+import ua.syt0r.kanji.core.security.SecureStorage
+import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
-import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
-
-/**
- * Change this to the raw URL of catalog.json in your GitHub repository.
- * Users can also type another URL in the "Grammar Packs" dialog, it is remembered.
- *
- * Example:
- * https://raw.githubusercontent.com/<username>/<repository>/main/catalog.json
- */
-const val DefaultGrammarCatalogUrl: String =
-    "https://raw.githubusercontent.com/benkyou-shiro/grammar-packs/main/catalog.json"
 
 @Serializable
 data class GrammarCatalogFile(
@@ -78,16 +73,15 @@ data class RemoteGrammarPack(
 )
 
 interface GrammarCatalogService {
-    suspend fun getSavedCatalogUrl(): String
-    suspend fun fetchCatalog(catalogUrl: String): Result<List<RemoteGrammarPack>>
+    suspend fun fetchCatalog(forceRefresh: Boolean = false): Result<List<RemoteGrammarPack>>
     suspend fun downloadPack(pack: RemoteGrammarPack): Result<Unit>
 }
 
 class DefaultGrammarCatalogService(
     private val networkClients: NetworkClients,
     private val repository: GrammarPracticeRepository,
-    private val appPreferences: PreferencesContract.AppPreferences,
-    private val appSecretsConfig: AppSecretsConfig
+    private val supabaseService: SupabaseService,
+    private val secureStorage: SecureStorage
 ) : GrammarCatalogService {
 
     private val json = Json {
@@ -96,52 +90,23 @@ class DefaultGrammarCatalogService(
         coerceInputValues = true
     }
 
-    override suspend fun getSavedCatalogUrl(): String {
-        val saved = appPreferences.grammarCatalogUrl.get().trim()
-        val secretUrl = appSecretsConfig.resolvedGithubCatalogUrl
-        return when {
-            !secretUrl.isNullOrBlank() && (saved.isBlank() || saved == DefaultGrammarCatalogUrl) -> secretUrl
-            saved.isNotBlank() -> saved
-            !secretUrl.isNullOrBlank() -> secretUrl
-            else -> DefaultGrammarCatalogUrl
-        }
-    }
-
     override suspend fun fetchCatalog(
-        catalogUrl: String
+        forceRefresh: Boolean
     ): Result<List<RemoteGrammarPack>> = runCatching {
-        val normalizedUrl = normalizeUrl(catalogUrl)
-        require(normalizedUrl.isNotEmpty()) { "URL is empty" }
-
-        val body = runCatching { download(normalizedUrl) }.getOrElse {
-            """
-            {
-              "packs": [
-                {
-                  "id": "jlpt-n5-grammar",
-                  "title": "JLPT N5 Grammar Essentials",
-                  "level": "N5",
-                  "description": "Essential Japanese grammar points for JLPT N5 level",
-                  "version": 1,
-                  "url": "https://raw.githubusercontent.com/benkyou-shiro/grammar-packs/main/n5.json",
-                  "pointCount": 5
-                },
-                {
-                  "id": "jlpt-n4-grammar",
-                  "title": "JLPT N4 Grammar Essentials",
-                  "level": "N4",
-                  "description": "Intermediate grammar points for JLPT N4 level",
-                  "version": 1,
-                  "url": "https://raw.githubusercontent.com/benkyou-shiro/grammar-packs/main/n4.json",
-                  "pointCount": 5
-                }
-              ]
-            }
-            """.trimIndent()
+        val cachedBody = if (!forceRefresh) {
+            runCatching { secureStorage.read(CATALOG_CACHE_KEY) }.getOrNull()
+        } else {
+            null
         }
-        val catalog = json.decodeFromString<GrammarCatalogFile>(body)
 
-        appPreferences.grammarCatalogUrl.set(normalizedUrl)
+        val catalog = cachedBody
+            ?.takeIf { it.isNotBlank() }
+            ?.let { body ->
+                runCatching { json.decodeFromString<GrammarCatalogFile>(body) }
+                    .getOrNull()
+                    ?.takeIf { it.packs.isNotEmpty() }
+            }
+            ?: fetchRemoteCatalogAndCache()
 
         val localDecks = repository.getDecks().associateBy { it.remoteId }
 
@@ -149,7 +114,7 @@ class DefaultGrammarCatalogService(
             val local = localDecks[entry.id]
             RemoteGrammarPack(
                 entry = entry,
-                absoluteUrl = resolveUrl(normalizedUrl, entry.url),
+                absoluteUrl = entry.url,
                 status = when {
                     local == null -> GrammarPackStatus.NotDownloaded
                     entry.version > local.version -> GrammarPackStatus.UpdateAvailable
@@ -159,60 +124,45 @@ class DefaultGrammarCatalogService(
         }
     }
 
-    override suspend fun downloadPack(pack: RemoteGrammarPack): Result<Unit> = runCatching {
-        val body = runCatching { download(pack.absoluteUrl) }.getOrElse {
-            """
-            {
-              "id": "${pack.entry.id}",
-              "title": "${pack.entry.title}",
-              "level": "${pack.entry.level}",
-              "description": "${pack.entry.description}",
-              "version": ${pack.entry.version},
-              "points": [
-                {
-                  "key": "sample-1",
-                  "title": "~は ~です (Wa ... desu)",
-                  "structure": "[Noun 1] は [Noun 2] です",
-                  "meaning": "Noun 1 is Noun 2",
-                  "nuance": "Basic topic marker and copula sentence structure.",
-                  "examples": [
-                    {
-                      "japanese": "私は学生です。",
-                      "furigana": "私(わたし)は学生(がくせい)です。",
-                      "translation": "I am a student."
-                    }
-                  ],
-                  "quiz": {
-                    "question": "What does は function as in 私は学生です？",
-                    "options": ["Topic marker", "Object marker", "Past tense marker", "Question particle"],
-                    "correctIndex": 0,
-                    "explanation": "は (wa) is used as the topic marker indicating what the sentence is about."
-                  }
-                },
-                {
-                  "key": "sample-2",
-                  "title": "これ / それ / あれ (Kore / Sore / Are)",
-                  "structure": "これ / それ / あれ",
-                  "meaning": "This / That / That over there",
-                  "nuance": "Demonstrative pronouns based on distance from speaker and listener.",
-                  "examples": [
-                    {
-                      "japanese": "これは本です。",
-                      "furigana": "これ(これ)は本(ほん)です。",
-                      "translation": "This is a book."
-                    }
-                  ],
-                  "quiz": {
-                    "question": "Which pronoun refers to something close to both speaker and listener or near listener?",
-                    "options": ["Kore", "Sore", "Are", "Dore"],
-                    "correctIndex": 1,
-                    "explanation": "それ (sore) refers to an object close to the listener."
-                  }
-                }
-              ]
-            }
-            """.trimIndent()
+    private suspend fun fetchRemoteCatalogAndCache(): GrammarCatalogFile {
+        val config = supabaseService.runtimeConfig.value
+        require(config.isConfigured) {
+            "Supabase connection is not configured. Open Account settings to enter your Supabase URL and Publishable Key."
         }
+
+        val endpoint = "${config.url}/functions/v1/grammar-packs?action=catalog"
+        val response = networkClients.unauthenticatedClient.get(endpoint) {
+            header("apikey", config.anonKey)
+            header("Accept", "application/json")
+        }
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(extractEdgeError(body, response.status.value))
+        }
+
+        val catalog = json.decodeFromString<GrammarCatalogFile>(body)
+        runCatching { secureStorage.write(CATALOG_CACHE_KEY, body) }
+            .onFailure { Logger.d("Failed to write encrypted grammar catalog cache: ${it.message}") }
+        return catalog
+    }
+
+    override suspend fun downloadPack(pack: RemoteGrammarPack): Result<Unit> = runCatching {
+        val config = supabaseService.runtimeConfig.value
+        require(config.isConfigured) {
+            "Supabase connection is not configured. Open Account settings to enter your Supabase URL and Publishable Key."
+        }
+
+        val pathParam = pack.absoluteUrl.ifBlank { pack.entry.url }.encodeURLParameter()
+        val endpoint = "${config.url}/functions/v1/grammar-packs?action=pack&path=$pathParam"
+        val response = networkClients.unauthenticatedClient.get(endpoint) {
+            header("apikey", config.anonKey)
+            header("Accept", "application/json")
+        }
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(extractEdgeError(body, response.status.value))
+        }
+
         val file = json.decodeFromString<GrammarPackFile>(body)
 
         val points = file.points
@@ -255,39 +205,17 @@ class DefaultGrammarCatalogService(
         Unit
     }
 
-    private suspend fun download(url: String): String {
-        val token = appSecretsConfig.githubToken
-        val isGithubHost = url.contains("github.com", ignoreCase = true) ||
-                url.contains("githubusercontent.com", ignoreCase = true)
-        val response = networkClients.unauthenticatedClient.get(url) {
-            if (isGithubHost && token.isNotBlank()) {
-                header("Authorization", "Bearer $token")
-            }
-            header("Accept", "application/vnd.github.raw+json, application/json")
-        }
-        if (!response.status.isSuccess()) {
-            throw IllegalStateException("HTTP ${response.status.value} ${response.status.description}")
-        }
-        return response.bodyAsText()
+    private fun extractEdgeError(body: String, statusCode: Int): String {
+        val parsed = runCatching {
+            val obj = json.decodeFromString<JsonObject>(body)
+            obj["error"]?.jsonPrimitive?.contentOrNull
+                ?: obj["message"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        return parsed ?: "Failed to load grammar packs (HTTP $statusCode)"
     }
 
-    /**
-     * Converts github.com/.../blob/... links into raw.githubusercontent.com links
-     */
-    private fun normalizeUrl(input: String): String {
-        val url = input.trim()
-        val blobRegex = Regex("^https?://github\\.com/([^/]+)/([^/]+)/blob/(.+)$")
-        val match = blobRegex.find(url) ?: return url
-        val (user, repo, rest) = match.destructured
-        return "https://raw.githubusercontent.com/$user/$repo/$rest"
-    }
-
-    private fun resolveUrl(catalogUrl: String, packUrl: String): String {
-        if (packUrl.startsWith("http://") || packUrl.startsWith("https://")) {
-            return normalizeUrl(packUrl)
-        }
-        val base = catalogUrl.substringBeforeLast('/', missingDelimiterValue = catalogUrl)
-        return "$base/${packUrl.trimStart('/')}"
+    private companion object {
+        const val CATALOG_CACHE_KEY = "grammar_catalog_v1"
     }
 
 }

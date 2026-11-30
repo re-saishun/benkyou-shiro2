@@ -143,12 +143,16 @@ class GeminiTextAnalysisMapperTest {
             override val dailyStreak: SuspendedProperty<DailyStreakData> get() = error("Unused")
             override val textAnalysisProvider: SuspendedProperty<PreferencesTextAnalysisProvider> get() = error("Unused")
             override val textAnalysisGeminiApiKey: SuspendedProperty<String> get() = error("Unused")
-            override val grammarCatalogUrl: SuspendedProperty<String> get() = error("Unused")
+            override val customSupabaseUrl: SuspendedProperty<String> get() = error("Unused")
+            override val customSupabaseAnonKey: SuspendedProperty<String> get() = error("Unused")
+            override val customGoogleWebClientId: SuspendedProperty<String> get() = error("Unused")
             override val supabaseAccessToken: SuspendedProperty<String?> get() = error("Unused")
             override val supabaseRefreshToken: SuspendedProperty<String?> get() = error("Unused")
             override val supabaseUserEmail: SuspendedProperty<String?> get() = error("Unused")
             override val supabaseUserId: SuspendedProperty<String?> get() = error("Unused")
             override val supabaseLastSyncTimestamp: SuspendedProperty<Long?> get() = error("Unused")
+            override val speakPracticeSecondsToday: SuspendedProperty<Int> get() = error("Unused")
+            override val speakPracticeDate: SuspendedProperty<String> get() = error("Unused")
         }
         return DefaultGeminiTextAnalysisUseCase(dummyNetworkClients, dummyPrefs)
     }

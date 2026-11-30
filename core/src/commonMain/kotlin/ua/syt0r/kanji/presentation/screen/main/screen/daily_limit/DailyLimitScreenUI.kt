@@ -66,6 +66,8 @@ import kotlinx.coroutines.delay
 import ua.syt0r.kanji.presentation.common.getBottomLineShape
 import ua.syt0r.kanji.presentation.common.rememberExtraListSpacerState
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
+import androidx.compose.animation.AnimatedVisibility
+import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.theme.snapSizeTransform
 import ua.syt0r.kanji.presentation.common.theme.snapToBiggerSizeTransform
@@ -193,6 +195,16 @@ fun DailyLimitScreenUI(
                     }
                 }
             }
+
+            SpeakCategoryContainer(
+                title = strings.speakSectionTitle,
+                switchTitle = strings.speakEnableSwitchTitle,
+                switchDescription = strings.speakEnableSwitchDescription,
+                targetMinutesLabel = strings.speakDailyMinutesLabel,
+                enabled = screenState.isSpeakLimitEnabled,
+                targetMinutes = screenState.speakTargetMinutes,
+                containerColor = containerColor
+            )
         },
         loadedStateFabContent = {
             ExtendedFloatingActionButton(
@@ -352,7 +364,13 @@ private fun FabContainer(
                 else -> loadedState.grammarSeparate.all { (_, item) -> item.isValid() }
             }
 
-            val isInputValid = isLetterInputValid && isVocabInputValid && isGrammarInputValid
+            val isSpeakInputValid = !loadedState.isSpeakLimitEnabled.value ||
+                (loadedState.speakTargetMinutes.validated.value?.let { it > 0 } == true)
+
+            val isInputValid = isLetterInputValid &&
+                isVocabInputValid &&
+                isGrammarInputValid &&
+                isSpeakInputValid
 
             loadedState to isInputValid
         }
@@ -422,6 +440,59 @@ private fun CategoryContainer(
 
         }
 
+    }
+}
+
+@Composable
+private fun SpeakCategoryContainer(
+    title: String,
+    switchTitle: String,
+    switchDescription: String,
+    targetMinutesLabel: String,
+    enabled: MutableState<Boolean>,
+    targetMinutes: LimitInputData,
+    containerColor: Color
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+
+        ListItem(
+            headlineContent = { Text(text = switchTitle) },
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.medium)
+                .clickable { enabled.value = !enabled.value },
+            supportingContent = { Text(text = switchDescription) },
+            trailingContent = {
+                Switch(
+                    checked = enabled.value,
+                    onCheckedChange = { enabled.value = it }
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = containerColor)
+        )
+
+        AnimatedVisibility(visible = enabled.value) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp)
+            ) {
+                LimitInputRow(
+                    indicatorColor = MaterialTheme.appColors.accent,
+                    label = targetMinutesLabel,
+                    input = targetMinutes.input,
+                    validatedValue = derivedStateOf {
+                        targetMinutes.validated.value?.takeIf { it > 0 }
+                    }
+                )
+            }
+        }
     }
 }
 

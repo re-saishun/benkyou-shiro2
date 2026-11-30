@@ -58,6 +58,7 @@ koin-androidx-compose = { module = "io.insert-koin:koin-androidx-compose", versi
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
+ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-server-netty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }
 
@@ -100,9 +101,9 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase" }
-firebase-ai = { module = "com.google.firebase:firebase-ai" }
-firebase-appcheck-recaptcha = { module = "com.google.firebase:firebase-appcheck-recaptcha" }
-firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }
+# firebase-ai = { module = "com.google.firebase:firebase-ai" }
+# firebase-appcheck-recaptcha = { module = "com.google.firebase:firebase-appcheck-recaptcha" }
+# firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "androidx-credentials" }

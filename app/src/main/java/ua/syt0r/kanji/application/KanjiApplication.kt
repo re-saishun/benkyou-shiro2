@@ -17,7 +17,6 @@ class KanjiApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { com.google.firebase.FirebaseApp.initializeApp(this) }
         val koin = startKoin {
             androidContext(this@KanjiApplication)
             loadKoinModules(modules)

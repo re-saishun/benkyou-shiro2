@@ -8,14 +8,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.toLocalDateTime
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.streak.DailyStreakTracker
+import ua.syt0r.kanji.core.time.TimeUtils
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 
 class SpeakViewModel(
     private val coroutineScope: CoroutineScope,
     private val speakVoiceCallBridge: SpeakVoiceCallBridge,
-    private val dailyStreakTracker: DailyStreakTracker
+    private val dailyStreakTracker: DailyStreakTracker,
+    private val appPreferences: PreferencesContract.AppPreferences,
+    private val timeUtils: TimeUtils
 ) : SpeakScreenContract.ViewModel {
 
     private val _state = MutableStateFlow(
@@ -24,6 +34,8 @@ class SpeakViewModel(
     override val state: StateFlow<SpeakUiState> = _state
 
     private var timerJob: Job? = null
+    private val flushMutex = Mutex()
+    private var unflushedSeconds: Int = 0
 
     init {
         speakVoiceCallBridge.status
@@ -91,6 +103,7 @@ class SpeakViewModel(
 
     private fun startElapsedTimer() {
         timerJob?.cancel()
+        unflushedSeconds = 0
         timerJob = coroutineScope.launch {
             _state.value = _state.value.copy(elapsedSeconds = 0)
             while (true) {
@@ -98,6 +111,10 @@ class SpeakViewModel(
                 _state.value = _state.value.copy(
                     elapsedSeconds = _state.value.elapsedSeconds + 1
                 )
+                unflushedSeconds += 1
+                if (unflushedSeconds >= 5) {
+                    flushSpeakSeconds()
+                }
             }
         }
     }
@@ -105,6 +122,37 @@ class SpeakViewModel(
     private fun stopElapsedTimer() {
         timerJob?.cancel()
         timerJob = null
+        coroutineScope.launch {
+            flushSpeakSeconds()
+        }
+    }
+
+    private suspend fun flushSpeakSeconds() {
+        flushMutex.withLock {
+            val delta = unflushedSeconds
+            if (delta <= 0) return
+            unflushedSeconds = 0
+
+            val resetTime = appPreferences.dailyResetTime.get()
+            val now = timeUtils.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            val srsDate = if (now.time < resetTime) {
+                now.date.minus(1, DateTimeUnit.DAY)
+            } else {
+                now.date
+            }.toString()
+
+            val storedDate = appPreferences.speakPracticeDate.get()
+            val previousSeconds = if (storedDate == srsDate) {
+                appPreferences.speakPracticeSecondsToday.get()
+            } else {
+                0
+            }
+
+            if (storedDate != srsDate) {
+                appPreferences.speakPracticeDate.set(srsDate)
+            }
+            appPreferences.speakPracticeSecondsToday.set(previousSeconds + delta)
+        }
     }
 
     private fun buildSystemPrompt(

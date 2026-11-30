@@ -216,7 +216,9 @@ fun SettingsScreenUI(
                         }
 
                         SettingsSection.System -> {
-                            SettingsContent {
+                            SettingsContent(
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 systemContent(screenState)
                                 Spacer(Modifier.height(20.dp))
                             }
@@ -280,18 +282,39 @@ private fun SettingsCategoryCard(
 }
 
 @Composable
+fun SettingsItemCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val appColors = MaterialTheme.appColors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = appColors.card,
+        contentColor = appColors.textPrimary,
+        border = appCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
 fun SettingsContent(
-    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .wrapContentWidth()
             .verticalScroll(rememberScrollState())
-            .widthIn(max = 440.dp)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .wrapContentWidth()
+            .widthIn(max = 460.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = verticalArrangement
     ) {
 
@@ -313,21 +336,27 @@ fun SettingsSwitchRow(
     isEnabled: Boolean,
     onToggled: () -> Unit
 ) {
-
-    ListItem(
-        headlineContent = { Text(text = title) },
-        supportingContent = { Text(message) },
-        trailingContent = {
-            Switch(
-                checked = isEnabled,
-                onCheckedChange = { onToggled() },
-                colors = SwitchDefaults.colors(
-                    uncheckedTrackColor = MaterialTheme.colorScheme.background
+    val appColors = MaterialTheme.appColors
+    SettingsItemCard(onClick = onToggled) {
+        ListItem(
+            headlineContent = { Text(text = title) },
+            supportingContent = { Text(message) },
+            trailingContent = {
+                Switch(
+                    checked = isEnabled,
+                    onCheckedChange = { onToggled() },
+                    colors = SwitchDefaults.colors(
+                        uncheckedTrackColor = MaterialTheme.colorScheme.background
+                    )
                 )
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = appColors.textPrimary,
+                supportingColor = appColors.textMuted
             )
-        }
-    )
-
+        )
+    }
 }
 
 @Composable
@@ -336,20 +365,24 @@ fun SettingsTextButton(
     subtitle: String? = null,
     onClick: () -> Unit
 ) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = when {
-            subtitle != null -> {
-                { Text(subtitle) }
-            }
+    val appColors = MaterialTheme.appColors
+    SettingsItemCard(onClick = onClick) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = when {
+                subtitle != null -> {
+                    { Text(subtitle) }
+                }
 
-            else -> null
-        },
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.large)
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    )
+                else -> null
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = appColors.textPrimary,
+                supportingColor = appColors.textMuted
+            )
+        )
+    }
 }
 
 @Composable

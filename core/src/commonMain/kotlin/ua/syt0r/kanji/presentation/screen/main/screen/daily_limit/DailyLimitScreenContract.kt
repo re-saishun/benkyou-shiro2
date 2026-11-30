@@ -28,6 +28,8 @@ interface DailyLimitScreenContract {
             val isGrammarLimitCombined: MutableState<Boolean>,
             val grammarCombined: LimitItem,
             val grammarSeparate: Map<ScreenGrammarPracticeType, LimitItem>,
+            val isSpeakLimitEnabled: MutableState<Boolean>,
+            val speakTargetMinutes: LimitInputData
         ) : ScreenState
 
         object Saving : ScreenState

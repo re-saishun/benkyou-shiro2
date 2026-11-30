@@ -16,27 +16,26 @@
 勉強 Shiro! is a feature-rich, cross-platform Japanese learning application designed to help learners master Kanji, Vocabulary, and Grammar through Spaced Repetition (SRS), AI-powered voice conversations, handwriting stroke practice, and localized Indonesian support.
 
 ### Features
-- **Spaced Repetition System (SRS)**: Optimize your review schedule for Kanji and Vocabulary retention.
-- **AI Live Voice Conversation (Speak)**: Practice speaking Japanese in real-time with AI voice assistants.
+- **Spaced Repetition System (SRS)**: Optimize your review schedule for Kanji, Vocabulary, and Grammar retention.
+- **AI Live Voice Conversation (Speak)**: Practice speaking Japanese in real-time via authenticated Gemini Live sessions provisioned through Supabase Edge Functions.
 - **Kanji & Kana Writing Practice**: Master stroke orders, radicals, and writing forms.
-- **Grammar Packs**: Download and study JLPT grammar modules with built-in quizzes.
-- **Text Analysis**: Parse Japanese sentences with furigana breakdown and translations.
-- **Cloud Backup & Sync**: Keep your learning progress safe across devices.
-- **Localized Support**: Designed with Indonesian translations and user-friendly interface.
+- **Grammar Packs**: Browse JLPT-grouped grammar packs served from a private repository via Supabase Edge Function with encrypted local caching.
+- **Text Analysis**: Parse Japanese sentences with furigana breakdown and translation (via Supabase Edge Function or custom Gemini API key).
+- **Daily Targets & Streak Sync**: Configure daily limits for Letters, Vocabulary, Grammar, and Speak with unified progress tracking on Home.
+- **Cloud Backup & Sync**: Sign in with Google via Supabase to back up and restore your progress across standalone APK builds.
+- **Localized Support**: Available in English, Indonesian, and Japanese.
 
-## Downloads
+## Downloads & Self-Hosting
 ### Android
-- Available on F-Droid and Google Play (Build variants: fdroid, googlePlay).
-
-### Desktop & Multiplatform
-- Built with Kotlin Multiplatform and Jetpack Compose.
+- Built for standalone Android distribution (`fdroid` & `googlePlay` variants) with GitHub Actions release builds.
+- See [SUPABASE_DEPLOY.md](SUPABASE_DEPLOY.md) for setting up your Supabase database, Edge Functions, and GitHub Actions Secrets.
 
 ## Technical Details
 - **Framework**: Jetpack Compose / Compose Multiplatform
-- **Architecture**: MVVM & Clean Architecture
+- **Architecture**: MVVM & Clean Architecture (Koin DI)
 - **State Management**: Kotlin Coroutines & StateFlow
-- **Database**: Room & SQLite local persistence with Cloud sync
-- **AI Integration**: Firebase AI Logic & Gemini API
+- **Local Persistence**: SQLDelight & Multiplatform Settings + Android Keystore AES-256-GCM encrypted cache
+- **Cloud Backend & AI**: Supabase Auth, PostgreSQL + RLS, Storage, and Edge Functions (`gemini-live-token`, `text-analysis`, `grammar-packs`)
 
 ## Credits
 * **KanjiVG** — Writing strokes and radicals information

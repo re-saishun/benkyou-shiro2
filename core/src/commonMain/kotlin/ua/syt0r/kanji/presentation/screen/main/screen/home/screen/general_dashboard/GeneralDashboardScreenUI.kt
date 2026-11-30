@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
@@ -146,6 +147,7 @@ fun GeneralDashboardScreenUI(
 
     val homeNavigationState = LocalHomeNavigationState.current
     val openGrammarTab = { homeNavigationState?.navigate(HomeScreenTab.GrammarDashboard); Unit }
+    val openSpeakTab = { homeNavigationState?.navigate(HomeScreenTab.Speak); Unit }
 
     ScreenLayout(state) { screenState, snackbarHostState ->
 
@@ -167,6 +169,7 @@ fun GeneralDashboardScreenUI(
             navigateToCreateLetterDeck = navigateToCreateLetterDeck,
             navigateToCreateVocabDeck = navigateToCreateVocabDeck,
             navigateToCreateGrammarDeck = openGrammarTab,
+            navigateToSpeak = openSpeakTab,
             navigateToLetterPractice = navigateToLetterPractice,
             navigateToVocabPractice = navigateToVocabPractice,
             navigateToGrammarPractice = navigateToGrammarPractice,
@@ -259,6 +262,7 @@ private fun StudyTargets(
     navigateToCreateLetterDeck: () -> Unit,
     navigateToCreateVocabDeck: () -> Unit,
     navigateToCreateGrammarDeck: () -> Unit,
+    navigateToSpeak: () -> Unit,
     navigateToLetterPractice: (MainDestination.LetterPractice) -> Unit,
     navigateToVocabPractice: (MainDestination.VocabPractice) -> Unit,
     navigateToGrammarPractice: (MainDestination.GrammarPractice) -> Unit,
@@ -529,8 +533,146 @@ private fun StudyTargets(
             }
         }
 
+        SpeakStudyTargetRowCard(
+            state = state.speakTarget,
+            onClick = navigateToSpeak,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp)
+        )
+
     }
 
+}
+
+@Composable
+private fun SpeakStudyTargetRowCard(
+    state: SpeakStudyTargetState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val appColors = MaterialTheme.appColors
+    val dailyLimitStrings = resolveString { dailyLimit }
+    val speakTitle = resolveString { speak.title }
+    val shape = RoundedCornerShape(12.dp)
+
+    val targetSeconds = (state.targetMinutes * 60).coerceAtLeast(60)
+    val fraction = if (state.isEnabled) {
+        (state.practicedSeconds.toFloat() / targetSeconds).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val percent = (fraction * 100f).roundToInt()
+    val completed = state.isEnabled && state.practicedSeconds >= targetSeconds
+
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag("study_target_speak_row"),
+        shape = shape,
+        color = appColors.card,
+        contentColor = appColors.textPrimary,
+        border = appCardBorder(),
+        tonalElevation = if (appColors.useCardBorder) 0.dp else 1.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = appColors.progressTrack,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.RecordVoiceOver,
+                        contentDescription = speakTitle,
+                        tint = appColors.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = speakTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = appColors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = dailyLimitStrings.speakTargetRowSubtitle(
+                            state.practicedSeconds,
+                            state.targetMinutes,
+                            state.isEnabled
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (completed) appColors.accent else appColors.textMuted,
+                        maxLines = 1
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(appColors.progressTrack)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .align(Alignment.CenterStart)
+                            .background(appColors.accent)
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (completed) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = appColors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else if (state.isEnabled) {
+                    Text(
+                        text = "$percent%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = appColors.textMuted
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = appColors.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable

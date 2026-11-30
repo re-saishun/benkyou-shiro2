@@ -25,6 +25,8 @@ import ua.syt0r.kanji.core.notification.ReminderNotificationContract
 import ua.syt0r.kanji.core.notification.ReminderNotificationHandleScheduledActionUseCase
 import ua.syt0r.kanji.core.notification.ReminderNotificationManager
 import ua.syt0r.kanji.core.notification.ReminderNotificationScheduler
+import ua.syt0r.kanji.core.security.AndroidKeystoreSecureStorage
+import ua.syt0r.kanji.core.security.SecureStorage
 import ua.syt0r.kanji.core.sync.AndroidSyncBackupFileProvider
 import ua.syt0r.kanji.core.sync.SyncBackupFileProvider
 import ua.syt0r.kanji.core.theme_manager.ThemeManager
@@ -94,6 +96,10 @@ actual val platformComponentsModule: Module = module {
 
     single<ThemeManager> {
         AndroidThemeManager(appPreferences = get())
+    }
+
+    single<SecureStorage> {
+        AndroidKeystoreSecureStorage(context = androidContext())
     }
 
     factory<WorkManager> {

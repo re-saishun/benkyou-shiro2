@@ -94,6 +94,12 @@ data class GrammarStudyTargetState(
     val progress: StudyTargetProgress
 )
 
+data class SpeakStudyTargetState(
+    val practicedSeconds: Int = 0,
+    val targetMinutes: Int = 10,
+    val isEnabled: Boolean = true
+)
+
 data class GeneralDashboardStats(
     val currentStreak: Int,
     val longestStreak: Int,

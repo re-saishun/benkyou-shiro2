@@ -21,11 +21,13 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import ua.syt0r.kanji.core.RefreshableData
 import ua.syt0r.kanji.core.logger.Logger
 import ua.syt0r.kanji.core.logger.runWithTimeLog
 import ua.syt0r.kanji.core.mergeSharedFlows
 import ua.syt0r.kanji.core.refreshableDataProducerFlow
+import ua.syt0r.kanji.core.srs.DailyLimitManager
 import ua.syt0r.kanji.core.srs.GrammarPracticeType
 import ua.syt0r.kanji.core.srs.GrammarSrsDeck
 import ua.syt0r.kanji.core.srs.GrammarSrsManager
@@ -46,6 +48,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashbo
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.GeneralDashboardStats
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.GrammarStudyTargetState
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.SpeakStudyTargetState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarPracticeScreenConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.StreakCalendarItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.StudyTarget
@@ -68,6 +71,7 @@ class DefaultSubscribeOnGeneralDashboardScreenDataUseCase(
     private val letterSrsManager: LetterSrsManager,
     private val vocabSrsManager: VocabSrsManager,
     private val grammarSrsManager: GrammarSrsManager,
+    private val dailyLimitManager: DailyLimitManager,
     private val preferencesRepository: PreferencesContract.AppPreferences,
     private val reviewHistoryRepository: ReviewHistoryRepository,
     private val timeUtils: TimeUtils,
@@ -83,6 +87,11 @@ class DefaultSubscribeOnGeneralDashboardScreenDataUseCase(
             letterSrsManager.dataChangeFlow,
             vocabSrsManager.dataChangeFlow,
             grammarSrsManager.dataChangeFlow,
+            dailyLimitManager.changesFlow,
+            preferencesRepository.dailyLimitEnabled.onModified.map { },
+            preferencesRepository.dailyLimitConfigurationJson.onModified.map { },
+            preferencesRepository.dailyResetTime.onModified.map { },
+            preferencesRepository.speakPracticeSecondsToday.onModified.map { },
             preferencesRepository.dailyStreak.onModified.map { }
         ),
         lifecycleState = lifecycleState,
@@ -154,10 +163,15 @@ class DefaultSubscribeOnGeneralDashboardScreenDataUseCase(
             )
         }
 
+        val deferredSpeakTarget = async {
+            runWithTimeLog("speakTarget") { getSpeakStudyTarget() }
+        }
+
         val state = ScreenState.Loaded(
             studyTargets = studyTargets,
             grammarTargets = grammarTargets,
-            stats = deferredStreakData.await()
+            stats = deferredStreakData.await(),
+            speakTarget = deferredSpeakTarget.await()
         )
         send(state)
 
@@ -291,6 +305,31 @@ class DefaultSubscribeOnGeneralDashboardScreenDataUseCase(
             ),
             totalProgress = getProgress(decksData.uniqueCardsCount, combinedNotNew.size),
             decksCount = decksData.decks.size
+        )
+    }
+
+    private suspend fun getSpeakStudyTarget(): SpeakStudyTargetState {
+        val dailyLimitEnabled = dailyLimitManager.isEnabled()
+        val config = dailyLimitManager.getConfiguration()
+        val resetTime = preferencesRepository.dailyResetTime.get()
+        val nowLocal = timeUtils.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        val currentSrsDate = if (nowLocal.time < resetTime) {
+            nowLocal.date.minus(1, DateTimeUnit.DAY)
+        } else {
+            nowLocal.date
+        }.toString()
+
+        val savedDate = preferencesRepository.speakPracticeDate.get()
+        val practicedSeconds = if (savedDate == currentSrsDate) {
+            preferencesRepository.speakPracticeSecondsToday.get()
+        } else {
+            0
+        }
+
+        return SpeakStudyTargetState(
+            practicedSeconds = practicedSeconds,
+            targetMinutes = config.speakDailyTargetMinutes,
+            isEnabled = dailyLimitEnabled && config.isSpeakLimitEnabled
         )
     }
 

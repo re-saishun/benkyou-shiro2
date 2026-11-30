@@ -1,10 +1,12 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,19 +23,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,7 +83,7 @@ fun GrammarDashboardScreenUI(
     screenState: State<ScreenState>,
     catalogState: State<CatalogState>,
     onCatalogOpened: () -> Unit,
-    onCatalogCheck: (String) -> Unit,
+    onCatalogRefresh: () -> Unit,
     onDownloadPack: (RemoteGrammarPack) -> Unit,
     onCreateEmptyDeck: (String) -> Unit,
     onDeleteDeck: (GrammarDeckItem) -> Unit,
@@ -91,7 +98,7 @@ fun GrammarDashboardScreenUI(
         GrammarCatalogDialog(
             catalogState = catalogState,
             onDismissRequest = { showCatalogDialog = false },
-            onCheck = onCatalogCheck,
+            onRefresh = onCatalogRefresh,
             onDownloadPack = onDownloadPack,
             onCreateEmptyDeck = {
                 onCreateEmptyDeck(it)
@@ -385,38 +392,76 @@ private fun CountLabel(title: String, count: Int) {
     }
 }
 
+private val JlptLevelOrder = listOf("N5", "N4", "N3", "N2", "N1")
+
 @Composable
 private fun GrammarCatalogDialog(
     catalogState: State<CatalogState>,
     onDismissRequest: () -> Unit,
-    onCheck: (String) -> Unit,
+    onRefresh: () -> Unit,
     onDownloadPack: (RemoteGrammarPack) -> Unit,
     onCreateEmptyDeck: (String) -> Unit
 ) {
     val strings = resolveString { grammar }
+    val appColors = MaterialTheme.appColors
     val state = catalogState.value
 
-    var urlInput by rememberSaveable { mutableStateOf("") }
-    var urlInitialized by rememberSaveable { mutableStateOf(false) }
     var localTitle by rememberSaveable { mutableStateOf("") }
+    val expandedLevels = remember { mutableStateMapOf<String, Boolean>() }
 
-    // Fill the input with the url the view model resolved (saved or default)
-    val resolvedUrl = when (state) {
-        is CatalogState.Loading -> state.url
-        is CatalogState.Error -> state.url
-        is CatalogState.Loaded -> state.url
-        CatalogState.Idle -> null
+    val groupedPacks = remember(state, strings.catalogOtherLevel) {
+        if (state !is CatalogState.Loaded) {
+            emptyList()
+        } else {
+            val grouped = state.packs.groupBy { pack ->
+                val raw = pack.entry.level.trim()
+                if (raw.isEmpty()) strings.catalogOtherLevel else raw.uppercase()
+            }
+            val orderedKeys = buildList {
+                JlptLevelOrder.forEach { jlpt ->
+                    if (grouped.containsKey(jlpt)) add(jlpt)
+                }
+                grouped.keys
+                    .filterNot { it in JlptLevelOrder || it == strings.catalogOtherLevel }
+                    .sorted()
+                    .forEach { add(it) }
+                if (grouped.containsKey(strings.catalogOtherLevel)) {
+                    add(strings.catalogOtherLevel)
+                }
+            }
+            orderedKeys.map { level -> level to grouped.getValue(level) }
+        }
     }
-    LaunchedEffect(resolvedUrl) {
-        if (!urlInitialized && resolvedUrl != null) {
-            urlInput = resolvedUrl
-            urlInitialized = true
+
+    LaunchedEffect(groupedPacks) {
+        if (groupedPacks.isNotEmpty() && expandedLevels.isEmpty()) {
+            expandedLevels[groupedPacks.first().first] = true
         }
     }
 
     MultiplatformDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(strings.catalogDialogTitle) },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = strings.catalogDialogTitle,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = state !is CatalogState.Loading,
+                    modifier = Modifier.testTag("grammar_catalog_refresh_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = strings.catalogRefreshDescription
+                    )
+                }
+            }
+        },
         content = {
             Column(
                 modifier = Modifier
@@ -425,30 +470,27 @@ private fun GrammarCatalogDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text(strings.catalogUrlLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = { onCheck(urlInput) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(strings.catalogCheckButton)
-                }
-
                 when (state) {
                     CatalogState.Idle -> Unit
 
                     is CatalogState.Loading -> {
-                        Text(
-                            text = strings.catalogLoading,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = strings.catalogLoading,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     is CatalogState.Error -> {
@@ -457,7 +499,7 @@ private fun GrammarCatalogDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
-                        TextButton(onClick = { onCheck(urlInput) }) {
+                        TextButton(onClick = onRefresh) {
                             Text(strings.catalogRetry)
                         }
                     }
@@ -470,32 +512,99 @@ private fun GrammarCatalogDialog(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
-                        state.packs.forEach { pack ->
-                            PackRow(
-                                pack = pack,
-                                isDownloading = pack.entry.id in state.downloadingIds,
-                                onDownload = { onDownloadPack(pack) }
-                            )
+                        groupedPacks.forEach { (level, packs) ->
+                            val isExpanded = expandedLevels[level] == true
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = appColors.card,
+                                border = appCardBorder(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clickable { expandedLevels[level] = !isExpanded }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .testTag("grammar_catalog_level_$level")
+                                    ) {
+                                        Text(
+                                            text = level,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = appColors.accent,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = packs.size.toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = appColors.textMuted
+                                        )
+                                        Icon(
+                                            imageVector = if (isExpanded) {
+                                                Icons.Default.KeyboardArrowUp
+                                            } else {
+                                                Icons.Default.KeyboardArrowDown
+                                            },
+                                            contentDescription = null,
+                                            tint = appColors.textMuted
+                                        )
+                                    }
+
+                                    AnimatedVisibility(visible = isExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            packs.forEachIndexed { index, pack ->
+                                                if (index > 0) {
+                                                    HorizontalDivider()
+                                                }
+                                                PackRow(
+                                                    pack = pack,
+                                                    isDownloading = pack.entry.id in state.downloadingIds,
+                                                    onDownload = { onDownloadPack(pack) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
                 HorizontalDivider()
 
-                OutlinedTextField(
-                    value = localTitle,
-                    onValueChange = { localTitle = it },
-                    label = { Text(strings.catalogLocalTitleHint) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = { onCreateEmptyDeck(localTitle) },
-                    enabled = localTitle.isNotBlank(),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(strings.catalogCreateLocalButton)
+                    OutlinedTextField(
+                        value = localTitle,
+                        onValueChange = { localTitle = it },
+                        label = { Text(strings.catalogLocalTitleHint) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { onCreateEmptyDeck(localTitle) },
+                        enabled = localTitle.isNotBlank(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("grammar_create_empty_button")
+                    ) {
+                        Text(
+                            text = strings.catalogCreateEmptyShortButton,
+                            maxLines = 1
+                        )
+                    }
                 }
 
             }
@@ -524,13 +633,6 @@ private fun PackRow(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                if (entry.level.isNotBlank()) {
-                    Text(
-                        text = entry.level,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
                 Text(
                     text = entry.title,
                     style = MaterialTheme.typography.titleSmall,

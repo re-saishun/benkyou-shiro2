@@ -107,10 +107,14 @@ object JapaneseGrammarStrings : GrammarStrings by EnglishGrammarStrings {
     override val practiceTypeQuiz: String = "クイズ"
     override val practiceTypeTest: String = "テスト"
     override val emptyTitle: String = "文法パックがありません"
-    override val emptyMessage: String = "＋ボタンを押してGitHubからオンラインで文法教材をダウンロードできます。"
+    override val emptyMessage: String = "＋ボタンを押してオンラインから文法パックをダウンロードするか、空のデッキを作成できます。"
     override val addPackButton: String = "文法パックをダウンロード"
-    override val catalogDialogTitle: String = "文法パック (GitHub)"
-    override val catalogCheckButton: String = "オンライン確認"
+    override val catalogDialogTitle: String = "文法パック"
+    override val catalogRefreshDescription: String = "カタログを更新"
+    override val catalogOtherLevel: String = "その他"
+    override val catalogCheckButton: String = "更新"
+    override val catalogCreateEmptyShortButton: String = "作成"
+    override val catalogLoading: String = "文法パックを読み込み中..."
     override val catalogDownloadButton: String = "ダウンロード"
     override val catalogUpdateButton: String = "更新"
     override val deleteDeckButton: String = "削除"
@@ -176,6 +180,20 @@ object JapaneseDailyLimitStrings : DailyLimitStrings {
     override val lettersSectionTitle: String = "文字"
     override val vocabSectionTitle: String = "単語"
     override val grammarSectionTitle: String = "文法"
+    override val speakSectionTitle: String = "会話"
+    override val speakEnableSwitchTitle: String = "会話の毎日の目標"
+    override val speakEnableSwitchDescription: String = "ホームの勉強目標で1日の音声会話目標を追跡する"
+    override val speakDailyMinutesLabel: String = "目標（分）"
+    override val speakTargetRowSubtitle: (Int, Int, Boolean) -> String = { practicedSeconds, targetMinutes, enabled ->
+        val mins = practicedSeconds / 60
+        val secs = practicedSeconds % 60
+        val practicedLabel = when {
+            mins > 0 -> "${mins}分"
+            secs > 0 -> "${secs}秒"
+            else -> "0分"
+        }
+        if (enabled) "$practicedLabel / ${targetMinutes}分" else "今日 $practicedLabel"
+    }
     override val combinedLimitSwitchTitle: String = "共通の上限"
     override val combinedLimitSwitchDescription: String = "すべての練習タイプで共通の上限を設定"
     override val newLabel: String = "新しい"
@@ -306,7 +324,7 @@ object JapaneseSettingsStrings : SettingsStrings {
     override val tutorialDescription: String = "学習モードとSRSの基本ガイド"
     override val systemTitle: String = "システム"
     override val systemDescription: String = "テーマ、通知、言語、初期タブ、リセット時刻"
-    override val aboutDescription: String = "アプリ情報、Kanji Dojoフォーク、GitHub、寄付"
+    override val aboutDescription: String = "アプリ情報、GitHub、フィードバック、寄付"
     override val pickerDialogCancel: String = "キャンセル"
     override val pickerDialogApply: String = "適用"
 }
@@ -745,8 +763,18 @@ object JapaneseAccountScreenStrings : AccountScreenStrings {
     override val supabaseUploadBackupButton = "Supabaseへバックアップをアップロード"
     override val supabaseRestoreBackupButton = "Supabaseからバックアップを復元"
     override val supabaseLastSyncTemplate = "最終同期: %s"
-    override val supabaseNotConfiguredHint = "クラウドログインを有効にするには AI Studio Secrets に SUPABASE_URL と SUPABASE_ANON_KEY を設定してください。"
-    override val legacyMigrationPrompt = "以前の Kanji Dojo アカウントから移行しますか？旧アカウントでログイン"
+    override val supabaseNotConfiguredHint = "クラウドログインとAI機能を有効にするには、下のSupabaseプロジェクトURLとPublishable Keyを入力してください。"
+    override val supabaseConfigTitle = "Supabase接続設定"
+    override val supabaseConfigToggleLabel = "接続設定"
+    override val supabaseUrlLabel = "Supabase URL"
+    override val supabaseUrlPlaceholder = "https://your-project.supabase.co"
+    override val supabasePublishableKeyLabel = "Publishable / Anon Key"
+    override val supabasePublishableKeyPlaceholder = "sb_publishable_..."
+    override val supabaseGoogleClientIdLabel = "Google Web Client ID (任意)"
+    override val supabaseGoogleClientIdPlaceholder = "123456-abc.apps.googleusercontent.com"
+    override val supabaseConfigSaveButton = "保存"
+    override val supabaseConfigResetButton = "リセット"
+    override val legacyMigrationPrompt = "旧アカウントから移行しますか？旧アカウントでログイン"
     override val legacyMigrationBannerTitle = "旧アカウント接続済み"
     override val legacyMigrationPullAndSyncButton = "旧クラウドデータを取得してSupabaseへ同期"
     override val legacySignOutButton = "旧アカウントからログアウト"
@@ -776,7 +804,7 @@ object JapaneseSpeakStrings : SpeakStrings {
     override val customPromptPlaceholder = "例：ラーメン屋で注文する練習"
     override val starterPhrasesTitle = "話し始めのフレーズ"
     override val liveCallTips = "自然な日本語で話してみてください。AIがJLPTレベルに合わせて優しく応答します。"
-    override val unsupportedMessage = "ライブ音声通話はFirebase AI Logic対応のAndroid端末で利用できます。"
+    override val unsupportedMessage = "ライブ音声通話にはAndroid音声機能と設定済みのSupabaseアカウントが必要です。"
 }
 
 object JapaneseDailyStreakStrings : DailyStreakStrings {

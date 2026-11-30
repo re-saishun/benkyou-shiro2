@@ -199,7 +199,7 @@ abstract class SrsManager<ItemType, PracticeType, Deck>(
                 newToday = newTodayTmp.size
                 dueToday = itemsData
                     .filter { it.value.lastReview?.toSrsDate() == today }
-                    .minus(newToday)
+                    .minus(newTodayTmp.keys)
                     .size
             }
         }

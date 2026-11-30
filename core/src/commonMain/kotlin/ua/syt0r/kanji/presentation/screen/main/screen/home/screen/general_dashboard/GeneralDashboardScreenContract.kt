@@ -16,7 +16,8 @@ interface GeneralDashboardScreenContract {
         data class Loaded(
             val studyTargets: MutableState<List<StudyTargetState>>,
             val grammarTargets: List<GrammarStudyTargetState>,
-            val stats: GeneralDashboardStats
+            val stats: GeneralDashboardStats,
+            val speakTarget: SpeakStudyTargetState = SpeakStudyTargetState()
         ) : ScreenState
 
     }

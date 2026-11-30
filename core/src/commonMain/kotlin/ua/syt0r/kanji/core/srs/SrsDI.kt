@@ -71,8 +71,8 @@ fun Module.applySrsDefinitions() {
         DefaultGrammarCatalogService(
             networkClients = get(),
             repository = get(),
-            appPreferences = get(),
-            appSecretsConfig = get()
+            supabaseService = get(),
+            secureStorage = get()
         )
     }
 

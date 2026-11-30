@@ -54,14 +54,14 @@
     <string name="text_analysis_history_empty">Tidak ada riwayat</string>
 
     <string name="text_analysis_offer_title">Analisis teks Anda sendiri, simpan karakter dan kosakata</string>
-    <string name="text_analysis_offer_subtitle">Memerlukan akun. Gratis selama masa pratinjau hingga pemberitahuan lebih lanjut</string>
+    <string name="text_analysis_offer_subtitle">Masuk dengan akun Supabase untuk menggunakan analisis cloud dengan kuota harian, atau gunakan API key Gemini sendiri</string>
     <string name="text_analysis_input_placeholder">Ketik teks di sini</string>
     <string name="text_analysis_translation_placeholder">Terjemahan</string>
 
     <string name="text_analysis_configuration_title">Konfigurasi</string>
     <string name="text_analysis_configuration_provider_mode">Penyedia Layanan</string>
-    <string name="text_analysis_configuration_auto_title">Otomatis (Default)</string>
-    <string name="text_analysis_configuration_auto_description">Ichiran + Gemini 2.0 Flash (memerlukan akun)</string>
+    <string name="text_analysis_configuration_auto_title">Otomatis (Supabase Cloud)</string>
+    <string name="text_analysis_configuration_auto_description">Gemini via Edge Function Supabase (perlu login, kuota harian)</string>
     <string name="text_analysis_configuration_gemini_title">Gemini API (API Sendiri)</string>
     <string name="text_analysis_configuration_gemini_description">Gunakan API key Gemini milik Anda (%1$s)</string>
     <string name="text_analysis_configuration_gemini_api_key_label">Gemini API Key</string>

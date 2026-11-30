@@ -6,6 +6,7 @@ import ua.syt0r.kanji.core.streak.DailyStreakData
 import ua.syt0r.kanji.core.suspended_property.BooleanSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.EnumSuspendedPropertyType.Companion.enumSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.InstantSuspendedPropertyType
+import ua.syt0r.kanji.core.suspended_property.IntSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.LocalTimeSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.LongSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.StringSuspendedPropertyType
@@ -255,9 +256,23 @@ class AppPreferences(
         enableBackup = false
     )
 
-    override val grammarCatalogUrl: SuspendedProperty<String> = createProperty(
+    override val customSupabaseUrl: SuspendedProperty<String> = createProperty(
         type = StringSuspendedPropertyType,
-        key = "grammar_catalog_url",
+        key = "custom_supabase_url",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
+    override val customSupabaseAnonKey: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "custom_supabase_anon_key",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
+    override val customGoogleWebClientId: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "custom_google_web_client_id",
         initialValue = { "" },
         enableBackup = false
     )
@@ -295,6 +310,20 @@ class AppPreferences(
         key = "supabase_last_sync_timestamp",
         initialValue = { null },
         enableBackup = false
+    )
+
+    override val speakPracticeSecondsToday: SuspendedProperty<Int> = createProperty(
+        type = IntSuspendedPropertyType,
+        key = "speak_practice_seconds_today",
+        initialValue = { 0 },
+        affectSync = true
+    )
+
+    override val speakPracticeDate: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "speak_practice_date",
+        initialValue = { "" },
+        affectSync = true
     )
 
 }

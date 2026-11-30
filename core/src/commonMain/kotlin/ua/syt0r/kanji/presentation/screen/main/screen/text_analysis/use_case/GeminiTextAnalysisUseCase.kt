@@ -34,6 +34,11 @@ interface GeminiTextAnalysisUseCase {
         apiKey: String
     ): Result<ApiTextAnalysisResponse>
 
+    fun parseAnalysisJson(
+        input: String,
+        generatedJsonText: String
+    ): ApiTextAnalysisResponse
+
     companion object {
         const val GEMINI_MODEL_ID = "gemini-3.1-flash-lite"
         private const val GEMINI_PREVIEW_FALLBACK_MODEL_ID = "gemini-3.1-flash-lite-preview"
@@ -70,6 +75,11 @@ class DefaultGeminiTextAnalysisUseCase(
         val jsonText = extractGeneratedJsonText(response)
         parseGeneratedJsonToResponse(input, jsonText)
     }
+
+    override fun parseAnalysisJson(
+        input: String,
+        generatedJsonText: String
+    ): ApiTextAnalysisResponse = parseGeneratedJsonToResponse(input, generatedJsonText)
 
     internal fun parseGeneratedJsonToResponse(
         input: String,

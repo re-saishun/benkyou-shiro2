@@ -220,16 +220,14 @@ private fun AnalysisResultSection(
                 modifier = modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = Dimens.SpacingSmall)
+                    .padding(vertical = Dimens.SpacingBig)
             ) {
-                Spacer(Modifier.weight(1f))
                 HorizontalDivider()
                 Text(
                     text = stringResource(Res.string.text_analysis_translation_placeholder),
                     style = translationTextStyle,
                     modifier = Modifier.padding(vertical = Dimens.SpacingSmall)
                 )
-                Spacer(Modifier.weight(1f))
             }
 
         is TextAnalysisContentState.Loaded -> {
@@ -472,7 +470,7 @@ private fun ColumnScope.AnalysisContent(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(Dimens.SpacingMid))
 
             HorizontalDivider()
 
@@ -531,7 +529,7 @@ private fun ColumnScope.AnalysisContent(
 
     }
 
-    Spacer(modifier = Modifier.weight(1f))
+    Spacer(modifier = Modifier.height(Dimens.SpacingSmall))
 
 }
 

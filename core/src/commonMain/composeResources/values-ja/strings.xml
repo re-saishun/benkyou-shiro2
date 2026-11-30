@@ -88,8 +88,8 @@
 
     <string name="text_analysis_configuration_title">設定</string>
     <string name="text_analysis_configuration_provider_mode">プロバイダー</string>
-    <string name="text_analysis_configuration_auto_title">自動 (デフォルト)</string>
-    <string name="text_analysis_configuration_auto_description">Ichiran + Gemini 2.0 Flash (アカウント必要)</string>
+    <string name="text_analysis_configuration_auto_title">自動 (Supabase Cloud)</string>
+    <string name="text_analysis_configuration_auto_description">Supabase Edge Function 経由の Gemini (ログイン・日次クォータ制)</string>
     <string name="text_analysis_configuration_gemini_title">Gemini API (カスタムキー)</string>
     <string name="text_analysis_configuration_gemini_description">ご自身のGemini APIキーを使用 (%1$s)</string>
     <string name="text_analysis_configuration_gemini_api_key_label">Gemini APIキー</string>

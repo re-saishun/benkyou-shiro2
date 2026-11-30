@@ -1,0 +1,8 @@
+[functions.gemini-live-token]
+verify_jwt = false
+
+[functions.text-analysis]
+verify_jwt = false
+
+[functions.grammar-packs]
+verify_jwt = false

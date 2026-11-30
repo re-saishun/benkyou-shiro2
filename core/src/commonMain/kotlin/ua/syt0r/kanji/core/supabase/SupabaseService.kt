@@ -20,6 +20,8 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +39,16 @@ import ua.syt0r.kanji.core.sync.use_case.ApplyRemoteSyncDataUseCase
 import ua.syt0r.kanji.core.sync.use_case.ApplySyncResult
 import ua.syt0r.kanji.core.time.TimeUtils
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
+
+data class SupabaseRuntimeConfig(
+    val url: String = "",
+    val anonKey: String = "",
+    val googleWebClientId: String = "",
+    val isCustomOverride: Boolean = false
+) {
+    val isConfigured: Boolean
+        get() = url.isNotBlank() && anonKey.isNotBlank()
+}
 
 sealed interface SupabaseAuthState {
     data object NotConfigured : SupabaseAuthState
@@ -61,7 +73,9 @@ sealed interface SupabaseGoogleLoginOutcome {
 
 interface SupabaseService {
     val state: StateFlow<SupabaseAuthState>
+    val runtimeConfig: StateFlow<SupabaseRuntimeConfig>
     val isConfigured: Boolean
+
     fun buildGoogleOAuthUrl(): String?
     suspend fun signInWithGoogle(): SupabaseGoogleLoginOutcome
     suspend fun handleAuthDeepLink(url: String): Result<Unit>
@@ -69,6 +83,15 @@ interface SupabaseService {
     suspend fun uploadBackup(): Result<Unit>
     suspend fun restoreBackup(): Result<Unit>
     suspend fun migrateFromLegacyAccount(): Result<String>
+
+    suspend fun updateRuntimeConfig(
+        url: String,
+        anonKey: String,
+        googleWebClientId: String
+    ): Result<Unit>
+
+    suspend fun resetRuntimeConfig()
+    suspend fun getValidAccessToken(forceRefresh: Boolean = false): Result<String>
 
     companion object {
         const val REDIRECT_URI = "kanji-dojo://supabase-auth"
@@ -90,19 +113,150 @@ class DefaultSupabaseService(
 
     private val scope = CoroutineScope(Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
+    private val refreshMutex = Mutex()
+    private val configMutex = Mutex()
+
+    private val _runtimeConfig = MutableStateFlow(
+        SupabaseRuntimeConfig(
+            url = appSecretsConfig.supabaseUrl.trim().trimEnd('/'),
+            anonKey = appSecretsConfig.supabaseAnonKey.trim(),
+            googleWebClientId = appSecretsConfig.googleWebClientId.trim(),
+            isCustomOverride = false
+        )
+    )
+    override val runtimeConfig: StateFlow<SupabaseRuntimeConfig> = _runtimeConfig
 
     private val _state = MutableStateFlow<SupabaseAuthState>(SupabaseAuthState.Loading)
     override val state: StateFlow<SupabaseAuthState> = _state
 
     override val isConfigured: Boolean
-        get() = appSecretsConfig.isSupabaseConfigured
+        get() = _runtimeConfig.value.isConfigured
 
     init {
-        scope.launch { refreshLocalState() }
+        scope.launch {
+            loadRuntimeConfigFromPreferences()
+            refreshLocalState()
+        }
+    }
+
+    private suspend fun loadRuntimeConfigFromPreferences(): SupabaseRuntimeConfig {
+        val customUrl = appPreferences.customSupabaseUrl.get().trim().trimEnd('/')
+        val customKey = appPreferences.customSupabaseAnonKey.get().trim()
+        val customClientId = appPreferences.customGoogleWebClientId.get().trim()
+
+        val hasCustomUrlOrKey = customUrl.isNotBlank() && customKey.isNotBlank()
+        val effectiveUrl = if (hasCustomUrlOrKey) {
+            customUrl
+        } else {
+            appSecretsConfig.supabaseUrl.trim().trimEnd('/')
+        }
+        val effectiveKey = if (hasCustomUrlOrKey) {
+            customKey
+        } else {
+            appSecretsConfig.supabaseAnonKey.trim()
+        }
+        val effectiveClientId = customClientId.ifBlank {
+            appSecretsConfig.googleWebClientId.trim()
+        }
+
+        val resolved = SupabaseRuntimeConfig(
+            url = effectiveUrl,
+            anonKey = effectiveKey,
+            googleWebClientId = effectiveClientId,
+            isCustomOverride = hasCustomUrlOrKey || customClientId.isNotBlank()
+        )
+        _runtimeConfig.value = resolved
+        return resolved
+    }
+
+    private suspend fun ensureRuntimeConfigLoaded(): SupabaseRuntimeConfig {
+        return configMutex.withLock {
+            loadRuntimeConfigFromPreferences()
+        }
+    }
+
+    override suspend fun updateRuntimeConfig(
+        url: String,
+        anonKey: String,
+        googleWebClientId: String
+    ): Result<Unit> = runCatching {
+        configMutex.withLock {
+            val normalizedUrl = url.trim().trimEnd('/')
+            val normalizedKey = anonKey.trim()
+            val normalizedClientId = googleWebClientId.trim()
+
+            require(normalizedUrl.isNotBlank() && normalizedKey.isNotBlank()) {
+                "Supabase URL and Publishable Key are required."
+            }
+            require(
+                normalizedUrl.startsWith("https://", ignoreCase = true) ||
+                    normalizedUrl.startsWith("http://", ignoreCase = true)
+            ) {
+                "Supabase URL must start with https:// or http://"
+            }
+
+            val previousUrl = _runtimeConfig.value.url
+            appPreferences.customSupabaseUrl.set(normalizedUrl)
+            appPreferences.customSupabaseAnonKey.set(normalizedKey)
+            appPreferences.customGoogleWebClientId.set(normalizedClientId)
+
+            if (previousUrl.isNotBlank() && previousUrl != normalizedUrl) {
+                clearStoredSessionInternal()
+            }
+
+            loadRuntimeConfigFromPreferences()
+            refreshLocalState()
+        }
+    }
+
+    override suspend fun resetRuntimeConfig() {
+        configMutex.withLock {
+            val previousUrl = _runtimeConfig.value.url
+            appPreferences.customSupabaseUrl.set("")
+            appPreferences.customSupabaseAnonKey.set("")
+            appPreferences.customGoogleWebClientId.set("")
+
+            val updated = loadRuntimeConfigFromPreferences()
+            if (previousUrl != updated.url) {
+                clearStoredSessionInternal()
+            }
+            refreshLocalState()
+        }
+    }
+
+    override suspend fun getValidAccessToken(forceRefresh: Boolean): Result<String> = runCatching {
+        val config = ensureRuntimeConfigLoaded()
+        require(config.isConfigured) {
+            "Supabase URL and Publishable Key are not configured. Set them in Account settings."
+        }
+
+        val currentBeforeLock = appPreferences.supabaseAccessToken.get()?.takeIf { it.isNotBlank() }
+        if (!forceRefresh && currentBeforeLock != null) {
+            return@runCatching currentBeforeLock
+        }
+
+        refreshMutex.withLock {
+            val latest = appPreferences.supabaseAccessToken.get()?.takeIf { it.isNotBlank() }
+            if (!forceRefresh && latest != null) {
+                return@withLock latest
+            }
+            if (forceRefresh && latest != null && latest != currentBeforeLock) {
+                return@withLock latest
+            }
+            refreshAccessTokenOrThrow(config)
+        }
+    }
+
+    private suspend fun clearStoredSessionInternal() {
+        appPreferences.supabaseAccessToken.set(null)
+        appPreferences.supabaseRefreshToken.set(null)
+        appPreferences.supabaseUserId.set(null)
+        appPreferences.supabaseUserEmail.set(null)
+        appPreferences.supabaseLastSyncTimestamp.set(null)
     }
 
     private suspend fun refreshLocalState(lastError: String? = null) {
-        if (!isConfigured) {
+        if (!_runtimeConfig.value.isConfigured) {
             _state.value = SupabaseAuthState.NotConfigured
             return
         }
@@ -123,22 +277,24 @@ class DefaultSupabaseService(
     }
 
     override fun buildGoogleOAuthUrl(): String? {
-        if (!isConfigured) return null
+        val config = _runtimeConfig.value
+        if (!config.isConfigured) return null
         val redirect = SupabaseService.REDIRECT_URI
-        return "${appSecretsConfig.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=$redirect"
+        return "${config.url}/auth/v1/authorize?provider=google&redirect_to=$redirect"
     }
 
     override suspend fun signInWithGoogle(): SupabaseGoogleLoginOutcome {
-        if (!isConfigured) {
+        val config = ensureRuntimeConfigLoaded()
+        if (!config.isConfigured) {
             return SupabaseGoogleLoginOutcome.Error(
-                "Supabase secrets (SUPABASE_URL & SUPABASE_ANON_KEY) are not configured yet."
+                "Enter your Supabase URL and Publishable Key in Account settings first."
             )
         }
 
         _state.value = SupabaseAuthState.Loading
         return when (val credResult = googleSignInBridge.signIn()) {
             is GoogleSignInResult.Success -> {
-                val exchange = exchangeGoogleIdToken(credResult.idToken)
+                val exchange = exchangeGoogleIdToken(config, credResult.idToken)
                 exchange.fold(
                     onSuccess = {
                         SupabaseGoogleLoginOutcome.SignedIn
@@ -162,8 +318,6 @@ class DefaultSupabaseService(
             }
 
             is GoogleSignInResult.Error -> {
-                // If native Google Credential Manager fails (e.g. emulator without Google Play Auth),
-                // gracefully fall back to browser Google OAuth with Supabase.
                 Logger.d("Native Google Sign-In unavailable (${credResult.message}), falling back to OAuth browser flow")
                 refreshLocalState()
                 SupabaseGoogleLoginOutcome.OpenBrowserOAuth
@@ -171,14 +325,17 @@ class DefaultSupabaseService(
         }
     }
 
-    private suspend fun exchangeGoogleIdToken(idToken: String): Result<Unit> = runCatching {
-        val url = "${appSecretsConfig.supabaseUrl}/auth/v1/token?grant_type=id_token"
+    private suspend fun exchangeGoogleIdToken(
+        config: SupabaseRuntimeConfig,
+        idToken: String
+    ): Result<Unit> = runCatching {
+        val url = "${config.url}/auth/v1/token?grant_type=id_token"
         val payload = buildJsonObject {
             put("provider", "google")
             put("id_token", idToken)
         }
         val response = networkClients.unauthenticatedClient.post(url) {
-            header("apikey", appSecretsConfig.supabaseAnonKey)
+            header("apikey", config.anonKey)
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(JsonObject.serializer(), payload))
         }
@@ -186,11 +343,12 @@ class DefaultSupabaseService(
         if (!response.status.isSuccess()) {
             throw IllegalStateException(extractSupabaseError(bodyText, response.status))
         }
-        persistSessionFromAuthJson(bodyText)
+        persistSessionFromAuthJson(config, bodyText)
     }
 
     override suspend fun handleAuthDeepLink(url: String): Result<Unit> = runCatching {
-        if (!isConfigured) {
+        val config = ensureRuntimeConfigLoaded()
+        if (!config.isConfigured) {
             throw IllegalStateException("Supabase is not configured")
         }
         _state.value = SupabaseAuthState.Loading
@@ -207,7 +365,7 @@ class DefaultSupabaseService(
             throw IllegalStateException("Missing access token in Supabase callback")
         }
 
-        val userInfo = fetchUserInfo(accessToken)
+        val userInfo = fetchUserInfo(config, accessToken)
         appPreferences.supabaseAccessToken.set(accessToken)
         appPreferences.supabaseRefreshToken.set(refreshToken)
         appPreferences.supabaseUserId.set(userInfo.first)
@@ -228,17 +386,21 @@ class DefaultSupabaseService(
     override suspend fun uploadBackup(): Result<Unit> {
         val current = _state.value as? SupabaseAuthState.SignedIn
             ?: return Result.failure(IllegalStateException("Not signed in to Supabase"))
+        val config = ensureRuntimeConfigLoaded()
+        if (!config.isConfigured) {
+            return Result.failure(IllegalStateException("Supabase is not configured"))
+        }
 
         _state.value = current.copy(isSyncing = true, syncMessage = null, syncError = null)
         val tempFile = syncBackupFileProvider()
 
         return runCatching {
             backupManager.backupTo(tempFile)
-            val objectPath = "${appSecretsConfig.supabaseUrl}/storage/v1/object/user-backups/${current.userId}/backup.zip"
+            val objectPath = "${config.url}/storage/v1/object/user-backups/${current.userId}/backup.zip"
 
             suspend fun attemptUpload(accessToken: String): HttpResponse {
                 return networkClients.unauthenticatedClient.post(objectPath) {
-                    header("apikey", appSecretsConfig.supabaseAnonKey)
+                    header("apikey", config.anonKey)
                     header(HttpHeaders.Authorization, "Bearer $accessToken")
                     header("x-upsert", "true")
                     contentType(ContentType.Application.Zip)
@@ -246,10 +408,10 @@ class DefaultSupabaseService(
                 }
             }
 
-            var token = ensureAccessToken()
+            var token = getValidAccessToken(forceRefresh = false).getOrThrow()
             var response = attemptUpload(token)
             if (response.status == HttpStatusCode.Unauthorized) {
-                token = refreshAccessTokenOrThrow()
+                token = getValidAccessToken(forceRefresh = true).getOrThrow()
                 response = attemptUpload(token)
             }
             if (!response.status.isSuccess()) {
@@ -280,24 +442,28 @@ class DefaultSupabaseService(
     override suspend fun restoreBackup(): Result<Unit> {
         val current = _state.value as? SupabaseAuthState.SignedIn
             ?: return Result.failure(IllegalStateException("Not signed in to Supabase"))
+        val config = ensureRuntimeConfigLoaded()
+        if (!config.isConfigured) {
+            return Result.failure(IllegalStateException("Supabase is not configured"))
+        }
 
         _state.value = current.copy(isSyncing = true, syncMessage = null, syncError = null)
         val tempFile = syncBackupFileProvider()
 
         return runCatching {
-            val objectPath = "${appSecretsConfig.supabaseUrl}/storage/v1/object/user-backups/${current.userId}/backup.zip"
+            val objectPath = "${config.url}/storage/v1/object/user-backups/${current.userId}/backup.zip"
 
             suspend fun attemptDownload(accessToken: String): HttpResponse {
                 return networkClients.unauthenticatedClient.get(objectPath) {
-                    header("apikey", appSecretsConfig.supabaseAnonKey)
+                    header("apikey", config.anonKey)
                     header(HttpHeaders.Authorization, "Bearer $accessToken")
                 }
             }
 
-            var token = ensureAccessToken()
+            var token = getValidAccessToken(forceRefresh = false).getOrThrow()
             var response = attemptDownload(token)
             if (response.status == HttpStatusCode.Unauthorized) {
-                token = refreshAccessTokenOrThrow()
+                token = getValidAccessToken(forceRefresh = true).getOrThrow()
                 response = attemptDownload(token)
             }
             if (!response.status.isSuccess()) {
@@ -356,7 +522,10 @@ class DefaultSupabaseService(
         }
     }
 
-    private suspend fun persistSessionFromAuthJson(bodyText: String) {
+    private suspend fun persistSessionFromAuthJson(
+        config: SupabaseRuntimeConfig,
+        bodyText: String
+    ) {
         val obj = json.decodeFromString<JsonObject>(bodyText)
         val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("Supabase response missing access_token")
@@ -367,11 +536,11 @@ class DefaultSupabaseService(
         val email: String
         if (userObj != null) {
             userId = userObj["id"]?.jsonPrimitive?.contentOrNull
-                ?: fetchUserInfo(accessToken).first
+                ?: fetchUserInfo(config, accessToken).first
             email = userObj["email"]?.jsonPrimitive?.contentOrNull
-                ?: fetchUserInfo(accessToken).second
+                ?: fetchUserInfo(config, accessToken).second
         } else {
-            val fetched = fetchUserInfo(accessToken)
+            val fetched = fetchUserInfo(config, accessToken)
             userId = fetched.first
             email = fetched.second
         }
@@ -383,10 +552,13 @@ class DefaultSupabaseService(
         refreshLocalState()
     }
 
-    private suspend fun fetchUserInfo(accessToken: String): Pair<String, String> {
-        val url = "${appSecretsConfig.supabaseUrl}/auth/v1/user"
+    private suspend fun fetchUserInfo(
+        config: SupabaseRuntimeConfig,
+        accessToken: String
+    ): Pair<String, String> {
+        val url = "${config.url}/auth/v1/user"
         val response = networkClients.unauthenticatedClient.get(url) {
-            header("apikey", appSecretsConfig.supabaseAnonKey)
+            header("apikey", config.anonKey)
             header(HttpHeaders.Authorization, "Bearer $accessToken")
         }
         val body = response.bodyAsText()
@@ -400,29 +572,26 @@ class DefaultSupabaseService(
         return id to email
     }
 
-    private suspend fun ensureAccessToken(): String {
-        return appPreferences.supabaseAccessToken.get()
-            ?.takeIf { it.isNotBlank() }
-            ?: refreshAccessTokenOrThrow()
-    }
-
-    private suspend fun refreshAccessTokenOrThrow(): String {
+    private suspend fun refreshAccessTokenOrThrow(config: SupabaseRuntimeConfig): String {
         val refreshToken = appPreferences.supabaseRefreshToken.get()
             ?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Supabase session expired, please sign in again")
 
-        val url = "${appSecretsConfig.supabaseUrl}/auth/v1/token?grant_type=refresh_token"
+        val url = "${config.url}/auth/v1/token?grant_type=refresh_token"
         val payload = buildJsonObject { put("refresh_token", refreshToken) }
         val response = networkClients.unauthenticatedClient.post(url) {
-            header("apikey", appSecretsConfig.supabaseAnonKey)
+            header("apikey", config.anonKey)
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(JsonObject.serializer(), payload))
         }
         val bodyText = response.bodyAsText()
         if (!response.status.isSuccess()) {
+            if (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.Unauthorized) {
+                signOut()
+            }
             throw IllegalStateException(extractSupabaseError(bodyText, response.status))
         }
-        persistSessionFromAuthJson(bodyText)
+        persistSessionFromAuthJson(config, bodyText)
         return appPreferences.supabaseAccessToken.get()
             ?: throw IllegalStateException("Missing refreshed access token")
     }

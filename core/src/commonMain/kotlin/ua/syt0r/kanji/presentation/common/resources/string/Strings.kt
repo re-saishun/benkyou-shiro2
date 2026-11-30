@@ -127,6 +127,16 @@ interface AccountScreenStrings {
     val supabaseRestoreBackupButton: String
     val supabaseLastSyncTemplate: String
     val supabaseNotConfiguredHint: String
+    val supabaseConfigTitle: String
+    val supabaseConfigToggleLabel: String
+    val supabaseUrlLabel: String
+    val supabaseUrlPlaceholder: String
+    val supabasePublishableKeyLabel: String
+    val supabasePublishableKeyPlaceholder: String
+    val supabaseGoogleClientIdLabel: String
+    val supabaseGoogleClientIdPlaceholder: String
+    val supabaseConfigSaveButton: String
+    val supabaseConfigResetButton: String
     val legacyMigrationPrompt: String
     val legacyMigrationBannerTitle: String
     val legacyMigrationPullAndSyncButton: String
@@ -268,9 +278,12 @@ interface GrammarStrings {
     val emptyMessage: String
     val addPackButton: String
     val catalogDialogTitle: String
+    val catalogRefreshDescription: String
+    val catalogOtherLevel: String
     val catalogUrlLabel: String
     val catalogCheckButton: String
     val catalogCreateLocalButton: String
+    val catalogCreateEmptyShortButton: String
     val catalogLocalTitleHint: String
     val catalogLoading: String
     val catalogRetry: String
@@ -342,6 +355,11 @@ interface DailyLimitStrings {
     val lettersSectionTitle: String
     val vocabSectionTitle: String
     val grammarSectionTitle: String
+    val speakSectionTitle: String
+    val speakEnableSwitchTitle: String
+    val speakEnableSwitchDescription: String
+    val speakDailyMinutesLabel: String
+    val speakTargetRowSubtitle: (practicedSeconds: Int, targetMinutes: Int, enabled: Boolean) -> String
     val combinedLimitSwitchTitle: String
     val combinedLimitSwitchDescription: String
     val newLabel: String

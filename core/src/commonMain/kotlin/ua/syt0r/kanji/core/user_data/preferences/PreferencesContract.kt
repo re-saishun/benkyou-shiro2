@@ -61,13 +61,19 @@ interface PreferencesContract {
 
         val textAnalysisProvider: SuspendedProperty<PreferencesTextAnalysisProvider>
         val textAnalysisGeminiApiKey: SuspendedProperty<String>
-        val grammarCatalogUrl: SuspendedProperty<String>
+
+        val customSupabaseUrl: SuspendedProperty<String>
+        val customSupabaseAnonKey: SuspendedProperty<String>
+        val customGoogleWebClientId: SuspendedProperty<String>
 
         val supabaseAccessToken: SuspendedProperty<String?>
         val supabaseRefreshToken: SuspendedProperty<String?>
         val supabaseUserEmail: SuspendedProperty<String?>
         val supabaseUserId: SuspendedProperty<String?>
         val supabaseLastSyncTimestamp: SuspendedProperty<Long?>
+
+        val speakPracticeSecondsToday: SuspendedProperty<Int>
+        val speakPracticeDate: SuspendedProperty<String>
     }
 
     interface PracticePreferences {

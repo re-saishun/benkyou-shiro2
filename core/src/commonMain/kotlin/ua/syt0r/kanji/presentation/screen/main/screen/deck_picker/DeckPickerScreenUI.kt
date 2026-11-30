@@ -4,9 +4,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,8 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -40,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,6 +57,8 @@ import ua.syt0r.kanji.presentation.common.clickable
 import ua.syt0r.kanji.presentation.common.detectUrlClick
 import ua.syt0r.kanji.presentation.common.jsonSaver
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
+import ua.syt0r.kanji.presentation.common.theme.appCardBorder
+import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract.ScreenState
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerCategory
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerDeck
@@ -58,7 +67,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.VocabDeck
 
 private val listHeadingButtonTextStyle: TextStyle
     @Composable
-    get() = MaterialTheme.typography.titleLarge
+    get() = MaterialTheme.typography.titleMedium
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,26 +146,48 @@ private fun LoadedState(
         mutableStateOf(mapOf<Int, Boolean>())
     }
 
+    val appColors = MaterialTheme.appColors
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
             .wrapContentWidth()
-            .widthIn(max = 400.dp)
-            .padding(horizontal = 10.dp)
+            .widthIn(max = 460.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
 
         item {
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = resolveString { deckPicker.customDeckButton },
-                        style = listHeadingButtonTextStyle
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = appColors.card,
+                contentColor = appColors.textPrimary,
+                border = appCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(createEmpty)
+            ) {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = resolveString { deckPicker.customDeckButton },
+                            style = listHeadingButtonTextStyle
+                        )
+                    },
+                    trailingContent = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = appColors.textMuted
+                        )
+                    },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                        headlineColor = appColors.textPrimary
                     )
-                },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                },
-                modifier = Modifier.clip(MaterialTheme.shapes.large).clickable(createEmpty)
-            )
+                )
+            }
         }
 
         categoryWithIndexMap.forEach { (categoryIndex, category) ->
@@ -186,20 +217,18 @@ private fun LoadedState(
                     key = "$categoryIndex description"
                 ) {
                     val description = resolveString(category.description)
-                    ListItem(
-                        headlineContent = {
-                            ClickableText(
-                                text = description,
-                                onClick = { position ->
-                                    description.detectUrlClick(position, onLinkClick)
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Justify
-                                ),
-                            )
+                    ClickableText(
+                        text = description,
+                        onClick = { position ->
+                            description.detectUrlClick(position, onLinkClick)
                         },
-                        modifier = Modifier.animateItem()
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = appColors.textMuted,
+                            textAlign = TextAlign.Start
+                        ),
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
 
@@ -231,23 +260,38 @@ private fun CategoryHeader(
     toggleCategoryExpanded: () -> Unit,
     modifier: Modifier
 ) {
-    ListItem(
-        headlineContent = {
-            Text(
-                text = resolveString(category.title),
-                style = listHeadingButtonTextStyle
+    val appColors = MaterialTheme.appColors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = appColors.card,
+        contentColor = appColors.textPrimary,
+        border = appCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(toggleCategoryExpanded)
+    ) {
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = resolveString(category.title),
+                    style = listHeadingButtonTextStyle
+                )
+            },
+            trailingContent = {
+                val icon = if (isExpanded) {
+                    Icons.Default.KeyboardArrowUp
+                } else {
+                    Icons.Default.KeyboardArrowDown
+                }
+                Icon(icon, null, tint = appColors.textMuted)
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = appColors.textPrimary
             )
-        },
-        trailingContent = {
-            val icon = if (isExpanded) {
-                Icons.Default.KeyboardArrowUp
-            } else {
-                Icons.Default.KeyboardArrowDown
-            }
-            Icon(icon, null)
-        },
-        modifier = modifier.clip(MaterialTheme.shapes.large).clickable(toggleCategoryExpanded)
-    )
+        )
+    }
 }
 
 @Composable
@@ -258,46 +302,62 @@ private fun CategoryItem(
     modifier: Modifier
 ) {
 
+    val appColors = MaterialTheme.appColors
     val title = resolveString(deck.title)
-    ListItem(
-        leadingContent = {
-            if (deck is LetterDeckPickerDeck) {
-
-                Card(
-                    modifier = Modifier.padding(vertical = 8.dp).size(46.dp)
-                ) {
-
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = deck.previewText, fontSize = 30.sp)
-                    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = appColors.card,
+        contentColor = appColors.textPrimary,
+        border = appCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                when (deck) {
+                    is LetterDeckPickerDeck -> onLetterDeckClick(deck.classification, title)
+                    is VocabDeckPickerDeck -> onVocabDeckClick(deck.classification, title)
                 }
+            }
+    ) {
+        ListItem(
+            leadingContent = {
+                if (deck is LetterDeckPickerDeck) {
 
-            }
-        },
-        headlineContent = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        },
-        trailingContent = {
-            if (deck is VocabDeckPickerDeck) {
+                    Card(
+                        modifier = Modifier.padding(vertical = 4.dp).size(46.dp)
+                    ) {
+
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = deck.previewText, fontSize = 30.sp)
+                        }
+                    }
+
+                }
+            },
+            headlineContent = {
                 Text(
-                    text = resolveString { deckPicker.vocabDeckItemWordsCountLabel(deck.wordsCount) },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium
                 )
-            }
-        },
-        modifier = modifier.clip(MaterialTheme.shapes.large).clickable {
-            when (deck) {
-                is LetterDeckPickerDeck -> onLetterDeckClick(deck.classification, title)
-                is VocabDeckPickerDeck -> onVocabDeckClick(deck.classification, title)
-            }
-        }
-    )
+            },
+            trailingContent = {
+                if (deck is VocabDeckPickerDeck) {
+                    Text(
+                        text = resolveString { deckPicker.vocabDeckItemWordsCountLabel(deck.wordsCount) },
+                        color = appColors.textMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = appColors.textPrimary,
+                supportingColor = appColors.textMuted
+            )
+        )
+    }
 
 }

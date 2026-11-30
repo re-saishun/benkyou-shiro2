@@ -14,8 +14,5 @@ class AndroidAppSecretsConfig : AppSecretsConfig {
     override val supabaseUrl: String = sanitize(BuildConfig.SUPABASE_URL).trimEnd('/')
     override val supabaseAnonKey: String = sanitize(BuildConfig.SUPABASE_ANON_KEY)
     override val googleWebClientId: String = sanitize(BuildConfig.GOOGLE_WEB_CLIENT_ID)
-    override val githubGrammarCatalogUrl: String = sanitize(BuildConfig.GITHUB_GRAMMAR_CATALOG_URL)
-    override val githubToken: String = sanitize(BuildConfig.GITHUB_TOKEN)
-    override val githubRepo: String = sanitize(BuildConfig.GITHUB_REPO)
 
 }

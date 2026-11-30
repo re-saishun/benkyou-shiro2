@@ -43,6 +43,8 @@ data class DailyLimitConfiguration(
     val grammarCombinedLimit: PracticeLimit = DefaultPracticeLimit,
     val grammarSeparatedLimit: Map<GrammarPracticeType, PracticeLimit> = GrammarPracticeType.entries
         .associateWith { DefaultPracticeLimit },
+    val isSpeakLimitEnabled: Boolean = true,
+    val speakDailyTargetMinutes: Int = 10
 )
 
 class DefaultDailyLimitManager(

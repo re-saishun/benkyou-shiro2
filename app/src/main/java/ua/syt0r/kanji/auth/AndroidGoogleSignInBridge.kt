@@ -10,9 +10,9 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import ua.syt0r.kanji.core.AppSecretsConfig
 import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
 import ua.syt0r.kanji.core.supabase.GoogleSignInResult
+import ua.syt0r.kanji.core.supabase.SupabaseService
 import java.lang.ref.WeakReference
 
 class CurrentActivityTracker : Application.ActivityLifecycleCallbacks {
@@ -48,11 +48,11 @@ class CurrentActivityTracker : Application.ActivityLifecycleCallbacks {
 
 class AndroidGoogleSignInBridge(
     private val activityTracker: CurrentActivityTracker,
-    private val appSecretsConfig: AppSecretsConfig
+    private val supabaseService: SupabaseService
 ) : GoogleSignInBridge {
 
     override suspend fun signIn(): GoogleSignInResult {
-        val webClientId = appSecretsConfig.googleWebClientId
+        val webClientId = supabaseService.runtimeConfig.value.googleWebClientId
         if (webClientId.isBlank()) {
             return GoogleSignInResult.NotConfigured
         }

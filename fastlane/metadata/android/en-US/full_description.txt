@@ -1,7 +1,11 @@
-Learn & practice writing Japanese characters
+勉強 Shiro! is a comprehensive Japanese learning app combining Spaced Repetition (SRS), stroke-by-stroke writing practice, JLPT grammar packs, AI live voice conversation, and Japanese text analysis.
 
 Features
-- Study kana (both Hiragana and Katakana) and kanji
-- Practice by following JLPT levels or school grades
-- Create your own list to study, more than 6000 characters in total are available
-- Works offline
+- Study Hiragana, Katakana, Kanji, and Vocabulary by JLPT level or school grade
+- Practice writing with stroke validation, flashcards, and reading pickers
+- Download JLPT grammar packs with Read, Quiz, and Test review modes
+- Practice real-time Japanese voice conversation with an AI tutor (Speak)
+- Analyze Japanese sentences with furigana breakdown and translation
+- Set synchronized daily study targets across Grammar, Letters, Vocab, and Speak
+- Back up and restore study progress securely via Supabase cloud sync
+- Full English, Indonesian, and Japanese interface support

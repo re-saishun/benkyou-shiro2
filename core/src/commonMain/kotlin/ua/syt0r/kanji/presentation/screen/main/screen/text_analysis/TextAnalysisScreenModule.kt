@@ -15,6 +15,8 @@ val textAnalysisScreenModule = module {
         TextAnalysisViewModel(
             viewModelScope = it.component1(),
             accountManager = get(),
+            supabaseService = get(),
+            networkClients = get(),
             parseIchiranResponseUseCase = get(),
             createAnalysisResultUseCase = get(),
             analysisRepository = get(),

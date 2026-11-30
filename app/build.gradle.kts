@@ -3,8 +3,6 @@ plugins {
     kotlin("android")
     kotlin("plugin.parcelize")
     kotlin("plugin.compose")
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
     id("com.mikepenz.aboutlibraries.plugin")
     alias(libs.plugins.secrets)
 }
@@ -115,14 +113,11 @@ androidComponents {
 dependencies {
     implementation(project(":core"))
 
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.ai)
-    implementation(libs.firebase.appcheck.recaptcha)
-    implementation(libs.firebase.appcheck.debug)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
 
+    "googlePlayImplementation"(platform(libs.firebase.bom))
     "googlePlayImplementation"(libs.firebase.analytics)
     "googlePlayImplementation"(libs.firebase.crashlytics)
     "googlePlayImplementation"(libs.billing.ktx)

@@ -16,8 +16,8 @@ fun GrammarDashboardScreen(
     GrammarDashboardScreenUI(
         screenState = viewModel.screenState.collectAsState(),
         catalogState = viewModel.catalogState.collectAsState(),
-        onCatalogOpened = { viewModel.loadCatalog() },
-        onCatalogCheck = { viewModel.loadCatalog(it) },
+        onCatalogOpened = { viewModel.loadCatalog(forceRefresh = false) },
+        onCatalogRefresh = { viewModel.loadCatalog(forceRefresh = true) },
         onDownloadPack = { viewModel.downloadPack(it) },
         onCreateEmptyDeck = { viewModel.createEmptyDeck(it) },
         onDeleteDeck = { viewModel.deleteDeck(it.deckId) },

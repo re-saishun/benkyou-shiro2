@@ -11,8 +11,7 @@ interface GrammarDashboardScreenContract {
         val screenState: StateFlow<ScreenState>
         val catalogState: StateFlow<CatalogState>
 
-        /** [url] null means the saved (or default) catalog url */
-        fun loadCatalog(url: String? = null)
+        fun loadCatalog(forceRefresh: Boolean = false)
         fun downloadPack(pack: RemoteGrammarPack)
         fun createEmptyDeck(title: String)
         fun deleteDeck(deckId: Long)
@@ -32,12 +31,11 @@ interface GrammarDashboardScreenContract {
 
         data object Idle : CatalogState
 
-        data class Loading(val url: String) : CatalogState
+        data object Loading : CatalogState
 
-        data class Error(val url: String, val message: String) : CatalogState
+        data class Error(val message: String) : CatalogState
 
         data class Loaded(
-            val url: String,
             val packs: List<RemoteGrammarPack>,
             val downloadingIds: Set<String> = emptySet(),
             val error: String? = null

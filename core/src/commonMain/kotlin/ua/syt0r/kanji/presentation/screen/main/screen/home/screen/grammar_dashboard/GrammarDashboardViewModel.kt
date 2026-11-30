@@ -61,15 +61,14 @@ class GrammarDashboardViewModel(
             .launchIn(viewModelScope)
     }
 
-    override fun loadCatalog(url: String?) {
+    override fun loadCatalog(forceRefresh: Boolean) {
         catalogJob?.cancel()
         catalogJob = viewModelScope.launch {
-            val targetUrl = url?.takeIf { it.isNotBlank() } ?: catalogService.getSavedCatalogUrl()
-            _catalogState.value = CatalogState.Loading(targetUrl)
-            catalogService.fetchCatalog(targetUrl)
-                .onSuccess { _catalogState.value = CatalogState.Loaded(targetUrl, it) }
+            _catalogState.value = CatalogState.Loading
+            withContext(Dispatchers.IO) { catalogService.fetchCatalog(forceRefresh = forceRefresh) }
+                .onSuccess { _catalogState.value = CatalogState.Loaded(it) }
                 .onFailure {
-                    _catalogState.value = CatalogState.Error(targetUrl, it.message ?: "Error")
+                    _catalogState.value = CatalogState.Error(it.message ?: "Error")
                 }
         }
     }
@@ -88,9 +87,9 @@ class GrammarDashboardViewModel(
             val result = withContext(Dispatchers.IO) { catalogService.downloadPack(pack) }
 
             if (result.isSuccess) {
-                // Refresh pack statuses (Downloaded / UpdateAvailable)
+                // Refresh pack statuses (Downloaded / UpdateAvailable) from local encrypted catalog cache
                 val refreshed = withContext(Dispatchers.IO) {
-                    catalogService.fetchCatalog(current.url)
+                    catalogService.fetchCatalog(forceRefresh = false)
                 }
                 _catalogState.update { state ->
                     if (state !is CatalogState.Loaded) return@update state

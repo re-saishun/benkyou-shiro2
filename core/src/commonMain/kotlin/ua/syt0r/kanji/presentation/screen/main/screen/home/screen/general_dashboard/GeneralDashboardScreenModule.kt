@@ -12,6 +12,7 @@ val generalDashboardScreenModule = module {
             letterSrsManager = get(),
             vocabSrsManager = get(),
             grammarSrsManager = get(),
+            dailyLimitManager = get(),
             preferencesRepository = get(),
             reviewHistoryRepository = get(),
             timeUtils = get(),

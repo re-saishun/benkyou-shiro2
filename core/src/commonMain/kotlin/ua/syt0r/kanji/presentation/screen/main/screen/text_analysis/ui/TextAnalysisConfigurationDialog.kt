@@ -163,20 +163,20 @@ fun TextAnalysisConfigurationDialog(
 
                 categoryRow(stringResource(Res.string.text_analysis_configuration_analysis_provider))
                 if (selectedProvider == PreferencesTextAnalysisProvider.Automatic) {
-                    SummaryRow("Ichiran", stringResource(Res.string.text_analysis_ichiran_description))
+                    SummaryRow("Supabase Edge Function", stringResource(Res.string.text_analysis_configuration_auto_description))
                 } else {
                     SummaryRow(
-                        "Gemini 3.1 Flash-Lite",
+                        "Gemini Direct API",
                         GeminiTextAnalysisUseCase.GEMINI_MODEL_ID
                     )
                 }
 
                 categoryRow(stringResource(Res.string.text_analysis_configuration_translation_provider))
                 if (selectedProvider == PreferencesTextAnalysisProvider.Automatic) {
-                    SummaryRow("Gemini 2.0 Flash", null)
+                    SummaryRow("Gemini (${GeminiTextAnalysisUseCase.GEMINI_MODEL_ID})", null)
                 } else {
                     SummaryRow(
-                        "Gemini 3.1 Flash-Lite",
+                        "Gemini Direct API",
                         GeminiTextAnalysisUseCase.GEMINI_MODEL_ID
                     )
                 }

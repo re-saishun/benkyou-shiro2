@@ -2,6 +2,15 @@ package ua.syt0r.kanji.presentation.screen.main.screen.text_analysis
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -21,16 +30,26 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.jetbrains.compose.resources.getString
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.AccountManager
 import ua.syt0r.kanji.core.AccountState
 import ua.syt0r.kanji.core.ApiTextAnalysisRequest
+import ua.syt0r.kanji.core.ApiTextAnalysisResponse
 import ua.syt0r.kanji.core.NetworkApi
+import ua.syt0r.kanji.core.NetworkClients
 import ua.syt0r.kanji.core.japanese.isKanji
 import ua.syt0r.kanji.core.launcherLambda
+import ua.syt0r.kanji.core.supabase.SupabaseAuthState
+import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.TextAnalysisData
 import ua.syt0r.kanji.core.user_data.database.TextAnalysisRepository
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesTextAnalysisProvider
 import ua.syt0r.kanji.error_unknown
@@ -46,6 +65,8 @@ import ua.syt0r.kanji.text_analysis_preview_translation
 class TextAnalysisViewModel(
     private val viewModelScope: CoroutineScope,
     private val accountManager: AccountManager,
+    private val supabaseService: SupabaseService,
+    private val networkClients: NetworkClients,
     private val analysisRepository: TextAnalysisRepository,
     private val parseIchiranResponseUseCase: ParseIchiranResponseUseCase,
     private val createAnalysisResultUseCase: CreateAnalysisResultUseCase,
@@ -53,6 +74,8 @@ class TextAnalysisViewModel(
     private val geminiTextAnalysisUseCase: GeminiTextAnalysisUseCase,
     private val appPreferences: PreferencesContract.AppPreferences
 ) {
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val _state = MutableStateFlow<ScreenState>(ScreenState.Loading)
     val state: StateFlow<ScreenState> = _state
@@ -81,11 +104,12 @@ class TextAnalysisViewModel(
 
             combine(
                 accountManager.state,
+                supabaseService.state,
                 _configuration.filterNotNull()
-            ) { accountState, config ->
-                accountState to config
+            ) { accountState, supabaseState, config ->
+                Triple(accountState, supabaseState, config)
             }
-                .onEach { (accountState, config) ->
+                .onEach { (accountState, supabaseState, config) ->
                     when {
                         config.provider == PreferencesTextAnalysisProvider.Gemini -> {
                             _state.value = ScreenState.Loading
@@ -96,18 +120,20 @@ class TextAnalysisViewModel(
                             }
                         }
 
-                        accountState is AccountState.Loading -> {
-                            _state.value = ScreenState.Loading
-                        }
-
-                        accountState is AccountState.LoggedOut || accountState is AccountState.Error -> {
-                            _state.value = ScreenState.Loading
-                            _state.value = createPreviewState(geminiKeyMissing = false)
-                        }
-
-                        accountState is AccountState.LoggedIn -> {
+                        supabaseState is SupabaseAuthState.SignedIn ||
+                            accountState is AccountState.LoggedIn -> {
                             _state.value = ScreenState.Loading
                             _state.value = createNormalState()
+                        }
+
+                        supabaseState is SupabaseAuthState.Loading ||
+                            accountState is AccountState.Loading -> {
+                            _state.value = ScreenState.Loading
+                        }
+
+                        else -> {
+                            _state.value = ScreenState.Loading
+                            _state.value = createPreviewState(geminiKeyMissing = false)
                         }
                     }
                 }
@@ -221,8 +247,12 @@ class TextAnalysisViewModel(
 
         val apiResponseResult = when (currentConfig.provider) {
             PreferencesTextAnalysisProvider.Automatic -> {
-                networkApi.postTextAnalysisRequest(ApiTextAnalysisRequest(text = input))
-                    .map { it.value }
+                if (supabaseService.state.value is SupabaseAuthState.SignedIn) {
+                    analyzeViaSupabaseEdge(input)
+                } else {
+                    networkApi.postTextAnalysisRequest(ApiTextAnalysisRequest(text = input))
+                        .map { it.value }
+                }
             }
 
             PreferencesTextAnalysisProvider.Gemini -> {
@@ -256,6 +286,56 @@ class TextAnalysisViewModel(
                     message = it.message ?: getString(Res.string.error_unknown)
                 )
             }
+    }
+
+    private suspend fun analyzeViaSupabaseEdge(
+        input: String
+    ): Result<ApiTextAnalysisResponse> = runCatching {
+        val config = supabaseService.runtimeConfig.value
+        require(config.isConfigured) {
+            "Supabase connection is not configured. Check Account settings."
+        }
+
+        val targetLanguage = when (appPreferences.contentLanguage.get()) {
+            PreferencesContentLanguage.Indonesian -> "Indonesian"
+            PreferencesContentLanguage.English -> "English"
+        }
+
+        val requestJson = buildJsonObject {
+            put("text", input)
+            put("targetLanguage", targetLanguage)
+        }.toString()
+
+        val url = "${config.url}/functions/v1/text-analysis"
+
+        suspend fun execute(jwt: String) = networkClients.unauthenticatedClient.post(url) {
+            header("apikey", config.anonKey)
+            header(HttpHeaders.Authorization, "Bearer $jwt")
+            contentType(ContentType.Application.Json)
+            setBody(requestJson)
+        }
+
+        var token = supabaseService.getValidAccessToken(forceRefresh = false).getOrThrow()
+        var response = execute(token)
+        if (response.status == HttpStatusCode.Unauthorized) {
+            token = supabaseService.getValidAccessToken(forceRefresh = true).getOrThrow()
+            response = execute(token)
+        }
+
+        val bodyText = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            val errMsg = runCatching {
+                val obj = json.decodeFromString<JsonObject>(bodyText)
+                obj["error"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["message"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            throw IllegalStateException(errMsg ?: "Cloud analysis failed (HTTP ${response.status.value})")
+        }
+
+        val obj = json.decodeFromString<JsonObject>(bodyText)
+        val analysisJson = obj["analysisJson"]?.jsonPrimitive?.contentOrNull
+            ?: throw IllegalStateException("Cloud analysis response missing analysisJson")
+        geminiTextAnalysisUseCase.parseAnalysisJson(input, analysisJson)
     }
 
     private fun createContentStateFlow(

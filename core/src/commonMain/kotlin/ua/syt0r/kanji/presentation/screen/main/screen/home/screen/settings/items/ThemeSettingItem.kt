@@ -47,6 +47,7 @@ import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.common.theme.resolveTokens
 import ua.syt0r.kanji.presentation.screen.main.MainNavigationState
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.SettingsItemCard
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.SettingsScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.DisplayableEnum
 
@@ -101,7 +102,9 @@ class ThemeSettingItem(
         val currentPalette = DisplayableThemePalette.from(themeManager.currentPalette.value)
         val isDark = themeManager.isDarkTheme || themeManager.isAmoledTheme
 
-        Column {
+        val appColors = MaterialTheme.appColors
+
+        SettingsItemCard {
             ListItem(
                 headlineContent = { Text(resolveString { settings.themeTitle }) },
                 supportingContent = { Text(resolveString(currentPalette.titleResolver)) },
@@ -111,8 +114,12 @@ class ThemeSettingItem(
                         isDark = isDark
                     )
                 },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                    headlineColor = appColors.textPrimary,
+                    supportingColor = appColors.textMuted
+                ),
                 modifier = Modifier
-                    .clip(MaterialTheme.shapes.large)
                     .fillMaxWidth()
                     .clickable { showPalettePicker = true }
                     .testTag("settings_theme_palette_button")
@@ -148,7 +155,7 @@ private fun ThemeModeSegmentedRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
@@ -162,7 +169,7 @@ private fun ThemeModeSegmentedRow(
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(12.dp),
-            color = appColors.card,
+            color = appColors.background,
             border = appCardBorder()
         ) {
             Row(
@@ -178,7 +185,7 @@ private fun ThemeModeSegmentedRow(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) appColors.accent else appColors.card)
+                            .background(if (isSelected) appColors.accent else Color.Transparent)
                             .clickable { onModeSelected(mode) }
                             .testTag("settings_theme_mode_${mode.name}"),
                         contentAlignment = Alignment.Center

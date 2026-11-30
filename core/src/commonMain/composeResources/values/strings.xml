@@ -54,14 +54,14 @@
     <string name="text_analysis_history_empty">No history</string>
 
     <string name="text_analysis_offer_title">Analyze your own text, save letters and words</string>
-    <string name="text_analysis_offer_subtitle">Requires account. Free during preview until further notice, follow announcements on our Discord server for updates</string>
+    <string name="text_analysis_offer_subtitle">Sign in with your Supabase account to use cloud analysis with daily quota, or use your own Gemini API key</string>
     <string name="text_analysis_input_placeholder">Enter text here</string>
     <string name="text_analysis_translation_placeholder">Translation</string>
 
     <string name="text_analysis_configuration_title">Configuration</string>
     <string name="text_analysis_configuration_provider_mode">Provider</string>
-    <string name="text_analysis_configuration_auto_title">Automatic (Default)</string>
-    <string name="text_analysis_configuration_auto_description">Ichiran + Gemini 2.0 Flash (requires account)</string>
+    <string name="text_analysis_configuration_auto_title">Automatic (Supabase Cloud)</string>
+    <string name="text_analysis_configuration_auto_description">Gemini via Supabase Edge Function (requires login, daily quota)</string>
     <string name="text_analysis_configuration_gemini_title">Gemini API (Custom Key)</string>
     <string name="text_analysis_configuration_gemini_description">Use your own Gemini API key (%1$s)</string>
     <string name="text_analysis_configuration_gemini_api_key_label">Gemini API Key</string>
