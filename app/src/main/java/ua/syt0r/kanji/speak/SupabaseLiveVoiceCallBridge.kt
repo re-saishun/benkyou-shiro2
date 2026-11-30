@@ -14,6 +14,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
@@ -78,7 +79,8 @@ private data class LiveSessionToken(
 class SupabaseLiveVoiceCallBridge(
     private val context: Context,
     private val supabaseService: SupabaseService,
-    private val networkClients: NetworkClients
+    private val networkClients: NetworkClients,
+    private val engineFactory: HttpClientEngineFactory<*>
 ) : SpeakVoiceCallBridge {
 
     override val isSupported: Boolean = true
@@ -184,7 +186,7 @@ class SupabaseLiveVoiceCallBridge(
             )
 
             val wsUrl = "${tokenInfo.endpoint}?access_token=${tokenInfo.token.encodeURLParameter()}"
-            wsClient = HttpClient {
+            wsClient = HttpClient(engineFactory) {
                 install(WebSockets) {
                     pingIntervalMillis = 20_000L
                 }

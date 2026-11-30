@@ -20,8 +20,7 @@ val appComponentsModule = module {
 
     single<GoogleSignInBridge> {
         AndroidGoogleSignInBridge(
-            activityTracker = get(),
-            supabaseService = get()
+            activityTracker = get()
         )
     }
 
@@ -29,7 +28,8 @@ val appComponentsModule = module {
         SupabaseLiveVoiceCallBridge(
             context = androidContext(),
             supabaseService = get(),
-            networkClients = get()
+            networkClients = get(),
+            engineFactory = get()
         )
     }
 

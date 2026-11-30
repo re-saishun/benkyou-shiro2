@@ -292,7 +292,7 @@ class DefaultSupabaseService(
         }
 
         _state.value = SupabaseAuthState.Loading
-        return when (val credResult = googleSignInBridge.signIn()) {
+        return when (val credResult = googleSignInBridge.signIn(config.googleWebClientId)) {
             is GoogleSignInResult.Success -> {
                 val exchange = exchangeGoogleIdToken(config, credResult.idToken)
                 exchange.fold(

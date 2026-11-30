@@ -8,5 +8,5 @@ sealed interface GoogleSignInResult {
 }
 
 interface GoogleSignInBridge {
-    suspend fun signIn(): GoogleSignInResult
+    suspend fun signIn(webClientId: String): GoogleSignInResult
 }

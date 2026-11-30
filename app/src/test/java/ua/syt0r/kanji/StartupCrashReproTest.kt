@@ -30,14 +30,20 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import ua.syt0r.kanji.application.KanjiApplication
 import ua.syt0r.kanji.core.app_data.AppDataDatabaseProvider
+import ua.syt0r.kanji.core.grammar.GrammarCatalogService
+import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.srs.GrammarSrsManager
 import ua.syt0r.kanji.core.srs.LetterSrsManager
 import ua.syt0r.kanji.core.srs.VocabSrsManager
+import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
+import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.UserDataDatabaseContract
 import ua.syt0r.kanji.presentation.screen.main.FdroidAccountScreenContract
 import ua.syt0r.kanji.presentation.screen.main.MainActivity
 import ua.syt0r.kanji.presentation.screen.main.MainContract
+import ua.syt0r.kanji.presentation.screen.main.screen.daily_limit.DailyLimitScreenContract
+import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.home.HomeScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.general_dashboard.GeneralDashboardScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.GrammarDashboardScreenContract
@@ -47,6 +53,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.Setti
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.speak.SpeakScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.stats.StatsScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.vocab_dashboard.VocabDashboardScreenContract
+import ua.syt0r.kanji.presentation.screen.main.screen.text_analysis.TextAnalysisViewModel
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = KanjiApplication::class)
@@ -120,6 +127,11 @@ class StartupCrashReproTest : KoinComponent {
         val strokes = appDb.lettersQueries.getStrokes("日").executeAsList()
         assertTrue("AppDataDatabase should contain strokes for 日", strokes.isNotEmpty())
 
+        assertNotNull(get<SupabaseService>())
+        assertNotNull(get<GoogleSignInBridge>())
+        assertNotNull(get<SpeakVoiceCallBridge>())
+        assertNotNull(get<GrammarCatalogService>())
+
         val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
             get<MainContract.ViewModel> { parametersOf(vmScope) }
@@ -133,6 +145,9 @@ class StartupCrashReproTest : KoinComponent {
             get<SpeakScreenContract.ViewModel> { parametersOf(vmScope) }
             get<SettingsScreenContract.ViewModel> { parametersOf(vmScope) }
             get<FdroidAccountScreenContract.ViewModel> { parametersOf(vmScope) }
+            get<DailyLimitScreenContract.ViewModel> { parametersOf(vmScope) }
+            get<TextAnalysisViewModel> { parametersOf(vmScope) }
+            get<DeckPickerScreenContract.ViewModel> { parametersOf(vmScope) }
         } finally {
             vmScope.cancel()
         }
