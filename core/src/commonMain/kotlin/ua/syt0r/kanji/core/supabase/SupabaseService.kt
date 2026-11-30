@@ -404,7 +404,7 @@ class DefaultSupabaseService(
                     header(HttpHeaders.Authorization, "Bearer $accessToken")
                     header("x-upsert", "true")
                     contentType(ContentType.Application.Zip)
-                    setBody(ChannelProvider { platformFileHandler.read(tempFile) })
+                    setBody(platformFileHandler.read(tempFile))
                 }
             }
 

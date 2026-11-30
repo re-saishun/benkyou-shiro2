@@ -17,10 +17,14 @@ import ua.syt0r.kanji.core.sync.SyncState
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesDefaultHomeTab
 
+import kotlinx.coroutines.launch
+import ua.syt0r.kanji.core.supabase.SupabaseAuthState
+import ua.syt0r.kanji.core.supabase.SupabaseService
+
 class HomeViewModel(
-    viewModelScope: CoroutineScope,
+    private val viewModelScope: CoroutineScope,
     private val appPreferences: PreferencesContract.AppPreferences,
-    private val syncManager: SyncManager
+    private val supabaseService: SupabaseService
 ) : HomeScreenContract.ViewModel {
 
     override val defaultTab: HomeScreenTab = runBlocking {
@@ -36,27 +40,33 @@ class HomeViewModel(
     override val syncIconState: StateFlow<SyncIconState> = _syncIconState
 
     init {
-
-        syncManager.state
-            .flatMapLatest { it.toSyncIconStateFlow() }
-            .onEach {
-                Logger.d("syncIconState[$it]")
-                _syncIconState.value = it
+        supabaseService.state
+            .onEach { authState ->
+                _syncIconState.value = when (authState) {
+                    is SupabaseAuthState.SignedIn -> {
+                        when {
+                            authState.isSyncing -> SyncIconState(loading = true)
+                            authState.syncError != null -> SyncIconState(loading = false, indicator = SyncIconIndicator.Error)
+                            else -> SyncIconState(loading = false, indicator = SyncIconIndicator.UpToDate)
+                        }
+                    }
+                    SupabaseAuthState.Loading -> SyncIconState(loading = true)
+                    SupabaseAuthState.NotConfigured,
+                    is SupabaseAuthState.SignedOut -> SyncIconState(loading = false, indicator = SyncIconIndicator.Disabled)
+                }
             }
             .launchIn(viewModelScope)
-
     }
 
     override fun trySync(): Boolean {
-        when (val syncState = syncManager.state.value) {
-            SyncFeatureState.Disabled,
-            SyncFeatureState.Loading,
-            is SyncFeatureState.Error -> return false
-
-            is SyncFeatureState.Enabled -> {
-                syncState.sync()
-                return true
+        val auth = supabaseService.state.value
+        return if (auth is SupabaseAuthState.SignedIn) {
+            viewModelScope.launch {
+                supabaseService.uploadBackup()
             }
+            true
+        } else {
+            false
         }
     }
 

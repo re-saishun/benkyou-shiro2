@@ -101,10 +101,15 @@ class DefaultGrammarCatalogService(
 
         val catalog = cachedBody
             ?.takeIf { it.isNotBlank() }
-            ?.let { body ->
-                runCatching { json.decodeFromString<GrammarCatalogFile>(body) }
-                    .getOrNull()
-                    ?.takeIf { it.packs.isNotEmpty() }
+            ?.let { bodyText ->
+                runCatching {
+                    val trimmed = bodyText.trim()
+                    if (trimmed.startsWith("[")) {
+                        GrammarCatalogFile(packs = json.decodeFromString<List<GrammarCatalogEntry>>(trimmed))
+                    } else {
+                        json.decodeFromString<GrammarCatalogFile>(trimmed)
+                    }
+                }.getOrNull()?.takeIf { it.packs.isNotEmpty() }
             }
             ?: fetchRemoteCatalogAndCache()
 
@@ -140,7 +145,14 @@ class DefaultGrammarCatalogService(
             throw IllegalStateException(extractEdgeError(body, response.status.value))
         }
 
-        val catalog = json.decodeFromString<GrammarCatalogFile>(body)
+        val trimmed = body.trim()
+        val catalog = if (trimmed.startsWith("[")) {
+            val packsList = json.decodeFromString<List<GrammarCatalogEntry>>(trimmed)
+            GrammarCatalogFile(packs = packsList)
+        } else {
+            json.decodeFromString<GrammarCatalogFile>(trimmed)
+        }
+
         runCatching { secureStorage.write(CATALOG_CACHE_KEY, body) }
             .onFailure { Logger.d("Failed to write encrypted grammar catalog cache: ${it.message}") }
         return catalog
@@ -163,12 +175,25 @@ class DefaultGrammarCatalogService(
             throw IllegalStateException(extractEdgeError(body, response.status.value))
         }
 
-        val file = json.decodeFromString<GrammarPackFile>(body)
+        val trimmed = body.trim()
+        val file = if (trimmed.startsWith("[")) {
+            val pointsList = json.decodeFromString<List<GrammarPackPoint>>(trimmed)
+            GrammarPackFile(
+                id = pack.entry.id,
+                title = pack.entry.title,
+                level = pack.entry.level,
+                description = pack.entry.description,
+                version = pack.entry.version,
+                points = pointsList
+            )
+        } else {
+            json.decodeFromString<GrammarPackFile>(trimmed)
+        }
 
         val points = file.points
-            .filter { it.title.isNotBlank() }
             .mapIndexed { index, point ->
                 val key = point.key.ifBlank { "point-${index + 1}" }
+                val title = point.title.ifBlank { point.structure.ifBlank { point.meaning.ifBlank { key } } }
                 val quiz = point.quiz
                     ?.takeIf { it.question.isNotBlank() && it.options.size >= 2 }
                     ?.let {
@@ -181,7 +206,7 @@ class DefaultGrammarCatalogService(
                     }
                 GrammarPointData(
                     key = key,
-                    title = point.title,
+                    title = title,
                     structure = point.structure,
                     meaning = point.meaning,
                     nuance = point.nuance,
@@ -189,6 +214,7 @@ class DefaultGrammarCatalogService(
                     quiz = quiz
                 )
             }
+            .filter { it.title.isNotBlank() }
             .distinctBy { it.key }
 
         require(points.isNotEmpty()) { "Pack has no grammar points" }

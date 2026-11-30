@@ -18,7 +18,8 @@ val flavorModule = module {
         FdroidAccountScreenViewModel(
             coroutineScope = it.component1(),
             accountManager = get(),
-            supabaseService = get()
+            supabaseService = get(),
+            appPreferences = get()
         )
     }
 

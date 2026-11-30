@@ -246,7 +246,7 @@ class SupabaseLiveVoiceCallBridge(
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT
                         ).coerceAtLeast(1280)
-                        val chunkSize = minOf(maxOf(minBuf / 2, 640), 3200)
+                        val chunkSize = 1600
                         val buffer = ByteArray(chunkSize)
 
                         while (isActive && !userRequestedStop) {
@@ -456,7 +456,7 @@ class SupabaseLiveVoiceCallBridge(
                                 buildJsonObject {
                                     put(
                                         "text",
-                                        "Hello Shiro! Please start our conversation and greet me in Japanese."
+                                        "こんにちは！会話を始めましょう。短く元気に挨拶してください。"
                                     )
                                 }
                             )

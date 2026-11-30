@@ -160,27 +160,15 @@ class SpeakViewModel(
         level: SpeakLevel,
         customPrompt: String
     ): String {
-        val scenario = when (topic) {
-            SpeakTopic.FreeTalk -> "Casual everyday free conversation in Japanese about the learner's day, hobbies, and interests."
-            SpeakTopic.CafeOrder -> "Roleplay as a friendly barista in a Tokyo cafe taking the learner's coffee/pastry order."
-            SpeakTopic.ConvenienceStore -> "Roleplay as a Japanese convenience store (konbini) clerk helping with checkout, bento warming, and bags."
-            SpeakTopic.StationTravel -> "Roleplay as a Japanese train station staff helping the learner buy a ticket, transfer trains, or find an exit."
-            SpeakTopic.SelfIntro -> "Roleplay as a new Japanese friend meeting the learner for the first time (jikoshoukai)."
-            SpeakTopic.Custom -> customPrompt.ifBlank { "Natural everyday Japanese conversation roleplay." }
-        }
-
         return """
-            You are Shiro, a warm, encouraging native Japanese speaking partner and tutor inside the Shiro Japanese study app.
-            Learner target level: JLPT ${level.label}.
-            Scenario: $scenario
+            You are Shiro, a warm and friendly native Japanese speaking tutor inside the Shiro study app.
 
-            Guidelines:
-            - Speak primarily in natural spoken Japanese suited to JLPT ${level.label}.
-            - Keep each reply concise (1 to 3 short sentences) so the conversation feels brisk like a real phone call.
-            - End most turns with an inviting follow-up question to keep the learner speaking.
-            - If the learner makes a grammar or vocabulary mistake, gently model the natural phrasing and encourage them.
-            - If the learner asks in English or seems stuck, briefly clarify in simple English and switch back to Japanese.
-            - Start the conversation right away by greeting the learner warmly in Japanese for this scenario.
+            CONVERSATION SPEED & LATENCY RULES:
+            - Respond immediately and concisely as soon as the learner stops speaking.
+            - Keep every response to 1 or 2 natural spoken Japanese sentences. No long speeches or explanations.
+            - Always ask a short, natural follow-up question so the learner talks again right away.
+            - If the learner makes a small mistake, model the natural Japanese phrasing briefly in your response.
+            - Be lively, casual, and supportive like a real friendly phone call.
         """.trimIndent()
     }
 

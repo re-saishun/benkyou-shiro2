@@ -74,6 +74,8 @@ interface PreferencesContract {
 
         val speakPracticeSecondsToday: SuspendedProperty<Int>
         val speakPracticeDate: SuspendedProperty<String>
+
+        val userDisplayName: SuspendedProperty<String>
     }
 
     interface PracticePreferences {

@@ -2,6 +2,7 @@ package ua.syt0r.kanji.presentation.screen.main
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,13 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -40,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +77,7 @@ import ua.syt0r.kanji.core.supabase.SupabaseAuthState
 import ua.syt0r.kanji.core.supabase.SupabaseGoogleLoginOutcome
 import ua.syt0r.kanji.core.supabase.SupabaseRuntimeConfig
 import ua.syt0r.kanji.core.supabase.SupabaseService
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.common.CommonDateTimeFormat
 import ua.syt0r.kanji.presentation.common.MultiplatformBackHandler
 import ua.syt0r.kanji.presentation.common.clickable
@@ -111,6 +110,8 @@ object FdroidAccountScreenContent : AccountScreenContract.Content {
             configError = viewModel.configError.collectAsState(),
             isMigratingLegacy = viewModel.isMigratingLegacy.collectAsState(),
             legacyMigrationMessage = viewModel.legacyMigrationMessage.collectAsState(),
+            userDisplayName = viewModel.userDisplayName.collectAsState(),
+            onUpdateUserDisplayName = { viewModel.updateUserDisplayName(it) },
             onUpClick = { state.navigateBack() },
             onGoogleSupabaseSignIn = {
                 viewModel.signInWithGoogleSupabase { url -> uriHandler.openUri(url) }
@@ -123,9 +124,7 @@ object FdroidAccountScreenContent : AccountScreenContract.Content {
             onSupabaseRestore = { viewModel.restoreSupabaseBackup() },
             onSupabaseSignOut = { viewModel.signOutSupabase() },
             onLegacySignInClick = { uriHandler.openUri(AccountScreenContract.DEEP_LINK_AUTH_URL) },
-            onLegacySignOutClick = { viewModel.signOut() },
-            onLegacyMigrateClick = { viewModel.migrateLegacyToSupabase() },
-            onLegacyRefreshClick = { viewModel.refresh() }
+            onLegacySignOutClick = { viewModel.signOut() }
         )
     }
 
@@ -141,6 +140,8 @@ interface FdroidAccountScreenContract {
         val configError: StateFlow<String?>
         val isMigratingLegacy: StateFlow<Boolean>
         val legacyMigrationMessage: StateFlow<String?>
+        val userDisplayName: StateFlow<String>
+        fun updateUserDisplayName(name: String)
         fun signIn(data: AccountScreenContract.ScreenData)
         fun signOut()
         fun refresh()
@@ -179,6 +180,8 @@ fun FdroidAccountScreenUI(
     configError: State<String?>,
     isMigratingLegacy: State<Boolean>,
     legacyMigrationMessage: State<String?>,
+    userDisplayName: State<String>,
+    onUpdateUserDisplayName: (String) -> Unit,
     onUpClick: () -> Unit,
     onGoogleSupabaseSignIn: () -> Unit,
     onSaveSupabaseConfig: (url: String, anonKey: String, googleClientId: String) -> Unit,
@@ -187,14 +190,17 @@ fun FdroidAccountScreenUI(
     onSupabaseRestore: () -> Unit,
     onSupabaseSignOut: () -> Unit,
     onLegacySignInClick: () -> Unit,
-    onLegacySignOutClick: () -> Unit,
-    onLegacyMigrateClick: () -> Unit,
-    onLegacyRefreshClick: () -> Unit
+    onLegacySignOutClick: () -> Unit
 ) {
     MultiplatformBackHandler(onBack = onUpClick)
 
     val appColors = MaterialTheme.appColors
     val cardBorder = appCardBorder()
+    val sState = supabaseState.value
+    val isSupabaseSignedIn = sState is SupabaseAuthState.SignedIn
+    val legacyState = state.value
+
+    var showConfigEditor by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -206,6 +212,17 @@ fun FdroidAccountScreenUI(
                         modifier = Modifier.testTag("account_back_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showConfigEditor = !showConfigEditor },
+                        modifier = Modifier.testTag("supabase_toggle_config_top_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Supabase Settings"
+                        )
                     }
                 }
             )
@@ -224,389 +241,248 @@ fun FdroidAccountScreenUI(
         ) {
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = appColors.card,
                 border = cardBorder,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = resolveString { account.supabaseSectionTitle },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.textPrimary
-                    )
+                    // Row 1: Name input (weight 1f) + Sign out / Sign in button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = userDisplayName.value,
+                            onValueChange = onUpdateUserDisplayName,
+                            label = { Text("Name") },
+                            placeholder = { Text("Enter your name") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("account_name_input")
+                        )
 
-                    Text(
-                        text = resolveString { account.supabaseSectionDescription },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColors.textMuted
-                    )
-
-                    when (val sState = supabaseState.value) {
-                        SupabaseAuthState.Loading -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                CircularProgressIndicator(color = appColors.accent)
-                            }
-                        }
-
-                        SupabaseAuthState.NotConfigured,
-                        is SupabaseAuthState.SignedOut -> {
-                            val isConfigured = sState !is SupabaseAuthState.NotConfigured
-                            val errorMsg = (sState as? SupabaseAuthState.SignedOut)?.lastError
-                            var showConfigEditor by remember(isConfigured) {
-                                mutableStateOf(!isConfigured)
-                            }
-
-                            Button(
-                                onClick = onGoogleSupabaseSignIn,
-                                enabled = isConfigured,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = appColors.accent,
-                                    contentColor = appColors.onAccent
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .testTag("supabase_google_login_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.VerifiedUser,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.size(10.dp))
-                                Text(
-                                    text = resolveString { account.continueWithGoogleSupabase },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            if (!isConfigured) {
-                                Text(
-                                    text = resolveString { account.supabaseNotConfiguredHint },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = appColors.textMuted
-                                )
-                            } else if (!errorMsg.isNullOrBlank()) {
-                                Text(
-                                    text = errorMsg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            if (isConfigured) {
-                                TextButton(
-                                    onClick = { showConfigEditor = !showConfigEditor },
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .testTag("supabase_toggle_config_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Settings,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.size(6.dp))
-                                    Text(resolveString { account.supabaseConfigToggleLabel })
-                                }
-                            }
-
-                            AnimatedVisibility(visible = showConfigEditor) {
-                                SupabaseConfigEditor(
-                                    currentConfig = runtimeConfig.value,
-                                    savedMessage = configMessage.value,
-                                    errorMessage = configError.value,
-                                    onSave = onSaveSupabaseConfig,
-                                    onReset = onResetSupabaseConfig
-                                )
-                            }
-
-                            Text(
-                                text = resolveString { account.legacyMigrationPrompt },
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    textDecoration = TextDecoration.Underline
-                                ),
-                                color = appColors.textMuted,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                                    .clickable(action = onLegacySignInClick)
-                                    .padding(vertical = 6.dp)
-                                    .testTag("legacy_migration_login_link")
-                            )
-                        }
-
-                        is SupabaseAuthState.SignedIn -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Email,
-                                    contentDescription = null,
-                                    tint = appColors.accent
-                                )
-                                Column {
-                                    Text(
-                                        text = resolveString { account.supabaseSignedInLabel },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = appColors.textMuted
-                                    )
-                                    Text(
-                                        text = sState.email,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = appColors.textPrimary
-                                    )
-                                }
-                            }
-
-                            sState.lastSyncTimestamp?.let { ts ->
-                                val formatted = Instant.fromEpochMilliseconds(ts)
-                                    .toLocalDateTime(TimeZone.currentSystemDefault())
-                                    .format(CommonDateTimeFormat)
-                                Text(
-                                    text = resolveString { account.supabaseLastSyncTemplate }.format(formatted),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = appColors.textMuted
-                                )
-                            }
-
-                            sState.syncMessage?.let { msg ->
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = appColors.accent
-                                )
-                            }
-                            sState.syncError?.let { err ->
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            HorizontalDivider(color = appColors.progressTrack)
-
-                            Button(
-                                onClick = onSupabaseUpload,
-                                enabled = !sState.isSyncing,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = appColors.accent,
-                                    contentColor = appColors.onAccent
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("supabase_upload_button")
-                            ) {
-                                if (sState.isSyncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = appColors.onAccent,
-                                        strokeWidth = 2.dp
-                                    )
+                        OutlinedButton(
+                            onClick = {
+                                if (isSupabaseSignedIn) {
+                                    onSupabaseSignOut()
                                 } else {
-                                    Icon(Icons.Outlined.CloudUpload, contentDescription = null)
+                                    onGoogleSupabaseSignIn()
                                 }
-                                Spacer(Modifier.size(8.dp))
-                                Text(resolveString { account.supabaseUploadBackupButton })
-                            }
-
-                            OutlinedButton(
-                                onClick = onSupabaseRestore,
-                                enabled = !sState.isSyncing,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("supabase_restore_button")
-                            ) {
-                                Icon(Icons.Outlined.CloudDownload, contentDescription = null)
-                                Spacer(Modifier.size(8.dp))
-                                Text(resolveString { account.supabaseRestoreBackupButton })
-                            }
-
-                            TextButton(
-                                onClick = onSupabaseSignOut,
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Logout,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.size(6.dp))
-                                Text(resolveString { account.signOutButton })
-                            }
-
-                            if (state.value is ScreenState.SignedOut) {
-                                Text(
-                                    text = resolveString { account.legacyMigrationPrompt },
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        textDecoration = TextDecoration.Underline
-                                    ),
-                                    color = appColors.textMuted,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(action = onLegacySignInClick)
-                                        .padding(vertical = 6.dp)
-                                        .testTag("legacy_migration_login_link_signed_in")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            when (val legacyState = state.value) {
-                ScreenState.SignedOut -> Unit
-
-                ScreenState.Loading -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = appColors.card,
-                        border = cardBorder,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .height(56.dp)
+                                .testTag("account_sign_out_button")
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = appColors.accent,
-                                strokeWidth = 2.dp
+                            Icon(
+                                imageVector = if (isSupabaseSignedIn) Icons.AutoMirrored.Outlined.Logout else Icons.AutoMirrored.Outlined.Login,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(Modifier.size(6.dp))
                             Text(
-                                text = resolveString { loading },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = appColors.textPrimary
+                                text = if (isSupabaseSignedIn) resolveString { account.signOutButton } else "Sign in"
                             )
                         }
                     }
-                }
 
-                is ScreenState.SignedIn -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = appColors.card,
-                        border = cardBorder,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                    // Sync & error status messages
+                    if (sState is SupabaseAuthState.SignedIn) {
+                        sState.lastSyncTimestamp?.let { ts ->
+                            val formatted = Instant.fromEpochMilliseconds(ts)
+                                .toLocalDateTime(TimeZone.currentSystemDefault())
+                                .format(CommonDateTimeFormat)
                             Text(
-                                text = resolveString { account.legacyMigrationBannerTitle },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = appColors.textPrimary
-                            )
-                            Text(
-                                text = legacyState.email,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = appColors.textMuted
-                            )
-
-                            legacyState.issue?.let {
-                                Text(
-                                    text = it.toString(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            legacyMigrationMessage.value?.let { message ->
-                                Text(
-                                    text = message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = appColors.accent
-                                )
-                            }
-
-                            Button(
-                                onClick = onLegacyMigrateClick,
-                                enabled = !isMigratingLegacy.value,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = appColors.progressTrack,
-                                    contentColor = appColors.textPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("legacy_migrate_to_supabase_button")
-                            ) {
-                                if (isMigratingLegacy.value) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = appColors.accent,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(Icons.Outlined.Sync, contentDescription = null)
-                                }
-                                Spacer(Modifier.size(8.dp))
-                                Text(resolveString { account.legacyMigrationPullAndSyncButton })
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                TextButton(onClick = onLegacyRefreshClick) {
-                                    Text("Refresh")
-                                }
-                                TextButton(onClick = onLegacySignOutClick) {
-                                    Text(resolveString { account.legacySignOutButton })
-                                }
-                            }
-                        }
-                    }
-                }
-
-                is ScreenState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = appColors.card,
-                        border = cardBorder,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = resolveString { account.issueOtherTitle },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Text(
-                                text = legacyState.issue.toString(),
+                                text = resolveString { account.supabaseLastSyncTemplate }.format(formatted),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = appColors.textMuted
                             )
-                            TextButton(onClick = onLegacySignInClick) {
-                                Text(resolveString { account.signInButton })
+                        }
+
+                        sState.syncMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = appColors.accent
+                            )
+                        }
+                        sState.syncError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else if (sState is SupabaseAuthState.SignedOut) {
+                        val errorMsg = sState.lastError
+                        if (!errorMsg.isNullOrBlank()) {
+                            Text(
+                                text = errorMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    // Row 2: Upload Backup and Restore Backup in a single row divided into two
+                    val isSyncing = (sState as? SupabaseAuthState.SignedIn)?.isSyncing == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onSupabaseUpload,
+                            enabled = !isSyncing,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = appColors.accent,
+                                contentColor = appColors.onAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("supabase_upload_button")
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = appColors.onAccent,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Outlined.CloudUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                text = "Upload",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onSupabaseRestore,
+                            enabled = !isSyncing,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("supabase_restore_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.CloudDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                text = "Restore",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Below the upload-restore row: small text link for Legacy Account
+                    HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.5f))
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (legacyState) {
+                            is ScreenState.SignedIn -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isMigratingLegacy.value) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                color = appColors.accent,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Text(
+                                                text = "Menyimpan data legacy...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = appColors.accent
+                                            )
+                                        }
+                                    } else {
+                                        legacyMigrationMessage.value?.let { msg ->
+                                            Text(
+                                                text = msg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = appColors.accent,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "Sign out Legacy Akun (${legacyState.email})",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            textDecoration = TextDecoration.Underline
+                                        ),
+                                        color = appColors.textMuted,
+                                        modifier = Modifier
+                                            .clickable(action = onLegacySignOutClick)
+                                            .padding(vertical = 4.dp)
+                                            .testTag("legacy_sign_out_link")
+                                    )
+                                }
+                            }
+
+                            ScreenState.Loading -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = appColors.accent,
+                                    strokeWidth = 2.dp
+                                )
+                            }
+
+                            else -> {
+                                Text(
+                                    text = "Login ke Legacy Akun (Kanji Dojo)",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        textDecoration = TextDecoration.Underline
+                                    ),
+                                    color = appColors.textMuted,
+                                    modifier = Modifier
+                                        .clickable(action = onLegacySignInClick)
+                                        .padding(vertical = 4.dp)
+                                        .testTag("legacy_login_link")
+                                )
                             }
                         }
+                    }
+
+                    // Optional collapsible config editor
+                    AnimatedVisibility(visible = showConfigEditor) {
+                        SupabaseConfigEditor(
+                            currentConfig = runtimeConfig.value,
+                            savedMessage = configMessage.value,
+                            errorMessage = configError.value,
+                            onSave = onSaveSupabaseConfig,
+                            onReset = onResetSupabaseConfig
+                        )
                     }
                 }
             }
@@ -614,7 +490,6 @@ fun FdroidAccountScreenUI(
             Spacer(Modifier.height(12.dp))
         }
     }
-
 }
 
 @Composable
@@ -741,7 +616,8 @@ private fun SupabaseConfigEditor(
 class FdroidAccountScreenViewModel(
     private val coroutineScope: CoroutineScope,
     private val accountManager: AccountManager,
-    private val supabaseService: SupabaseService
+    private val supabaseService: SupabaseService,
+    private val appPreferences: PreferencesContract.AppPreferences
 ) : FdroidAccountScreenContract.ViewModel {
 
     private val _state = MutableStateFlow<ScreenState>(ScreenState.Loading)
@@ -762,22 +638,47 @@ class FdroidAccountScreenViewModel(
     private val _legacyMigrationMessage = MutableStateFlow<String?>(null)
     override val legacyMigrationMessage: StateFlow<String?> = _legacyMigrationMessage
 
+    private val _userDisplayName = MutableStateFlow("")
+    override val userDisplayName: StateFlow<String> = _userDisplayName
+
+    private var hasAutoMigratedLegacy = false
+
     init {
+        coroutineScope.launch {
+            _userDisplayName.value = appPreferences.userDisplayName.get()
+        }
+
         accountManager.state
             .onEach {
                 _state.value = when (it) {
                     AccountState.Loading -> ScreenState.Loading
-                    AccountState.LoggedOut -> ScreenState.SignedOut
-                    is AccountState.LoggedIn -> ScreenState.SignedIn(
-                        email = it.email,
-                        subscriptionInfo = it.subscriptionInfo,
-                        issue = it.issue
-                    )
+                    AccountState.LoggedOut -> {
+                        hasAutoMigratedLegacy = false
+                        ScreenState.SignedOut
+                    }
+                    is AccountState.LoggedIn -> {
+                        if (!hasAutoMigratedLegacy) {
+                            hasAutoMigratedLegacy = true
+                            migrateLegacyToSupabase()
+                        }
+                        ScreenState.SignedIn(
+                            email = it.email,
+                            subscriptionInfo = it.subscriptionInfo,
+                            issue = it.issue
+                        )
+                    }
 
                     is AccountState.Error -> ScreenState.Error(it.issue)
                 }
             }
             .launchIn(coroutineScope)
+    }
+
+    override fun updateUserDisplayName(name: String) {
+        _userDisplayName.value = name
+        coroutineScope.launch {
+            appPreferences.userDisplayName.set(name)
+        }
     }
 
     override fun signIn(data: AccountScreenContract.ScreenData) {

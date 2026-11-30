@@ -9,7 +9,7 @@ val homeScreenModule = module {
         HomeViewModel(
             viewModelScope = parametersHolder.component1(),
             appPreferences = get(),
-            syncManager = get()
+            supabaseService = get()
         )
     }
 

@@ -35,7 +35,7 @@ fun HomeScreen(
         onTabSelected = { homeNavigationState.navigate(it) },
         onSyncButtonClick = {
             val isSyncStarted = viewModel.trySync()
-            if (!isSyncStarted) mainNavigationState.navigate(MainDestination.Sync)
+            if (!isSyncStarted) mainNavigationState.navigate(MainDestination.Account())
         },
         onSettingsButtonClick = { mainNavigationState.navigate(MainDestination.Settings) }
     ) {

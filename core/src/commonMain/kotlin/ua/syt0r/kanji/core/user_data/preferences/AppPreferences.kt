@@ -326,4 +326,11 @@ class AppPreferences(
         affectSync = true
     )
 
+    override val userDisplayName: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "user_display_name",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
 }
