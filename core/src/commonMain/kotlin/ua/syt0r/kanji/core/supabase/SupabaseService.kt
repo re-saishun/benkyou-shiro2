@@ -231,16 +231,18 @@ class DefaultSupabaseService(
         }
 
         val currentBeforeLock = appPreferences.supabaseAccessToken.get()?.takeIf { it.isNotBlank() }
-        if (!forceRefresh && currentBeforeLock != null) {
+        val isCurrentExpired = currentBeforeLock?.let { isTokenExpired(it) } ?: true
+        if (!forceRefresh && currentBeforeLock != null && !isCurrentExpired) {
             return@runCatching currentBeforeLock
         }
 
         refreshMutex.withLock {
             val latest = appPreferences.supabaseAccessToken.get()?.takeIf { it.isNotBlank() }
-            if (!forceRefresh && latest != null) {
+            val isLatestExpired = latest?.let { isTokenExpired(it) } ?: true
+            if (!forceRefresh && latest != null && !isLatestExpired) {
                 return@withLock latest
             }
-            if (forceRefresh && latest != null && latest != currentBeforeLock) {
+            if (forceRefresh && latest != null && latest != currentBeforeLock && !isLatestExpired) {
                 return@withLock latest
             }
             refreshAccessTokenOrThrow(config)
@@ -410,13 +412,18 @@ class DefaultSupabaseService(
 
             var token = getValidAccessToken(forceRefresh = false).getOrThrow()
             var response = attemptUpload(token)
-            if (response.status == HttpStatusCode.Unauthorized) {
-                token = getValidAccessToken(forceRefresh = true).getOrThrow()
-                response = attemptUpload(token)
-            }
             if (!response.status.isSuccess()) {
-                val errBody = response.bodyAsText()
-                throw IllegalStateException(extractSupabaseError(errBody, response.status))
+                val firstErrBody = response.bodyAsText()
+                if (isAuthOrTokenError(response.status, firstErrBody)) {
+                    token = getValidAccessToken(forceRefresh = true).getOrThrow()
+                    response = attemptUpload(token)
+                    if (!response.status.isSuccess()) {
+                        val retryErrBody = response.bodyAsText()
+                        throw IllegalStateException(extractSupabaseError(retryErrBody, response.status))
+                    }
+                } else {
+                    throw IllegalStateException(extractSupabaseError(firstErrBody, response.status))
+                }
             }
 
             val nowMs = timeUtils.now().toEpochMilliseconds()
@@ -462,13 +469,18 @@ class DefaultSupabaseService(
 
             var token = getValidAccessToken(forceRefresh = false).getOrThrow()
             var response = attemptDownload(token)
-            if (response.status == HttpStatusCode.Unauthorized) {
-                token = getValidAccessToken(forceRefresh = true).getOrThrow()
-                response = attemptDownload(token)
-            }
             if (!response.status.isSuccess()) {
-                val errBody = response.bodyAsText()
-                throw IllegalStateException(extractSupabaseError(errBody, response.status))
+                val firstErrBody = response.bodyAsText()
+                if (isAuthOrTokenError(response.status, firstErrBody)) {
+                    token = getValidAccessToken(forceRefresh = true).getOrThrow()
+                    response = attemptDownload(token)
+                    if (!response.status.isSuccess()) {
+                        val retryErrBody = response.bodyAsText()
+                        throw IllegalStateException(extractSupabaseError(retryErrBody, response.status))
+                    }
+                } else {
+                    throw IllegalStateException(extractSupabaseError(firstErrBody, response.status))
+                }
             }
 
             platformFileHandler.write(tempFile, response.bodyAsChannel())
@@ -546,7 +558,9 @@ class DefaultSupabaseService(
         }
 
         appPreferences.supabaseAccessToken.set(accessToken)
-        appPreferences.supabaseRefreshToken.set(refreshToken)
+        if (!refreshToken.isNullOrBlank()) {
+            appPreferences.supabaseRefreshToken.set(refreshToken)
+        }
         appPreferences.supabaseUserId.set(userId)
         appPreferences.supabaseUserEmail.set(email)
         refreshLocalState()
@@ -627,6 +641,41 @@ class DefaultSupabaseService(
                 ?: obj["error"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()
         return parsed ?: "HTTP ${status.value} ${status.description}"
+    }
+
+    private fun isAuthOrTokenError(status: HttpStatusCode, errorBody: String): Boolean {
+        if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) return true
+        val lower = errorBody.lowercase()
+        return lower.contains("exp") ||
+                lower.contains("claim") ||
+                lower.contains("token") ||
+                lower.contains("jwt") ||
+                lower.contains("unauthorized") ||
+                lower.contains("invalid signature")
+    }
+
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    private fun isTokenExpired(jwt: String, clockSkewSeconds: Long = 120): Boolean {
+        return runCatching {
+            val parts = jwt.split('.')
+            if (parts.size < 2) return true
+            val payload = parts[1]
+            val decodedBytes = runCatching {
+                kotlin.io.encoding.Base64.UrlSafe.decode(payload)
+            }.getOrElse {
+                val padded = when (payload.length % 4) {
+                    2 -> "$payload=="
+                    3 -> "$payload="
+                    else -> payload
+                }.replace('-', '+').replace('_', '/')
+                kotlin.io.encoding.Base64.Default.decode(padded)
+            }
+            val decodedJson = decodedBytes.decodeToString()
+            val jsonObject = json.decodeFromString<JsonObject>(decodedJson)
+            val exp = jsonObject["exp"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return false
+            val nowSeconds = timeUtils.now().toEpochMilliseconds() / 1000
+            nowSeconds >= (exp - clockSkewSeconds)
+        }.getOrDefault(false)
     }
 
 }
