@@ -336,13 +336,13 @@ private fun PracticeRow(
     practiceItem: GrammarDeckPracticeItem,
     onClick: () -> Unit
 ) {
-    val enabled = practiceItem.combinedCards.isNotEmpty()
+    val isCompleted = practiceItem.combinedCards.isEmpty()
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .combinedClickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp)
             .testTag("grammar_practice_${practiceItem.practiceType.name}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -353,40 +353,18 @@ private fun PracticeRow(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.weight(1f)
         )
-        CountLabel(
-            title = stringResource(Res.string.srs_status_new),
-            count = practiceItem.newCards.size
-        )
-        CountLabel(
-            title = stringResource(Res.string.srs_status_due),
-            count = practiceItem.dueCards.size
-        )
-    }
-}
-
-@Composable
-private fun CountLabel(title: String, count: Int) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (count == 0) {
+        if (isCompleted) {
             Icon(
                 imageVector = Icons.Outlined.Check,
-                contentDescription = null,
+                contentDescription = "Completed",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(20.dp)
             )
         } else {
             Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
+                text = "Belum",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

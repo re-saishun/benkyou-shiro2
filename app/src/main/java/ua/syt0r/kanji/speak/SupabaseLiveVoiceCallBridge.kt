@@ -98,6 +98,9 @@ class SupabaseLiveVoiceCallBridge(
     @Volatile
     private var userRequestedStop = false
 
+    @Volatile
+    private var lastVolume = 0f
+
     private var activeCallJob: Job? = null
     private var activeWsClient: HttpClient? = null
     private var activeAudioRecord: AudioRecord? = null
@@ -105,7 +108,12 @@ class SupabaseLiveVoiceCallBridge(
     private var activeAec: AcousticEchoCanceler? = null
 
     @SuppressLint("MissingPermission")
-    override suspend fun startCall(systemPrompt: String, voiceName: String) {
+    override suspend fun startCall(
+        systemPrompt: String,
+        voiceName: String,
+        customApiUrl: String,
+        customApiKey: String
+    ) {
         val handshakeSignal = CompletableDeferred<Unit>()
 
         lifecycleMutex.withLock {
@@ -122,10 +130,11 @@ class SupabaseLiveVoiceCallBridge(
                 return
             }
 
-            if (supabaseService.state.value !is SupabaseAuthState.SignedIn) {
+            val hasCustomConfig = customApiKey.isNotBlank() || customApiUrl.isNotBlank()
+            if (!hasCustomConfig && supabaseService.state.value !is SupabaseAuthState.SignedIn) {
                 _status.value = SpeakVoiceCallStatus(
                     connectionState = SpeakCallConnectionState.Error,
-                    errorMessage = "Please sign in with your account first to use Live Voice Chat."
+                    errorMessage = "Please sign in with your account first, or enter a custom API Key in Speak Settings."
                 )
                 return
             }
@@ -143,6 +152,8 @@ class SupabaseLiveVoiceCallBridge(
                 runLiveCallSession(
                     systemPrompt = systemPrompt,
                     voiceName = voiceName,
+                    customApiUrl = customApiUrl,
+                    customApiKey = customApiKey,
                     handshakeSignal = handshakeSignal
                 )
             }
@@ -176,16 +187,32 @@ class SupabaseLiveVoiceCallBridge(
     private suspend fun runLiveCallSession(
         systemPrompt: String,
         voiceName: String,
+        customApiUrl: String,
+        customApiKey: String,
         handshakeSignal: CompletableDeferred<Unit>
     ) {
         var wsClient: HttpClient? = null
         try {
             val tokenInfo = requestEphemeralToken(
                 systemPrompt = systemPrompt,
-                voiceName = voiceName
+                voiceName = voiceName,
+                customApiUrl = customApiUrl,
+                customApiKey = customApiKey
             )
 
-            val wsUrl = "${tokenInfo.endpoint}?access_token=${tokenInfo.token.encodeURLParameter()}"
+            val wsUrl = if (tokenInfo.endpoint.contains("?")) {
+                if (tokenInfo.token.isNotBlank()) {
+                    "${tokenInfo.endpoint}&access_token=${tokenInfo.token.encodeURLParameter()}"
+                } else {
+                    tokenInfo.endpoint
+                }
+            } else {
+                if (tokenInfo.token.isNotBlank()) {
+                    "${tokenInfo.endpoint}?access_token=${tokenInfo.token.encodeURLParameter()}"
+                } else {
+                    tokenInfo.endpoint
+                }
+            }
             wsClient = HttpClient(engineFactory) {
                 install(WebSockets) {
                     pingIntervalMillis = 20_000L
@@ -264,7 +291,7 @@ class SupabaseLiveVoiceCallBridge(
                             when (frame) {
                                 is Frame.Text, is Frame.Binary -> {
                                     val text = frame.extractTextOrNull() ?: continue
-                                    handleIncomingJson(text, audioTrack)
+                                    handleIncomingJson(text, audioTrack, outgoing)
                                 }
 
                                 is Frame.Close -> break
@@ -321,11 +348,57 @@ class SupabaseLiveVoiceCallBridge(
 
     private suspend fun requestEphemeralToken(
         systemPrompt: String,
-        voiceName: String
+        voiceName: String,
+        customApiUrl: String,
+        customApiKey: String
     ): LiveSessionToken {
+        val trimmedKey = customApiKey.trim()
+        val trimmedUrl = customApiUrl.trim()
+
+        // 1. Direct Gemini API Key or custom WebSocket endpoint
+        if (trimmedKey.isNotBlank() && (trimmedUrl.isBlank() || trimmedKey.startsWith("AIza"))) {
+            return LiveSessionToken(
+                token = "",
+                model = "models/gemini-2.5-flash-native-audio-preview-12-2025",
+                endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?key=${trimmedKey.encodeURLParameter()}"
+            )
+        }
+
+        if (trimmedUrl.startsWith("ws://", ignoreCase = true) || trimmedUrl.startsWith("wss://", ignoreCase = true)) {
+            return LiveSessionToken(
+                token = trimmedKey,
+                model = "models/gemini-2.5-flash-native-audio-preview-12-2025",
+                endpoint = trimmedUrl
+            )
+        }
+
+        // 2. Custom HTTP token service
+        if (trimmedUrl.startsWith("http://", ignoreCase = true) || trimmedUrl.startsWith("https://", ignoreCase = true)) {
+            val requestBody = buildJsonObject {
+                put("systemPrompt", systemPrompt)
+                put("voiceName", voiceName)
+            }.toString()
+
+            val response = networkClients.unauthenticatedClient.post(trimmedUrl) {
+                if (trimmedKey.isNotBlank()) {
+                    header(HttpHeaders.Authorization, "Bearer $trimmedKey")
+                    header("apikey", trimmedKey)
+                }
+                contentType(ContentType.Application.Json)
+                setBody(requestBody)
+            }
+            val raw = response.bodyAsText()
+            val root = json.decodeFromString<JsonObject>(raw)
+            val ephemeralToken = root["token"]?.jsonPrimitive?.contentOrNull ?: ""
+            val model = root["model"]?.jsonPrimitive?.contentOrNull ?: "models/gemini-2.5-flash-native-audio-preview-12-2025"
+            val endpoint = root["endpoint"]?.jsonPrimitive?.contentOrNull ?: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained"
+            return LiveSessionToken(token = ephemeralToken, model = model, endpoint = endpoint)
+        }
+
+        // 3. Supabase default Edge Function
         val config = supabaseService.runtimeConfig.value
         require(config.isConfigured) {
-            "Supabase is not configured. Enter your Supabase URL and Publishable Key in Account settings."
+            "Supabase is not configured. Enter your Supabase URL and Publishable Key in Account settings, or enter a custom API Key in Speak Settings."
         }
 
         val requestBody = buildJsonObject {
@@ -376,16 +449,47 @@ class SupabaseLiveVoiceCallBridge(
         )
     }
 
-    private fun handleIncomingJson(rawText: String, audioTrack: AudioTrack) {
+    private fun handleIncomingJson(
+        rawText: String,
+        audioTrack: AudioTrack,
+        outgoing: Channel<String>
+    ) {
         val root = runCatching { json.decodeFromString<JsonObject>(rawText) }.getOrNull() ?: return
 
         extractServerErrorMessage(root)?.let { err ->
             throw IllegalStateException(err)
         }
 
+        // Handle tool calls (set_emotion, remember_fact)
+        val toolCall = root["toolCall"]?.jsonObject
+        if (toolCall != null) {
+            val functionCalls = toolCall["functionCalls"]?.jsonArray
+            functionCalls?.forEach { fElem ->
+                val fObj = runCatching { fElem.jsonObject }.getOrNull() ?: return@forEach
+                val name = fObj["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                val callId = fObj["id"]?.jsonPrimitive?.contentOrNull ?: ""
+                val args = fObj["args"]?.jsonObject
+
+                if (name == "set_emotion" && args != null) {
+                    val emotion = args["emotion"]?.jsonPrimitive?.contentOrNull ?: "neutral"
+                    _status.value = _status.value.copy(detectedEmotion = emotion)
+                }
+
+                if (callId.isNotBlank()) {
+                    outgoing.trySend(buildToolResponsePayload(callId))
+                }
+            }
+        }
+
         val serverContent = root["serverContent"]?.jsonObject ?: return
 
+        val turnComplete = serverContent["turnComplete"]?.jsonPrimitive?.booleanOrNull == true
         val interrupted = serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true
+        if (turnComplete || interrupted) {
+            lastVolume = 0f
+            _status.value = _status.value.copy(audioVolume = 0f, isSpeaking = false)
+        }
+
         if (interrupted) {
             runCatching {
                 audioTrack.pause()
@@ -408,9 +512,45 @@ class SupabaseLiveVoiceCallBridge(
                     ?: return@forEach
                 if (pcmBytes.isNotEmpty() && !userRequestedStop) {
                     audioTrack.write(pcmBytes, 0, pcmBytes.size)
+
+                    // Calculate RMS volume for lip-sync & speech activity
+                    val sampleCount = pcmBytes.size / 2
+                    if (sampleCount > 0) {
+                        var sumSquares = 0.0
+                        for (i in 0 until sampleCount) {
+                            val low = pcmBytes[i * 2].toInt() and 0xFF
+                            val high = pcmBytes[i * 2 + 1].toInt()
+                            val sample = (high shl 8) or low
+                            sumSquares += sample.toLong() * sample.toLong()
+                        }
+                        val rms = kotlin.math.sqrt(sumSquares / sampleCount)
+                        val normRms = (rms / 9000.0).coerceIn(0.0, 1.0).toFloat()
+                        lastVolume = lastVolume * 0.35f + normRms * 0.65f
+                        _status.value = _status.value.copy(
+                            audioVolume = lastVolume,
+                            isSpeaking = lastVolume > 0.03f
+                        )
+                    }
                 }
             }
         }
+    }
+
+    private fun buildToolResponsePayload(callId: String): String {
+        return buildJsonObject {
+            putJsonObject("toolResponse") {
+                putJsonArray("functionResponses") {
+                    add(buildJsonObject {
+                        put("id", callId)
+                        putJsonObject("response") {
+                            putJsonObject("output") {
+                                put("status", "ok")
+                            }
+                        }
+                    })
+                }
+            }
+        }.toString()
     }
 
     private fun buildSetupPayload(
@@ -440,6 +580,57 @@ class SupabaseLiveVoiceCallBridge(
                             add(buildJsonObject { put("text", systemPrompt) })
                         }
                     }
+                }
+                putJsonArray("tools") {
+                    add(buildJsonObject {
+                        putJsonArray("functionDeclarations") {
+                            add(buildJsonObject {
+                                put("name", "set_emotion")
+                                put("description", "Update visual facial emotion and mood during conversation.")
+                                putJsonObject("parameters") {
+                                    put("type", "OBJECT")
+                                    putJsonObject("properties") {
+                                        putJsonObject("emotion") {
+                                            put("type", "STRING")
+                                            put("description", "Facial emotion: neutral, happy, thinking, surprised, encouraging")
+                                        }
+                                        putJsonObject("intensity") {
+                                            put("type", "NUMBER")
+                                            put("description", "Intensity from 0.0 to 1.0")
+                                        }
+                                        putJsonObject("mood_change") {
+                                            put("type", "INTEGER")
+                                            put("description", "Mood shift from -2 to +2")
+                                        }
+                                    }
+                                    putJsonArray("required") {
+                                        add(kotlinx.serialization.json.JsonPrimitive("emotion"))
+                                    }
+                                }
+                            })
+                            add(buildJsonObject {
+                                put("name", "remember_fact")
+                                put("description", "Remember an important fact about the learner's profile, goals, or study.")
+                                putJsonObject("parameters") {
+                                    put("type", "OBJECT")
+                                    putJsonObject("properties") {
+                                        putJsonObject("category") {
+                                            put("type", "STRING")
+                                            put("description", "Category: Name, JLPT Level, Hobby, Goal, Repeated Mistake")
+                                        }
+                                        putJsonObject("value") {
+                                            put("type", "STRING")
+                                            put("description", "Specific detail to remember")
+                                        }
+                                    }
+                                    putJsonArray("required") {
+                                        add(kotlinx.serialization.json.JsonPrimitive("category"))
+                                        add(kotlinx.serialization.json.JsonPrimitive("value"))
+                                    }
+                                }
+                            })
+                        }
+                    })
                 }
             }
         }.toString()
@@ -553,6 +744,8 @@ class SupabaseLiveVoiceCallBridge(
     }
 
     private fun releaseAudioResourcesInternal() {
+        lastVolume = 0f
+        _status.value = _status.value.copy(audioVolume = 0f, isSpeaking = false)
         runCatching { activeAec?.release() }
         activeAec = null
 

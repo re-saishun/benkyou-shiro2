@@ -828,7 +828,7 @@ object IndonesianAccountScreenStrings : AccountScreenStrings {
 
 object IndonesianSpeakStrings : SpeakStrings {
     override val title = "Bicara"
-    override val subtitle = "Latihan percakapan suara bahasa Jepang langsung dengan AI"
+    override val subtitle = "Mari biasakan ngomong bahasa Jepang"
     override val micPermissionNeededTitle = "Izin mikrofon diperlukan"
     override val micPermissionNeededMessage = "Izinkan perekaman mikrofon agar Anda dapat berbicara langsung dengan tutor AI saat panggilan berlangsung."
     override val grantMicPermissionButton = "Izinkan Mikrofon"

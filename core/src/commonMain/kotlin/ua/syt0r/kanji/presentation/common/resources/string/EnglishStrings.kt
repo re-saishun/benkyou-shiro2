@@ -862,7 +862,7 @@ object EnglishAccountScreenStrings : AccountScreenStrings {
 
 object EnglishSpeakStrings : SpeakStrings {
     override val title = "Speak"
-    override val subtitle = "Real-time AI Japanese voice conversation practice"
+    override val subtitle = "Mari biasakan ngomong bahasa Jepang"
     override val micPermissionNeededTitle = "Microphone access required"
     override val micPermissionNeededMessage = "Allow microphone recording so you can speak directly with the AI tutor during a live call."
     override val grantMicPermissionButton = "Allow Microphone"

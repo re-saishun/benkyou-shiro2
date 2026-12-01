@@ -782,7 +782,7 @@ object JapaneseAccountScreenStrings : AccountScreenStrings {
 
 object JapaneseSpeakStrings : SpeakStrings {
     override val title = "会話"
-    override val subtitle = "AIチューターとリアルタイム日本語音声通話練習"
+    override val subtitle = "Mari biasakan ngomong bahasa Jepang"
     override val micPermissionNeededTitle = "マイクの権限が必要です"
     override val micPermissionNeededMessage = "ライブ通話中にAIと話すためにマイクへのアクセスを許可してください。"
     override val grantMicPermissionButton = "マイクを許可"
