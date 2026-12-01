@@ -318,13 +318,19 @@ private fun GrammarDeckCard(
 
             HorizontalDivider()
 
-            deck.practiceItems.forEach { practiceItem ->
-                PracticeRow(
-                    practiceItem = practiceItem,
-                    onClick = {
-                        onStartPractice(practiceItem, practiceItem.combinedCards)
-                    }
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                deck.practiceItems.forEach { practiceItem ->
+                    PracticeTile(
+                        practiceItem = practiceItem,
+                        onClick = {
+                            onStartPractice(practiceItem, practiceItem.combinedCards)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
         }
@@ -332,39 +338,55 @@ private fun GrammarDeckCard(
 }
 
 @Composable
-private fun PracticeRow(
+private fun PracticeTile(
     practiceItem: GrammarDeckPracticeItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isCompleted = practiceItem.combinedCards.isEmpty()
+    val appColors = MaterialTheme.appColors
+    val doneColor = MaterialTheme.colorScheme.primary
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-            .testTag("grammar_practice_${practiceItem.practiceType.name}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (isCompleted) doneColor.copy(alpha = 0.12f) else appColors.progressTrack.copy(alpha = 0.55f),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag("grammar_practice_${practiceItem.practiceType.name}")
     ) {
-        Text(
-            text = resolveString(practiceItem.practiceType.titleResolver),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f)
-        )
-        if (isCompleted) {
-            Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = "Completed",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-        } else {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = resolveString(practiceItem.practiceType.titleResolver),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isCompleted) doneColor else appColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isCompleted) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Sudah",
+                        tint = doneColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
             Text(
-                text = "Belum",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = if (isCompleted) "Sudah" else "Belum",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isCompleted) doneColor else appColors.textMuted,
+                maxLines = 1
             )
         }
     }

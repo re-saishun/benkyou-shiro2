@@ -3,6 +3,13 @@ package ua.syt0r.kanji.core.speak
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class SpeakCameraFraming(val displayName: String, val jsValue: String) {
+    Bust("Sedada", "bust"),
+    WaistUp("Pundak-Perut", "waist"),
+    FullBody("Seluruh Badan", "full")
+}
+
+@Serializable
 enum class CharacterTrait(val displayName: String) {
     Cheerful("Cheerful"),
     Calm("Calm"),
@@ -20,9 +27,9 @@ enum class Formality(val displayName: String) {
 
 @Serializable
 enum class CorrectionFrequency(val displayName: String) {
-    Rarely("Rarely (Jarang)"),
-    Balanced("Balanced (Sedang)"),
-    Always("Always (Sering)")
+    Rarely("Jarang"),
+    Balanced("Sedang"),
+    Always("Sering")
 }
 
 @Serializable
@@ -71,6 +78,9 @@ data class MemoryFact(
 
 @Serializable
 data class SpeakSettingsData(
+    val selectedCharacter: SpeakCharacter = SpeakCharacter.Megumi,
+    val selectedLevelName: String = "N4",
+    val cameraFraming: SpeakCameraFraming = SpeakCameraFraming.WaistUp,
     val memoryEnabled: Boolean = true,
     val megumiProfile: CharacterProfile = CharacterProfile.defaultFor(SpeakCharacter.Megumi),
     val raiProfile: CharacterProfile = CharacterProfile.defaultFor(SpeakCharacter.Rai),
@@ -79,6 +89,5 @@ data class SpeakSettingsData(
         MemoryFact("2", "JLPT Level", "N4/N3")
     ),
     val customApiUrl: String = "",
-    val customApiKey: String = "",
-    val vrmCacheInfo: String = "VRM model files stored securely in persistent storage: Android/data/files/vrm"
+    val customApiKey: String = ""
 )

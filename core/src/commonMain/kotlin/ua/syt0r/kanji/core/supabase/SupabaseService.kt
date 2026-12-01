@@ -427,9 +427,11 @@ class DefaultSupabaseService(
             }
 
             val nowMs = timeUtils.now().toEpochMilliseconds()
-            appPreferences.supabaseLastSyncTimestamp.set(nowMs)
+            val localMs = appPreferences.localDataTimestamp.get()?.toEpochMilliseconds() ?: 0L
+            val syncTs = maxOf(nowMs, localMs)
+            appPreferences.supabaseLastSyncTimestamp.set(syncTs)
             _state.value = current.copy(
-                lastSyncTimestamp = nowMs,
+                lastSyncTimestamp = syncTs,
                 isSyncing = false,
                 syncMessage = "Backup uploaded to Supabase",
                 syncError = null
@@ -487,9 +489,11 @@ class DefaultSupabaseService(
             backupManager.restoreFrom(tempFile)
 
             val nowMs = timeUtils.now().toEpochMilliseconds()
-            appPreferences.supabaseLastSyncTimestamp.set(nowMs)
+            val localMs = appPreferences.localDataTimestamp.get()?.toEpochMilliseconds() ?: 0L
+            val syncTs = maxOf(nowMs, localMs)
+            appPreferences.supabaseLastSyncTimestamp.set(syncTs)
             _state.value = current.copy(
-                lastSyncTimestamp = nowMs,
+                lastSyncTimestamp = syncTs,
                 isSyncing = false,
                 syncMessage = "Progress restored from Supabase",
                 syncError = null

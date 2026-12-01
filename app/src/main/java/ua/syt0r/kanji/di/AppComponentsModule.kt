@@ -7,9 +7,11 @@ import ua.syt0r.kanji.auth.AndroidGoogleSignInBridge
 import ua.syt0r.kanji.auth.CurrentActivityTracker
 import ua.syt0r.kanji.core.AppSecretsConfig
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
+import ua.syt0r.kanji.core.speak.SpeakVrmManager
 import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
 import ua.syt0r.kanji.presentation.screen.AndroidGetCreditLibrariesUseCase
 import ua.syt0r.kanji.presentation.screen.main.screen.credits.GetCreditLibrariesUseCase
+import ua.syt0r.kanji.speak.AndroidSpeakVrmManager
 import ua.syt0r.kanji.speak.SupabaseLiveVoiceCallBridge
 
 val appComponentsModule = module {
@@ -21,6 +23,14 @@ val appComponentsModule = module {
     single<GoogleSignInBridge> {
         AndroidGoogleSignInBridge(
             activityTracker = get()
+        )
+    }
+
+    single<SpeakVrmManager> {
+        AndroidSpeakVrmManager(
+            context = androidContext(),
+            supabaseService = get(),
+            networkClients = get()
         )
     }
 

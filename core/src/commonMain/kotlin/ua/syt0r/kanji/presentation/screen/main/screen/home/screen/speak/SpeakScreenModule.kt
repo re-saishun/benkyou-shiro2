@@ -9,6 +9,8 @@ val speakScreenModule = module {
         SpeakViewModel(
             coroutineScope = it.component1(),
             speakVoiceCallBridge = get(),
+            speakVrmManager = get(),
+            secureStorage = get(),
             dailyStreakTracker = get(),
             appPreferences = get(),
             timeUtils = get()

@@ -6,3 +6,6 @@ verify_jwt = false
 
 [functions.grammar-packs]
 verify_jwt = false
+
+[functions.vrm-models]
+verify_jwt = false

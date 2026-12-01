@@ -40,21 +40,41 @@ class HomeViewModel(
     override val syncIconState: StateFlow<SyncIconState> = _syncIconState
 
     init {
-        supabaseService.state
-            .onEach { authState ->
-                _syncIconState.value = when (authState) {
-                    is SupabaseAuthState.SignedIn -> {
-                        when {
-                            authState.isSyncing -> SyncIconState(loading = true)
-                            authState.syncError != null -> SyncIconState(loading = false, indicator = SyncIconIndicator.Error)
-                            else -> SyncIconState(loading = false, indicator = SyncIconIndicator.UpToDate)
-                        }
-                    }
-                    SupabaseAuthState.Loading -> SyncIconState(loading = true)
-                    SupabaseAuthState.NotConfigured,
-                    is SupabaseAuthState.SignedOut -> SyncIconState(loading = false, indicator = SyncIconIndicator.Disabled)
+        val localTimestampFlow = appPreferences.localDataTimestamp.onModified
+            .onEach { }
+            .let { modifiedFlow ->
+                kotlinx.coroutines.flow.flow {
+                    emit(appPreferences.localDataTimestamp.get())
+                    modifiedFlow.collect { emit(it) }
                 }
             }
+
+        kotlinx.coroutines.flow.combine(
+            supabaseService.state,
+            localTimestampFlow
+        ) { authState, localTimestamp ->
+            when (authState) {
+                is SupabaseAuthState.SignedIn -> {
+                    val localMs = localTimestamp?.toEpochMilliseconds()
+                    val lastSyncMs = authState.lastSyncTimestamp
+                    val hasUnsavedChanges = when {
+                        lastSyncMs == null -> true
+                        localMs != null && localMs > lastSyncMs -> true
+                        else -> false
+                    }
+                    when {
+                        authState.isSyncing -> SyncIconState(loading = true)
+                        authState.syncError != null -> SyncIconState(loading = false, indicator = SyncIconIndicator.Error)
+                        hasUnsavedChanges -> SyncIconState(loading = false, indicator = SyncIconIndicator.PendingUpload)
+                        else -> SyncIconState(loading = false, indicator = SyncIconIndicator.UpToDate)
+                    }
+                }
+                SupabaseAuthState.Loading -> SyncIconState(loading = true)
+                SupabaseAuthState.NotConfigured,
+                is SupabaseAuthState.SignedOut -> SyncIconState(loading = false, indicator = SyncIconIndicator.Disabled)
+            }
+        }
+            .onEach { _syncIconState.value = it }
             .launchIn(viewModelScope)
     }
 

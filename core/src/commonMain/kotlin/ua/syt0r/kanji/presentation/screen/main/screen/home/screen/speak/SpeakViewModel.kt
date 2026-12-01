@@ -14,52 +14,103 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import ua.syt0r.kanji.core.security.SecureStorage
 import ua.syt0r.kanji.core.speak.CharacterProfile
 import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.MemoryFact
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
+import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
 import ua.syt0r.kanji.core.speak.SpeakSettingsData
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
+import ua.syt0r.kanji.core.speak.SpeakVrmManager
+import ua.syt0r.kanji.core.speak.VrmModelStatus
 import ua.syt0r.kanji.core.streak.DailyStreakTracker
 import ua.syt0r.kanji.core.time.TimeUtils
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 
+private const val SPEAK_SETTINGS_STORAGE_KEY = "speak_settings_v1"
+
 class SpeakViewModel(
     private val coroutineScope: CoroutineScope,
     private val speakVoiceCallBridge: SpeakVoiceCallBridge,
+    private val speakVrmManager: SpeakVrmManager,
+    private val secureStorage: SecureStorage,
     private val dailyStreakTracker: DailyStreakTracker,
     private val appPreferences: PreferencesContract.AppPreferences,
     private val timeUtils: TimeUtils
 ) : SpeakScreenContract.ViewModel {
 
+    private val json = Json { ignoreUnknownKeys = true }
+
     private val _state = MutableStateFlow(
-        SpeakUiState(isSupported = speakVoiceCallBridge.isSupported)
+        SpeakUiState(
+            isSupported = speakVoiceCallBridge.isSupported,
+            vrmManagerState = speakVrmManager.state.value
+        )
     )
     override val state: StateFlow<SpeakUiState> = _state
 
     private var timerJob: Job? = null
     private val flushMutex = Mutex()
     private var unflushedSeconds: Int = 0
+    private var lastObservedModelPath: String? = null
 
     init {
+        coroutineScope.launch {
+            val saved = loadSettings()
+            val level = SpeakLevel.entries.firstOrNull { it.name == saved.selectedLevelName }
+                ?: SpeakLevel.N4
+            _state.value = _state.value.copy(
+                speakSettings = saved,
+                selectedCharacter = saved.selectedCharacter,
+                selectedLevel = level,
+                cameraFraming = saved.cameraFraming
+            )
+            speakVrmManager.ensureLoaded(saved.selectedCharacter)
+        }
+
+        speakVrmManager.state
+            .onEach { vrmState ->
+                val pathChanged = vrmState.activeFilePath != lastObservedModelPath
+                lastObservedModelPath = vrmState.activeFilePath
+                _state.value = _state.value.copy(
+                    vrmManagerState = vrmState,
+                    isVrmRendererReady = if (pathChanged || vrmState.activeStatus != VrmModelStatus.Ready) {
+                        false
+                    } else {
+                        _state.value.isVrmRendererReady
+                    },
+                    rendererError = if (vrmState.activeStatus == VrmModelStatus.Downloading) {
+                        null
+                    } else {
+                        _state.value.rendererError
+                    }
+                )
+            }
+            .launchIn(coroutineScope)
+
         speakVoiceCallBridge.status
             .onEach { status ->
                 val wasLive = _state.value.connectionState == SpeakCallConnectionState.Live
                 val isNowLive = status.connectionState == SpeakCallConnectionState.Live
+                val isEnded = status.connectionState == SpeakCallConnectionState.Idle ||
+                    status.connectionState == SpeakCallConnectionState.Error
 
                 _state.value = _state.value.copy(
                     connectionState = status.connectionState,
                     isMuted = status.isMuted,
+                    isListeningHold = if (isEnded) false else _state.value.isListeningHold,
                     errorMessage = status.errorMessage,
                     audioVolume = status.audioVolume,
                     isSpeaking = status.isSpeaking,
                     detectedEmotion = status.detectedEmotion,
-                    elapsedSeconds = if (status.connectionState == SpeakCallConnectionState.Idle ||
-                        status.connectionState == SpeakCallConnectionState.Error
-                    ) 0 else _state.value.elapsedSeconds
+                    currentMood = status.currentMood,
+                    elapsedSeconds = if (isEnded) 0 else _state.value.elapsedSeconds
                 )
 
                 if (!wasLive && isNowLive) {
@@ -74,44 +125,103 @@ class SpeakViewModel(
             .launchIn(coroutineScope)
     }
 
-    override fun selectTopic(topic: SpeakTopic) {
-        _state.value = _state.value.copy(selectedTopic = topic)
-    }
-
     override fun selectLevel(level: SpeakLevel) {
-        _state.value = _state.value.copy(selectedLevel = level)
+        val nextSettings = _state.value.speakSettings.copy(selectedLevelName = level.name)
+        _state.value = _state.value.copy(
+            selectedLevel = level,
+            speakSettings = nextSettings
+        )
+        persistSettings(nextSettings)
     }
 
     override fun selectCharacter(character: SpeakCharacter) {
+        if (_state.value.selectedCharacter == character &&
+            _state.value.vrmManagerState.activeStatus == VrmModelStatus.Ready
+        ) {
+            return
+        }
+        val nextSettings = _state.value.speakSettings.copy(selectedCharacter = character)
         _state.value = _state.value.copy(
             selectedCharacter = character,
-            downloadedModelStatus = "Model cached for ${character.displayName}"
+            speakSettings = nextSettings,
+            isVrmRendererReady = false,
+            rendererError = null
         )
+        persistSettings(nextSettings)
+        coroutineScope.launch {
+            speakVrmManager.ensureLoaded(character)
+        }
+    }
+
+    override fun selectCameraFraming(framing: SpeakCameraFraming) {
+        val nextSettings = _state.value.speakSettings.copy(cameraFraming = framing)
+        _state.value = _state.value.copy(
+            cameraFraming = framing,
+            speakSettings = nextSettings
+        )
+        persistSettings(nextSettings)
+    }
+
+    override fun checkVrmModels() {
+        coroutineScope.launch {
+            speakVrmManager.checkAllModels()
+        }
+    }
+
+    override fun downloadMissingVrmModels() {
+        coroutineScope.launch {
+            speakVrmManager.downloadAllMissingModels()
+            speakVrmManager.ensureLoaded(_state.value.selectedCharacter)
+        }
+    }
+
+    override fun retryActiveVrmModel() {
+        _state.value = _state.value.copy(rendererError = null, isVrmRendererReady = false)
+        coroutineScope.launch {
+            speakVrmManager.ensureLoaded(_state.value.selectedCharacter)
+        }
     }
 
     override fun deleteDownloadedModels() {
+        _state.value = _state.value.copy(isVrmRendererReady = false, rendererError = null)
+        coroutineScope.launch {
+            speakVrmManager.deleteDownloadedModels()
+        }
+    }
+
+    override fun onVrmRendererReady() {
         _state.value = _state.value.copy(
-            downloadedModelStatus = "Downloaded VRM models deleted successfully"
+            isVrmRendererReady = true,
+            rendererError = null
         )
     }
 
-    override fun updateCustomPrompt(prompt: String) {
-        _state.value = _state.value.copy(customPrompt = prompt)
+    override fun onVrmRendererError(message: String) {
+        _state.value = _state.value.copy(
+            isVrmRendererReady = false,
+            rendererError = message
+        )
     }
 
     override fun startCall() {
         val current = _state.value
+        val vrmReady = current.vrmManagerState.activeStatus == VrmModelStatus.Ready &&
+            current.isVrmRendererReady
+        if (!vrmReady) {
+            coroutineScope.launch {
+                speakVrmManager.ensureLoaded(current.selectedCharacter)
+            }
+            return
+        }
+
         val profile = when (current.selectedCharacter) {
             SpeakCharacter.Megumi -> current.speakSettings.megumiProfile
             SpeakCharacter.Rai -> current.speakSettings.raiProfile
         }
         val systemPrompt = buildSystemPrompt(
-            character = current.selectedCharacter,
             profile = profile,
             settings = current.speakSettings,
-            topic = current.selectedTopic,
-            level = current.selectedLevel,
-            customPrompt = current.customPrompt
+            level = current.selectedLevel
         )
         coroutineScope.launch {
             speakVoiceCallBridge.startCall(
@@ -125,6 +235,7 @@ class SpeakViewModel(
 
     override fun stopCall() {
         stopElapsedTimer()
+        _state.value = _state.value.copy(isListeningHold = false)
         coroutineScope.launch {
             speakVoiceCallBridge.stopCall()
         }
@@ -140,9 +251,13 @@ class SpeakViewModel(
         val current = _state.value
         val nextHold = !current.isListeningHold
         _state.value = current.copy(isListeningHold = nextHold)
+        if (nextHold && current.isSpeaking) {
+            coroutineScope.launch {
+                speakVoiceCallBridge.interruptPlayback()
+            }
+        }
     }
 
-    // Phase 5: Character profile & personality
     override fun updateCharacterName(character: SpeakCharacter, name: String) {
         val trimmed = name.take(20)
         val settings = _state.value.speakSettings
@@ -154,7 +269,7 @@ class SpeakViewModel(
                 raiProfile = settings.raiProfile.copy(name = trimmed)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun toggleCharacterTrait(character: SpeakCharacter, trait: CharacterTrait) {
@@ -184,7 +299,7 @@ class SpeakViewModel(
                 raiProfile = currentProfile.copy(traits = currentTraits)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun updateTalkativeness(character: SpeakCharacter, value: Float) {
@@ -197,7 +312,7 @@ class SpeakViewModel(
                 raiProfile = settings.raiProfile.copy(talkativeness = value)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun updateFormality(character: SpeakCharacter, formality: Formality) {
@@ -210,7 +325,7 @@ class SpeakViewModel(
                 raiProfile = settings.raiProfile.copy(formality = formality)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun updateCorrectionFrequency(character: SpeakCharacter, frequency: CorrectionFrequency) {
@@ -223,7 +338,7 @@ class SpeakViewModel(
                 raiProfile = settings.raiProfile.copy(correctionFrequency = frequency)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun updateVoice(character: SpeakCharacter, voice: String) {
@@ -236,7 +351,7 @@ class SpeakViewModel(
                 raiProfile = settings.raiProfile.copy(selectedVoice = voice)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
     override fun resetCharacterProfile(character: SpeakCharacter) {
@@ -249,61 +364,63 @@ class SpeakViewModel(
                 raiProfile = CharacterProfile.defaultFor(SpeakCharacter.Rai)
             )
         }
-        _state.value = _state.value.copy(speakSettings = nextSettings)
+        updateSettings(nextSettings)
     }
 
-    // Phase 6: Memory management
     override fun toggleMemory(enabled: Boolean) {
         val settings = _state.value.speakSettings
-        _state.value = _state.value.copy(
-            speakSettings = settings.copy(memoryEnabled = enabled)
-        )
+        updateSettings(settings.copy(memoryEnabled = enabled))
     }
 
     override fun addMemoryFact(category: String, value: String) {
         if (value.isBlank()) return
         val settings = _state.value.speakSettings
-        val nextId = (settings.facts.size + 1).toString()
+        val nextId = ((settings.facts.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
         val newFact = MemoryFact(id = nextId, category = category, value = value.trim())
-        _state.value = _state.value.copy(
-            speakSettings = settings.copy(facts = settings.facts + newFact)
-        )
+        updateSettings(settings.copy(facts = settings.facts + newFact))
     }
 
     override fun deleteMemoryFact(id: String) {
         val settings = _state.value.speakSettings
-        _state.value = _state.value.copy(
-            speakSettings = settings.copy(facts = settings.facts.filterNot { it.id == id })
-        )
+        updateSettings(settings.copy(facts = settings.facts.filterNot { it.id == id }))
     }
 
     override fun clearAllMemories() {
         val settings = _state.value.speakSettings
-        _state.value = _state.value.copy(
-            speakSettings = settings.copy(facts = emptyList())
-        )
+        updateSettings(settings.copy(facts = emptyList()))
     }
 
-    // Custom API settings
     override fun updateCustomApi(url: String, key: String) {
         val settings = _state.value.speakSettings
-        _state.value = _state.value.copy(
-            speakSettings = settings.copy(
+        updateSettings(
+            settings.copy(
                 customApiUrl = url.trim(),
                 customApiKey = key.trim()
             )
         )
     }
 
-    // Content safety reporting
-    override fun reportResponse(reason: String) {
-        _state.value = _state.value.copy(
-            reportSubmittedMessage = "Laporan berhasil dikirim. Terima kasih telah membantu menjaga keamanan komunitas belajar."
-        )
+    private fun updateSettings(nextSettings: SpeakSettingsData) {
+        _state.value = _state.value.copy(speakSettings = nextSettings)
+        persistSettings(nextSettings)
     }
 
-    override fun dismissReportMessage() {
-        _state.value = _state.value.copy(reportSubmittedMessage = null)
+    private suspend fun loadSettings(): SpeakSettingsData {
+        val raw = runCatching { secureStorage.read(SPEAK_SETTINGS_STORAGE_KEY) }.getOrNull()
+        return if (!raw.isNullOrBlank()) {
+            runCatching { json.decodeFromString<SpeakSettingsData>(raw) }
+                .getOrElse { SpeakSettingsData() }
+        } else {
+            SpeakSettingsData()
+        }
+    }
+
+    private fun persistSettings(settings: SpeakSettingsData) {
+        coroutineScope.launch {
+            runCatching {
+                secureStorage.write(SPEAK_SETTINGS_STORAGE_KEY, json.encodeToString(settings))
+            }
+        }
     }
 
     private fun startElapsedTimer() {
@@ -361,12 +478,9 @@ class SpeakViewModel(
     }
 
     private fun buildSystemPrompt(
-        character: SpeakCharacter,
         profile: CharacterProfile,
         settings: SpeakSettingsData,
-        topic: SpeakTopic,
-        level: SpeakLevel,
-        customPrompt: String
+        level: SpeakLevel
     ): String {
         val traits = profile.traits.joinToString(", ") { it.displayName }
         val formality = when (profile.formality) {
@@ -391,7 +505,6 @@ class SpeakViewModel(
             Formality: $formality
             Correction rule: $correction
             Student JLPT level: ${level.label}.
-            Conversation topic: $topic.
 
             CONTENT SAFETY & ETHICAL BOUNDARIES (STRICT):
             - Minors use this application. Maintain an educational, respectful, positive, strictly G-rated atmosphere.
@@ -400,14 +513,13 @@ class SpeakViewModel(
             - If the user expresses thoughts of self-harm, depression, or distress, gently and warmly disengage from roleplay and provide immediate supportive encouragement to reach out to a trusted adult, counselor, or local emergency lifeline services.
 
             DYNAMIC EXPRESSION & TOOLS:
-            - When your emotion changes, invoke `set_emotion(emotion, intensity, mood_change)` with one of: neutral, happy, thinking, surprised, encouraging.
+            - When your emotion changes, invoke `set_emotion(emotion, intensity, mood_change)` with emotion in [neutral, happy, thinking, surprised, encouraging, relaxed, sad] and mood_change in [-1, 0, 1].
             - When learning new student goals, level updates, or hobbies, invoke `remember_fact(category, value)`.
 
             LATENCY & CONVERSATION RULES:
             - Respond immediately and naturally.
             - Keep each spoken response short (1 to 2 conversational sentences).
             - Always ask a concise, natural follow-up question to keep the learner speaking Japanese.
-            ${if (customPrompt.isNotBlank()) "Learner Custom Scenario: $customPrompt" else ""}
             $memoryBlock
         """.trimIndent()
     }

@@ -15,7 +15,8 @@ data class SpeakVoiceCallStatus(
     val errorMessage: String? = null,
     val audioVolume: Float = 0f,
     val isSpeaking: Boolean = false,
-    val detectedEmotion: String = "neutral"
+    val detectedEmotion: String = "neutral",
+    val currentMood: Int = 0
 )
 
 interface SpeakVoiceCallBridge {
@@ -29,4 +30,5 @@ interface SpeakVoiceCallBridge {
     )
     suspend fun stopCall()
     suspend fun toggleMute()
+    suspend fun interruptPlayback()
 }

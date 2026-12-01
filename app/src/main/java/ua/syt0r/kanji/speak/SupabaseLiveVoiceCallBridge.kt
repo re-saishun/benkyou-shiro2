@@ -53,6 +53,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -101,6 +102,9 @@ class SupabaseLiveVoiceCallBridge(
     @Volatile
     private var lastVolume = 0f
 
+    @Volatile
+    private var currentMood = 0
+
     private var activeCallJob: Job? = null
     private var activeWsClient: HttpClient? = null
     private var activeAudioRecord: AudioRecord? = null
@@ -142,10 +146,12 @@ class SupabaseLiveVoiceCallBridge(
             stopExistingCallInternal()
             userRequestedStop = false
             isMutedFlag = false
+            currentMood = 0
             _status.value = SpeakVoiceCallStatus(
                 connectionState = SpeakCallConnectionState.Connecting,
                 isMuted = false,
-                errorMessage = null
+                errorMessage = null,
+                currentMood = 0
             )
 
             activeCallJob = bridgeScope.launch {
@@ -181,6 +187,23 @@ class SupabaseLiveVoiceCallBridge(
         val nextMuted = !current.isMuted
         isMutedFlag = nextMuted
         _status.value = current.copy(isMuted = nextMuted)
+    }
+
+    override suspend fun interruptPlayback() {
+        runCatching {
+            activeAudioTrack?.let { track ->
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.pause()
+                    track.flush()
+                    track.play()
+                }
+            }
+        }
+        lastVolume = 0f
+        _status.value = _status.value.copy(
+            audioVolume = 0f,
+            isSpeaking = false
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -472,7 +495,12 @@ class SupabaseLiveVoiceCallBridge(
 
                 if (name == "set_emotion" && args != null) {
                     val emotion = args["emotion"]?.jsonPrimitive?.contentOrNull ?: "neutral"
-                    _status.value = _status.value.copy(detectedEmotion = emotion)
+                    val moodDelta = (args["mood_change"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(-1, 1)
+                    currentMood = (currentMood + moodDelta).coerceIn(-10, 10)
+                    _status.value = _status.value.copy(
+                        detectedEmotion = emotion,
+                        currentMood = currentMood
+                    )
                 }
 
                 if (callId.isNotBlank()) {
