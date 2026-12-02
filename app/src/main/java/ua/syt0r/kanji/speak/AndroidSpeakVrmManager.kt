@@ -2,13 +2,19 @@ package ua.syt0r.kanji.speak
 
 import android.content.Context
 import android.util.Log
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngineFactory
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentLength
+import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +29,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import ua.syt0r.kanji.core.NetworkClients
 import ua.syt0r.kanji.core.speak.SpeakCharacter
 import ua.syt0r.kanji.core.speak.SpeakVrmManager
 import ua.syt0r.kanji.core.speak.VrmCharacterInfo
@@ -40,7 +45,7 @@ private const val TAG = "AndroidSpeakVrmManager"
 class AndroidSpeakVrmManager(
     private val context: Context,
     private val supabaseService: SupabaseService,
-    private val networkClients: NetworkClients
+    engineFactory: HttpClientEngineFactory<*>
 ) : SpeakVrmManager {
 
     private val vrmDir: File by lazy {
@@ -48,6 +53,15 @@ class AndroidSpeakVrmManager(
     }
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
+
+    // Dedicated client with generous timeouts for large binary VRM downloads (avoids CIO 15s default)
+    private val downloadClient = HttpClient(engineFactory) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 300_000L
+            connectTimeoutMillis = 30_000L
+            socketTimeoutMillis = 120_000L
+        }
+    }
 
     private val _state = MutableStateFlow(VrmManagerState())
     override val state: StateFlow<VrmManagerState> = _state
@@ -70,7 +84,6 @@ class AndroidSpeakVrmManager(
                     characterInfos = infos
                 )
 
-                // Silently check if remote version changed; keep cache if offline or unchanged
                 val remoteMeta = fetchRemoteMeta(character)
                 if (remoteMeta != null && remoteMeta.available) {
                     val savedVersion = readSavedVersion(character)
@@ -78,7 +91,11 @@ class AndroidSpeakVrmManager(
                         savedVersion.isNotBlank() &&
                         remoteMeta.version != savedVersion
                     if (versionChanged) {
-                        downloadModelLocked(character, expectedSize = remoteMeta.size, expectedVersion = remoteMeta.version)
+                        downloadModelLocked(
+                            character = character,
+                            expectedSize = remoteMeta.size,
+                            expectedVersion = remoteMeta.version
+                        )
                     } else {
                         updateCharacterRemoteInfo(character, remoteMeta)
                     }
@@ -177,6 +194,7 @@ class AndroidSpeakVrmManager(
             }
             val active = _state.value.activeCharacter
             _state.value = _state.value.copy(
+                activeCharacter = active,
                 activeStatus = VrmModelStatus.NotDownloaded,
                 activeFilePath = null,
                 downloadProgress = 0f,
@@ -184,8 +202,6 @@ class AndroidSpeakVrmManager(
                 statusMessage = "Model VRM yang diunduh berhasil dihapus.",
                 characterInfos = buildLocalInfos()
             )
-            // Keep activeCharacter accurate
-            _state.value = _state.value.copy(activeCharacter = active)
         }
     }
 
@@ -234,51 +250,34 @@ class AndroidSpeakVrmManager(
                 supabaseService.getValidAccessToken(forceRefresh = false).getOrNull()
             } else null
 
-            val url = "${config.url.trimEnd('/')}/functions/v1/vrm-models?id=${character.id}&action=download"
+            val edgeUrl = "${config.url.trimEnd('/')}/functions/v1/vrm-models?id=${character.id}&action=download"
 
-            val downloadedVersion = networkClients.unauthenticatedClient.prepareGet(url) {
+            val downloadedVersion = downloadClient.prepareGet(edgeUrl) {
                 header("apikey", config.anonKey)
                 if (!authToken.isNullOrBlank()) {
                     header(HttpHeaders.Authorization, "Bearer $authToken")
                 }
             }.execute { response ->
                 if (!response.status.isSuccess()) {
-                    val errText = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
-                    val parsedMsg = runCatching {
-                        json.decodeFromString<JsonObject>(errText)["error"]?.jsonPrimitive?.contentOrNull
-                    }.getOrNull()
-                    throw IllegalStateException(
-                        parsedMsg ?: "Gagal mengunduh model ${character.displayName} (HTTP ${response.status.value})"
-                    )
+                    throwErrorFromResponse(character, response)
                 }
 
-                val totalBytes = response.contentLength() ?: expectedSize ?: 0L
-                val channel = response.bodyAsChannel()
-                var bytesWritten = 0L
-
-                withContext(Dispatchers.IO) {
-                    if (tempFile.exists()) tempFile.delete()
-                    FileOutputStream(tempFile).use { fos ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (!channel.isClosedForRead) {
-                            val read = channel.readAvailable(buffer, 0, buffer.size)
-                            if (read <= 0) break
-                            fos.write(buffer, 0, read)
-                            bytesWritten += read
-                            if (totalBytes > 0L) {
-                                val progress = (bytesWritten.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                _state.value = _state.value.copy(downloadProgress = progress)
-                            }
-                        }
-                        fos.flush()
+                val isJsonResponse = response.contentType()?.match(ContentType.Application.Json) == true
+                if (isJsonResponse) {
+                    val jsonBody = response.bodyAsText()
+                    val obj = json.decodeFromString<JsonObject>(jsonBody)
+                    val signedUrl = obj["signedUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["url"]?.jsonPrimitive?.contentOrNull
+                    if (signedUrl.isNullOrBlank()) {
+                        val errMsg = obj["error"]?.jsonPrimitive?.contentOrNull
+                            ?: obj["message"]?.jsonPrimitive?.contentOrNull
+                            ?: "Respons server tidak valid."
+                        throw IllegalStateException(errMsg)
                     }
+                    downloadFromDirectUrl(character, signedUrl, tempFile, expectedSize)
+                } else {
+                    streamBodyToFile(response, tempFile, expectedSize)
                 }
-
-                if (expectedSize != null && expectedSize > 0L && tempFile.length() != expectedSize) {
-                    throw IllegalStateException("Ukuran file model tidak cocok (${tempFile.length()} vs $expectedSize).")
-                }
-
-                response.headers[HttpHeaders.ETag]?.replace("\"", "").orEmpty()
             }
 
             if (!isValidGlbFile(tempFile)) {
@@ -323,6 +322,69 @@ class AndroidSpeakVrmManager(
         }
     }
 
+    private suspend fun downloadFromDirectUrl(
+        character: SpeakCharacter,
+        directUrl: String,
+        tempFile: File,
+        expectedSize: Long?
+    ): String {
+        return downloadClient.prepareGet(directUrl).execute { directResp ->
+            if (!directResp.status.isSuccess()) {
+                throwErrorFromResponse(character, directResp)
+            }
+            streamBodyToFile(directResp, tempFile, expectedSize)
+        }
+    }
+
+    private suspend fun streamBodyToFile(
+        response: HttpResponse,
+        tempFile: File,
+        expectedSize: Long?
+    ): String {
+        val totalBytes = response.contentLength() ?: expectedSize ?: 0L
+        val channel = response.bodyAsChannel()
+        var bytesWritten = 0L
+
+        withContext(Dispatchers.IO) {
+            if (tempFile.exists()) tempFile.delete()
+            FileOutputStream(tempFile).use { fos ->
+                val buffer = ByteArray(32 * 1024)
+                while (!channel.isClosedForRead) {
+                    val read = channel.readAvailable(buffer, 0, buffer.size)
+                    if (read <= 0) break
+                    fos.write(buffer, 0, read)
+                    bytesWritten += read
+                    if (totalBytes > 0L) {
+                        val progress = (bytesWritten.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                        _state.value = _state.value.copy(downloadProgress = progress)
+                    }
+                }
+                fos.flush()
+            }
+        }
+
+        if (expectedSize != null && expectedSize > 0L && tempFile.length() != expectedSize) {
+            throw IllegalStateException("Ukuran file model tidak cocok (${tempFile.length()} vs $expectedSize).")
+        }
+
+        return response.headers[HttpHeaders.ETag]?.replace("\"", "").orEmpty()
+    }
+
+    private suspend fun throwErrorFromResponse(
+        character: SpeakCharacter,
+        response: HttpResponse
+    ): Nothing {
+        val errText = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
+        val parsedMsg = runCatching {
+            val obj = json.decodeFromString<JsonObject>(errText)
+            obj["error"]?.jsonPrimitive?.contentOrNull
+                ?: obj["message"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        throw IllegalStateException(
+            parsedMsg ?: "Gagal mengunduh model ${character.displayName} (HTTP ${response.status.value})"
+        )
+    }
+
     private data class RemoteVrmMeta(
         val available: Boolean,
         val size: Long,
@@ -339,7 +401,7 @@ class AndroidSpeakVrmManager(
             } else null
 
             val url = "${config.url.trimEnd('/')}/functions/v1/vrm-models?id=${character.id}&action=check"
-            val response = networkClients.unauthenticatedClient.get(url) {
+            val response = downloadClient.get(url) {
                 header("apikey", config.anonKey)
                 if (!authToken.isNullOrBlank()) {
                     header(HttpHeaders.Authorization, "Bearer $authToken")

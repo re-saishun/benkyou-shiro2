@@ -30,7 +30,7 @@ val appComponentsModule = module {
         AndroidSpeakVrmManager(
             context = androidContext(),
             supabaseService = get(),
-            networkClients = get()
+            engineFactory = get()
         )
     }
 
