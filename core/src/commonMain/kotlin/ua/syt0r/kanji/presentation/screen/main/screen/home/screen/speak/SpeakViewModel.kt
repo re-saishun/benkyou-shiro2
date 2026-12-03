@@ -53,7 +53,8 @@ class SpeakViewModel(
     private val _state = MutableStateFlow(
         SpeakUiState(
             isSupported = speakVoiceCallBridge.isSupported,
-            vrmManagerState = speakVrmManager.state.value
+            vrmManagerState = speakVrmManager.state.value,
+            kokoroModelState = speakVoiceCallBridge.kokoroState.value
         )
     )
     override val state: StateFlow<SpeakUiState> = _state
@@ -126,6 +127,12 @@ class SpeakViewModel(
                 } else if (wasLive && !isNowLive) {
                     stopElapsedTimer()
                 }
+            }
+            .launchIn(coroutineScope)
+
+        speakVoiceCallBridge.kokoroState
+            .onEach { kState ->
+                _state.value = _state.value.copy(kokoroModelState = kState)
             }
             .launchIn(coroutineScope)
 
@@ -220,6 +227,18 @@ class SpeakViewModel(
         }
     }
 
+    override fun downloadKokoroModel() {
+        coroutineScope.launch {
+            speakVoiceCallBridge.downloadKokoroModel()
+        }
+    }
+
+    override fun deleteKokoroModel() {
+        coroutineScope.launch {
+            speakVoiceCallBridge.deleteKokoroModel()
+        }
+    }
+
     override fun onVrmRendererReady() {
         _state.value = _state.value.copy(
             isVrmRendererReady = true,
@@ -294,12 +313,18 @@ class SpeakViewModel(
         }
     }
 
-    override fun toggleListenHold() {
+    override fun setListenHold(hold: Boolean) {
         val current = _state.value
-        val nextHold = !current.isListeningHold
-        _state.value = current.copy(isListeningHold = nextHold)
+        if (current.connectionState != SpeakCallConnectionState.Live) {
+            if (current.isListeningHold) {
+                _state.value = current.copy(isListeningHold = false)
+            }
+            return
+        }
+        if (current.isListeningHold == hold) return
+        _state.value = current.copy(isListeningHold = hold)
         coroutineScope.launch {
-            speakVoiceCallBridge.setListenHold(nextHold)
+            speakVoiceCallBridge.setListenHold(hold)
         }
     }
 
@@ -608,7 +633,7 @@ class SpeakViewModel(
             LATENCY, BARGE-IN & CONVERSATION RULES:
             - Speak with natural anime conversational tempo in everyday spoken Japanese.
             - Keep each turn concise (1 to 2 short sentences per turn).
-            - If the student interrupts or speaks mid-turn (barge-in), immediately stop speaking and listen attentively.
+            - If the student interrupts or speaks mid-turn (barge-in), pause naturally like a real conversational partner who was gently interrupted, briefly acknowledge or listen attentively, and respond to the student's new point.
             - Always end with a concise, natural follow-up question to keep the learner speaking Japanese.
             $memoryBlock
         """.trimIndent()

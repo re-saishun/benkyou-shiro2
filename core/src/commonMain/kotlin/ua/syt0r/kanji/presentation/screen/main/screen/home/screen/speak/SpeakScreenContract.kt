@@ -6,6 +6,7 @@ import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.GroqModelOption
+import ua.syt0r.kanji.core.speak.KokoroModelState
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
@@ -33,6 +34,7 @@ data class SpeakUiState(
     val cameraFraming: SpeakCameraFraming = SpeakCameraFraming.WaistUp,
     val elapsedSeconds: Int = 0,
     val vrmManagerState: VrmManagerState = VrmManagerState(),
+    val kokoroModelState: KokoroModelState = KokoroModelState(),
     val isVrmRendererReady: Boolean = false,
     val rendererError: String? = null,
     val speakSettings: SpeakSettingsData = SpeakSettingsData(),
@@ -56,12 +58,14 @@ interface SpeakScreenContract {
         fun downloadMissingVrmModels()
         fun retryActiveVrmModel()
         fun deleteDownloadedModels()
+        fun downloadKokoroModel()
+        fun deleteKokoroModel()
         fun onVrmRendererReady()
         fun onVrmRendererError(message: String)
         fun startCall()
         fun stopCall()
         fun toggleMute()
-        fun toggleListenHold()
+        fun setListenHold(hold: Boolean)
 
         // Character profile & personality
         fun updateCharacterName(character: SpeakCharacter, name: String)

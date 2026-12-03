@@ -69,6 +69,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import ua.syt0r.kanji.core.NetworkClients
 import ua.syt0r.kanji.core.speak.CharacterVoicePreset
+import ua.syt0r.kanji.core.speak.KokoroModelState
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCharacter
 import ua.syt0r.kanji.core.speak.SpeakConversationMode
@@ -78,6 +79,8 @@ import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
 import ua.syt0r.kanji.core.supabase.SupabaseAuthState
 import ua.syt0r.kanji.core.supabase.SupabaseService
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 private const val TAG = "SupabaseLiveVoiceCall"
@@ -96,7 +99,8 @@ class SupabaseLiveVoiceCallBridge(
     private val context: Context,
     private val supabaseService: SupabaseService,
     private val networkClients: NetworkClients,
-    private val engineFactory: HttpClientEngineFactory<*>
+    private val engineFactory: HttpClientEngineFactory<*>,
+    private val kokoroEngine: AndroidKokoroTtsEngine
 ) : SpeakVoiceCallBridge {
 
     override val isSupported: Boolean = true
@@ -108,6 +112,8 @@ class SupabaseLiveVoiceCallBridge(
     private val _status = MutableStateFlow(SpeakVoiceCallStatus())
     override val status: StateFlow<SpeakVoiceCallStatus> = _status
 
+    override val kokoroState: StateFlow<KokoroModelState> = kokoroEngine.state
+
     private val _learnedFacts = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 32)
     override val learnedFacts: Flow<Pair<String, String>> = _learnedFacts
 
@@ -115,6 +121,7 @@ class SupabaseLiveVoiceCallBridge(
         context = context,
         httpClient = networkClients.unauthenticatedClient,
         supabaseService = supabaseService,
+        kokoroEngine = kokoroEngine,
         parentScope = bridgeScope,
         statusFlow = _status,
         onFactLearned = { category, value ->
@@ -143,6 +150,10 @@ class SupabaseLiveVoiceCallBridge(
     @Volatile
     private var currentMood = 0
 
+    private val serverTurnComplete = AtomicBoolean(false)
+    private val isFadingOutTrack = AtomicBoolean(false)
+    private val totalFramesWritten = AtomicLong(0L)
+
     private var activeCallJob: Job? = null
     private var activeWsClient: HttpClient? = null
     private var activeAudioRecord: AudioRecord? = null
@@ -152,6 +163,7 @@ class SupabaseLiveVoiceCallBridge(
     private var activeAgc: AutomaticGainControl? = null
     private var activeLoudnessEnhancer: LoudnessEnhancer? = null
     private var activePlaybackChannel: Channel<ByteArray>? = null
+    private var activeOutgoingChannel: Channel<String>? = null
 
     private val liveTranscripts = mutableListOf<SpeakTranscriptMessage>()
     private var lastTranscriptIsUser: Boolean? = null
@@ -267,11 +279,13 @@ class SupabaseLiveVoiceCallBridge(
         }
         val nextMuted = !current.isMuted
         isMutedFlag = nextMuted
+        // Muting ONLY suppresses user mic input so AI cannot hear or be interrupted; AI keeps finishing its speech/turn!
         _status.value = current.copy(
             isMuted = nextMuted,
             statusLabel = when {
-                nextMuted -> "Mikrofon Dijeda (Mute)"
-                current.isSpeaking -> "Berbicara..."
+                isListenHoldFlag -> "Mendengarkan penuh..."
+                current.isSpeaking -> if (nextMuted) "Berbicara (Mic Mute)" else "Berbicara..."
+                nextMuted -> "Mic Mute • AI Aktif"
                 else -> "Mendengarkan..."
             }
         )
@@ -283,18 +297,31 @@ class SupabaseLiveVoiceCallBridge(
             hybridGroqRunner.setListenHold(hold)
             return
         }
+        val wasHeld = isListenHoldFlag
         isListenHoldFlag = hold
         if (hold) {
-            interruptPlayback()
+            // Press-and-hold: smoothly interrupt AI if speaking and open mic fully even if muted
+            if (_status.value.isSpeaking) {
+                interruptPlayback()
+            }
             _status.value = _status.value.copy(
-                statusLabel = "Mendengarkan..."
+                detectedEmotion = "encouraging",
+                statusLabel = "Mendengarkan penuh..."
             )
-        } else {
+        } else if (wasHeld) {
+            // If user had Mute enabled, send a brief silence tail so server VAD closes turn promptly after release
+            if (isMutedFlag) {
+                val silentB64 = Base64.encodeToString(ByteArray(MIC_PCM_CHUNK_BYTES), Base64.NO_WRAP)
+                repeat(4) {
+                    activeOutgoingChannel?.trySend(buildAudioChunkPayload(silentB64))
+                }
+            }
             val current = _status.value
             _status.value = current.copy(
+                detectedEmotion = "neutral",
                 statusLabel = when {
-                    isMutedFlag -> "Mikrofon Dijeda (Mute)"
-                    current.isSpeaking -> "Berbicara..."
+                    current.isSpeaking -> if (isMutedFlag) "Berbicara (Mic Mute)" else "Berbicara..."
+                    isMutedFlag -> "Mic Mute • AI Aktif"
                     else -> "Mendengarkan..."
                 }
             )
@@ -306,22 +333,55 @@ class SupabaseLiveVoiceCallBridge(
             hybridGroqRunner.interruptPlayback()
             return
         }
+        gracefulFadeAndFlushLiveTrack()
+    }
+
+    override suspend fun downloadKokoroModel() {
+        kokoroEngine.ensureDownloaded()
+    }
+
+    override suspend fun deleteKokoroModel() {
+        kokoroEngine.deleteModel()
+    }
+
+    private suspend fun gracefulFadeAndFlushLiveTrack() {
         drainChannel(activePlaybackChannel)
-        runCatching {
-            activeAudioTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
-                    track.play()
-                }
-            }
-        }
+        serverTurnComplete.set(false)
+        totalFramesWritten.set(0L)
         lastVolume = 0f
+
         _status.value = _status.value.copy(
             audioVolume = 0f,
             isSpeaking = false,
-            statusLabel = if (isMutedFlag) "Mikrofon Dijeda (Mute)" else "Mendengarkan..."
+            detectedEmotion = if (isListenHoldFlag) "encouraging" else "surprised",
+            statusLabel = when {
+                isListenHoldFlag -> "Mendengarkan penuh..."
+                isMutedFlag -> "Mic Mute • AI Aktif"
+                else -> "Mendengarkan..."
+            }
         )
+
+        val track = activeAudioTrack ?: return
+        if (isFadingOutTrack.compareAndSet(false, true)) {
+            try {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    val maxVol = AudioTrack.getMaxVolume()
+                    val ramp = floatArrayOf(0.62f, 0.26f, 0.05f, 0f)
+                    for (factor in ramp) {
+                        runCatching { track.setVolume(maxVol * factor) }
+                        delay(30L)
+                    }
+                    runCatching {
+                        track.pause()
+                        track.flush()
+                        track.setVolume(maxVol)
+                        track.play()
+                    }
+                }
+            } finally {
+                isFadingOutTrack.set(false)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -357,8 +417,12 @@ class SupabaseLiveVoiceCallBridge(
 
             wsClient.webSocket(urlString = wsUrl) {
                 val outgoing = Channel<String>(capacity = Channel.UNLIMITED)
-                val playbackChannel = Channel<ByteArray>(capacity = 128)
+                val playbackChannel = Channel<ByteArray>(capacity = Channel.UNLIMITED)
+                activeOutgoingChannel = outgoing
                 activePlaybackChannel = playbackChannel
+                serverTurnComplete.set(false)
+                totalFramesWritten.set(0L)
+                isFadingOutTrack.set(false)
 
                 val senderJob = launch {
                     for (textFrame in outgoing) {
@@ -419,48 +483,94 @@ class SupabaseLiveVoiceCallBridge(
 
                     outgoing.send(buildGreetingPayload())
 
-                    // Smooth jitter-buffered audio playback coroutine
+                    // Jitter-tolerant continuous audio playback coroutine that drains hardware buffer cleanly
                     val playbackJob = launch(Dispatchers.IO) {
                         var isPlayingBurst = false
+                        val silenceFrameBytes = ByteArray(MIC_PCM_CHUNK_BYTES)
                         while (isActive && !userRequestedStop) {
-                            val chunk = withTimeoutOrNull(200L) {
+                            val timeoutMs = if (serverTurnComplete.get()) 280L else 950L
+                            val chunk = withTimeoutOrNull(timeoutMs) {
                                 playbackChannel.receive()
                             }
                             if (chunk == null) {
                                 if (isPlayingBurst) {
+                                    // Wait until hardware playbackHead catches up so final syllables never cut off
+                                    val written = totalFramesWritten.get()
+                                    if (written > 0L) {
+                                        val headDeadline = System.currentTimeMillis() + 1_200L
+                                        while (isActive && !userRequestedStop && !isFadingOutTrack.get() &&
+                                            playbackChannel.isEmpty && System.currentTimeMillis() < headDeadline
+                                        ) {
+                                            val head = runCatching {
+                                                audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                                            }.getOrDefault(written)
+                                            if (head >= written) break
+                                            delay(25L)
+                                        }
+                                    }
+                                    if (!playbackChannel.isEmpty) continue
+
                                     isPlayingBurst = false
                                     lastVolume = 0f
                                     _status.value = _status.value.copy(
                                         audioVolume = 0f,
                                         isSpeaking = false,
-                                        statusLabel = if (isMutedFlag) "Mikrofon Dijeda (Mute)" else "Mendengarkan..."
+                                        statusLabel = when {
+                                            isListenHoldFlag -> "Mendengarkan penuh..."
+                                            isMutedFlag -> "Mic Mute • AI Aktif"
+                                            else -> "Mendengarkan..."
+                                        }
                                     )
                                 }
                                 continue
                             }
 
-                            if (!isPlayingBurst) {
-                                isPlayingBurst = true
-                                delay(35L)
+                            while (isFadingOutTrack.get() && isActive && !userRequestedStop) {
+                                delay(15L)
                             }
 
-                            if (!userRequestedStop) {
+                            if (!isPlayingBurst) {
+                                isPlayingBurst = true
+                                delay(45L) // small initial jitter cushion at burst start only
+                            }
+
+                            if (!userRequestedStop && !isFadingOutTrack.get()) {
                                 val boosted = boostPcm16(chunk, gain = 2.6f)
-                                runCatching { audioTrack.write(boosted, 0, boosted.size) }
+                                val writtenBytes = runCatching {
+                                    audioTrack.write(boosted, 0, boosted.size)
+                                }.getOrDefault(0)
+                                if (writtenBytes > 0) {
+                                    totalFramesWritten.addAndGet(writtenBytes / 2L)
+                                }
                                 updateSpeakingRms(chunk)
                             }
                         }
+                        @Suppress("UNUSED_EXPRESSION")
+                        silenceFrameBytes.size
                     }
 
                     // Compact 16kHz mono PCM capture loop (4096 bytes = 2048 samples per chunk)
                     val micJob = launch(Dispatchers.IO) {
                         val buffer = ByteArray(MIC_PCM_CHUNK_BYTES)
+                        val silentFrame = ByteArray(MIC_PCM_CHUNK_BYTES)
                         while (isActive && !userRequestedStop) {
                             val bytesRead = audioRecord.read(buffer, 0, buffer.size)
-                            if (bytesRead > 0 && !isMutedFlag) {
-                                val encoded = Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP)
-                                outgoing.trySend(buildAudioChunkPayload(encoded))
+                            if (bytesRead <= 0) continue
+
+                            val allowMic = !isMutedFlag || isListenHoldFlag
+                            if (!allowMic) continue
+
+                            // Prevent loud speaker bleed from false-triggering Gemini server VAD mid-sentence
+                            val shouldEchoGate = _status.value.isSpeaking && !isListenHoldFlag
+                            val bytesToSend = if (shouldEchoGate) {
+                                val micRms = computePcm16Rms(buffer, bytesRead)
+                                if (micRms < 550.0) silentFrame else buffer
+                            } else {
+                                buffer
                             }
+                            val sendLen = if (bytesToSend === silentFrame) bytesRead else bytesRead
+                            val encoded = Base64.encodeToString(bytesToSend, 0, sendLen, Base64.NO_WRAP)
+                            outgoing.trySend(buildAudioChunkPayload(encoded))
                         }
                     }
 
@@ -493,6 +603,9 @@ class SupabaseLiveVoiceCallBridge(
                         playbackChannel.close()
                         if (activePlaybackChannel === playbackChannel) {
                             activePlaybackChannel = null
+                        }
+                        if (activeOutgoingChannel === outgoing) {
+                            activeOutgoingChannel = null
                         }
                         outgoing.close()
                     }
@@ -699,20 +812,12 @@ class SupabaseLiveVoiceCallBridge(
         val interrupted = serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true
 
         if (interrupted) {
-            drainChannel(playbackChannel)
-            runCatching {
-                audioTrack.pause()
-                audioTrack.flush()
-                audioTrack.play()
-            }
-            lastVolume = 0f
             lastTranscriptIsUser = null
-            _status.value = _status.value.copy(
-                audioVolume = 0f,
-                isSpeaking = false,
-                statusLabel = if (isMutedFlag) "Mikrofon Dijeda (Mute)" else "Mendengarkan..."
-            )
+            bridgeScope.launch {
+                gracefulFadeAndFlushLiveTrack()
+            }
         } else if (turnComplete) {
+            serverTurnComplete.set(true)
             lastTranscriptIsUser = null
         }
 
@@ -729,15 +834,16 @@ class SupabaseLiveVoiceCallBridge(
                 val pcmBytes = runCatching { Base64.decode(dataBase64, Base64.DEFAULT) }.getOrNull()
                     ?: return@forEach
                 if (pcmBytes.isNotEmpty() && !userRequestedStop) {
+                    serverTurnComplete.set(false)
                     playbackChannel.trySend(pcmBytes)
                 }
             }
         }
     }
 
-    private fun updateSpeakingRms(pcmBytes: ByteArray) {
-        val sampleCount = pcmBytes.size / 2
-        if (sampleCount <= 0) return
+    private fun computePcm16Rms(pcmBytes: ByteArray, length: Int = pcmBytes.size): Double {
+        val sampleCount = length / 2
+        if (sampleCount <= 0) return 0.0
         var sumSquares = 0.0
         for (i in 0 until sampleCount) {
             val low = pcmBytes[i * 2].toInt() and 0xFF
@@ -745,13 +851,22 @@ class SupabaseLiveVoiceCallBridge(
             val sample = (high shl 8) or low
             sumSquares += sample.toLong() * sample.toLong()
         }
-        val rms = kotlin.math.sqrt(sumSquares / sampleCount)
+        return kotlin.math.sqrt(sumSquares / sampleCount)
+    }
+
+    private fun updateSpeakingRms(pcmBytes: ByteArray) {
+        val rms = computePcm16Rms(pcmBytes)
+        if (rms <= 0.0) return
         val normRms = (rms / 8500.0).coerceIn(0.0, 1.0).toFloat()
         lastVolume = lastVolume * 0.35f + normRms * 0.65f
+        val speakingNow = lastVolume > 0.025f
         _status.value = _status.value.copy(
             audioVolume = lastVolume,
-            isSpeaking = lastVolume > 0.025f,
-            statusLabel = if (lastVolume > 0.025f) "Berbicara..." else _status.value.statusLabel
+            isSpeaking = speakingNow,
+            statusLabel = when {
+                speakingNow -> if (isMutedFlag) "Berbicara (Mic Mute)" else "Berbicara..."
+                else -> _status.value.statusLabel
+            }
         )
     }
 
@@ -1009,7 +1124,7 @@ class SupabaseLiveVoiceCallBridge(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 4)
+            .setBufferSizeInBytes(maxOf(minBuf * 8, OUTPUT_SAMPLE_RATE * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 

@@ -100,6 +100,12 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+        }
+    }
+
 }
 
 androidComponents {
@@ -116,6 +122,12 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation(libs.sherpa.onnx) {
+        artifact {
+            type = "aar"
+        }
+    }
+    implementation(libs.commons.compress)
 
     "googlePlayImplementation"(platform(libs.firebase.bom))
     "googlePlayImplementation"(libs.firebase.analytics)

@@ -3,6 +3,18 @@ allprojects {
         google()
         mavenCentral()
         maven("https://jitpack.io")
+        ivy {
+            url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download")
+            patternLayout {
+                artifact("v[revision]/[module]-[revision].[ext]")
+            }
+            metadataSources {
+                artifact()
+            }
+            content {
+                includeModule("com.k2fsa.sherpa", "sherpa-onnx")
+            }
+        }
     }
 }
 

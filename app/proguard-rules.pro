@@ -21,3 +21,4 @@
 #-renamesourcefileattribute SourceFile
 
 -dontobfuscate
+-keep class com.k2fsa.sherpa.onnx.** { *; }

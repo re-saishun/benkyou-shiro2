@@ -2,6 +2,9 @@ package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.speak
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,19 +61,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +89,7 @@ import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.GroqModelOption
+import ua.syt0r.kanji.core.speak.KokoroModelStatus
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
@@ -119,12 +128,14 @@ fun SpeakScreen(
         onDownloadMissingModels = viewModel::downloadMissingVrmModels,
         onRetryActiveVrm = viewModel::retryActiveVrmModel,
         onDeleteDownloadedModels = viewModel::deleteDownloadedModels,
+        onDownloadKokoroModel = viewModel::downloadKokoroModel,
+        onDeleteKokoroModel = viewModel::deleteKokoroModel,
         onVrmRendererReady = viewModel::onVrmRendererReady,
         onVrmRendererError = viewModel::onVrmRendererError,
         onStartCall = viewModel::startCall,
         onStopCall = viewModel::stopCall,
         onToggleMute = viewModel::toggleMute,
-        onToggleListen = viewModel::toggleListenHold,
+        onSetListenHold = viewModel::setListenHold,
         onUpdateCharacterName = viewModel::updateCharacterName,
         onToggleTrait = viewModel::toggleCharacterTrait,
         onUpdateTalkativeness = viewModel::updateTalkativeness,
@@ -155,12 +166,14 @@ fun SpeakScreenUI(
     onDownloadMissingModels: () -> Unit,
     onRetryActiveVrm: () -> Unit,
     onDeleteDownloadedModels: () -> Unit,
+    onDownloadKokoroModel: () -> Unit,
+    onDeleteKokoroModel: () -> Unit,
     onVrmRendererReady: () -> Unit,
     onVrmRendererError: (String) -> Unit,
     onStartCall: () -> Unit,
     onStopCall: () -> Unit,
     onToggleMute: () -> Unit,
-    onToggleListen: () -> Unit,
+    onSetListenHold: (Boolean) -> Unit,
     onUpdateCharacterName: (SpeakCharacter, String) -> Unit,
     onToggleTrait: (SpeakCharacter, CharacterTrait) -> Unit,
     onUpdateTalkativeness: (SpeakCharacter, Float) -> Unit,
@@ -950,6 +963,118 @@ fun SpeakScreenUI(
                                     Text("Hapus", maxLines = 1)
                                 }
                             }
+
+                            HorizontalDivider(
+                                color = appColors.progressTrack,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+
+                            val kokoroState = uiState.kokoroModelState
+                            val isKokoroReady = kokoroState.status == KokoroModelStatus.Ready
+                            val isKokoroBusy = kokoroState.status == KokoroModelStatus.Downloading ||
+                                kokoroState.status == KokoroModelStatus.Extracting
+
+                            Text(
+                                text = "Suara Hybrid Natural (Kokoro-82M)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = appColors.textPrimary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = appColors.card,
+                                border = cardBorder,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Sherpa-ONNX Kokoro-82M",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = appColors.textPrimary
+                                            )
+                                            Text(
+                                                text = kokoroState.errorMessage ?: kokoroState.statusDetail,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = when {
+                                                    kokoroState.status == KokoroModelStatus.Error -> MaterialTheme.colorScheme.error
+                                                    isKokoroReady -> appColors.accent
+                                                    else -> appColors.textMuted
+                                                },
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (isKokoroReady) {
+                                                Icons.Default.CheckCircle
+                                            } else {
+                                                Icons.Outlined.CloudOff
+                                            },
+                                            contentDescription = null,
+                                            tint = if (isKokoroReady) appColors.accent else appColors.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    if (isKokoroBusy) {
+                                        LinearProgressIndicator(
+                                            progress = { kokoroState.progress.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = onDownloadKokoroModel,
+                                            enabled = !isKokoroBusy && !isKokoroReady,
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = appColors.accent,
+                                                contentColor = appColors.onAccent
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("speak_kokoro_download_button")
+                                        ) {
+                                            Text(
+                                                text = if (isKokoroReady) "Terpasang" else if (isKokoroBusy) "Memproses..." else "Download",
+                                                maxLines = 1
+                                            )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = onDeleteKokoroModel,
+                                            enabled = !isKokoroBusy && isKokoroReady && !isCallActive,
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("speak_kokoro_delete_button")
+                                        ) {
+                                            Text("Hapus", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1423,16 +1548,16 @@ fun SpeakScreenUI(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Compact Mute circular toggle
+                                // Compact Mute circular toggle (ignores user/background noise while AI keeps speaking & finishing)
                                 Surface(
                                     shape = CircleShape,
                                     color = if (uiState.isMuted) {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                        MaterialTheme.colorScheme.errorContainer
                                     } else {
                                         appColors.progressTrack
                                     },
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .clickable(onClick = onToggleMute)
                                         .testTag("speak_mute_button")
@@ -1440,9 +1565,9 @@ fun SpeakScreenUI(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = if (uiState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                            contentDescription = if (uiState.isMuted) "Unmute" else "Mute",
+                                            contentDescription = if (uiState.isMuted) "Unmute Mikrofon" else "Mute Mikrofon",
                                             tint = if (uiState.isMuted) {
-                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                                MaterialTheme.colorScheme.onErrorContainer
                                             } else {
                                                 appColors.textPrimary
                                             },
@@ -1451,7 +1576,13 @@ fun SpeakScreenUI(
                                     }
                                 }
 
-                                // Compact Listen! / Done floating pill
+                                // Press-and-Hold Listen pill: hold to speak fully without interruption, release to send & return to normal mode
+                                val currentOnSetListenHold by rememberUpdatedState(onSetListenHold)
+                                DisposableEffect(isCallActive) {
+                                    onDispose {
+                                        currentOnSetListenHold(false)
+                                    }
+                                }
                                 Surface(
                                     shape = CircleShape,
                                     color = if (uiState.isListeningHold) {
@@ -1460,17 +1591,46 @@ fun SpeakScreenUI(
                                         appColors.progressTrack
                                     },
                                     modifier = Modifier
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(CircleShape)
-                                        .clickable(onClick = onToggleListen)
+                                        .semantics {
+                                            contentDescription = if (uiState.isListeningHold) {
+                                                "Sedang mendengarkan penuh, lepas untuk mengirim"
+                                            } else {
+                                                "Tahan untuk berbicara penuh ke AI"
+                                            }
+                                        }
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                awaitFirstDown(requireUnconsumed = false)
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                currentOnSetListenHold(true)
+                                                try {
+                                                    waitForUpOrCancellation()
+                                                } finally {
+                                                    currentOnSetListenHold(false)
+                                                }
+                                            }
+                                        }
                                         .testTag("speak_listen_button")
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = null,
+                                            tint = if (uiState.isListeningHold) {
+                                                appColors.onAccent
+                                            } else {
+                                                appColors.accent
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Text(
-                                            text = if (uiState.isListeningHold) "Done" else "Listen!",
+                                            text = if (uiState.isListeningHold) "Lepas Kirim" else "Tahan Bicara",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = if (uiState.isListeningHold) {
@@ -1487,7 +1647,7 @@ fun SpeakScreenUI(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .clickable(onClick = onStopCall)
                                         .testTag("speak_end_call_button")

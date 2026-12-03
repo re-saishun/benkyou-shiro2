@@ -54,12 +54,12 @@ class AndroidSpeakVrmManager(
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
-    // Dedicated client with generous timeouts for large binary VRM downloads (avoids CIO 15s default)
+    // Dedicated client with generous timeouts for large binary VRM downloads (avoids CIO timeouts)
     private val downloadClient = HttpClient(engineFactory) {
         install(HttpTimeout) {
-            requestTimeoutMillis = 300_000L
-            connectTimeoutMillis = 30_000L
-            socketTimeoutMillis = 120_000L
+            requestTimeoutMillis = 1_800_000L
+            connectTimeoutMillis = 60_000L
+            socketTimeoutMillis = 300_000L
         }
     }
 

@@ -32,6 +32,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -62,6 +63,8 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -81,6 +84,7 @@ private data class ParsedAnimeReply(
     val voiceId: String,
     val displayText: String,
     val ttsJapanese: String,
+    val ttsKana: String,
     val ttsStylePrompt: String
 )
 
@@ -88,6 +92,7 @@ class HybridGroqVoiceRunner(
     private val context: Context,
     private val httpClient: HttpClient,
     private val supabaseService: SupabaseService,
+    private val kokoroEngine: AndroidKokoroTtsEngine,
     private val parentScope: CoroutineScope,
     private val statusFlow: MutableStateFlow<SpeakVoiceCallStatus>,
     private val onFactLearned: (category: String, value: String) -> Unit
@@ -99,12 +104,14 @@ class HybridGroqVoiceRunner(
     private val history = mutableListOf<ChatHistoryEntry>()
     private val transcriptList = mutableListOf<SpeakTranscriptMessage>()
     private val heldUserSegments = mutableListOf<String>()
+    private val turnGeneration = AtomicLong(0L)
 
     private var runnerJob: Job? = null
     private var lipSyncJob: Job? = null
     private var restartListeningJob: Job? = null
     private var activeGroqJob: Job? = null
     private var pcmPlaybackJob: Job? = null
+    private var holdFinalizeJob: Job? = null
     private var memoryJob: Job? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -112,6 +119,12 @@ class HybridGroqVoiceRunner(
     private var activeAudioTrack: AudioTrack? = null
     private var activeLoudnessEnhancer: LoudnessEnhancer? = null
     private val pendingSynthDeferreds = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    @Volatile
+    private var pendingHoldResultDeferred: CompletableDeferred<String?>? = null
+
+    @Volatile
+    private var lastPartialSpeech: String = ""
 
     @Volatile
     private var isStopped = false
@@ -178,6 +191,8 @@ class HybridGroqVoiceRunner(
         isAiSpeaking = false
         isThinking = false
         isListenHold = false
+        lastPartialSpeech = ""
+        pendingHoldResultDeferred = null
         activeApiKey = trimmedKey
         activeModelId = modelId.ifBlank { "qwen/qwen3.8-27b" }
         activePreset = voicePreset
@@ -188,6 +203,7 @@ class HybridGroqVoiceRunner(
         history.clear()
         transcriptList.clear()
         heldUserSegments.clear()
+        turnGeneration.incrementAndGet()
 
         activeSystemInstruction = buildHybridAnimePrompt(
             preset = voicePreset,
@@ -211,7 +227,25 @@ class HybridGroqVoiceRunner(
                     throw IllegalStateException("Layanan Speech Recognition Android tidak tersedia di perangkat ini.")
                 }
 
-                initTextToSpeech(voicePreset)
+                // Ensure Kokoro-82M neural voice model is downloaded (long-timeout archive download), with fallback TTS ready
+                if (!kokoroEngine.isModelReady()) {
+                    val statusObserverJob = launch {
+                        kokoroEngine.state.collect { kState ->
+                            if (!isStopped) {
+                                statusFlow.value = statusFlow.value.copy(
+                                    statusLabel = kState.statusDetail
+                                )
+                            }
+                        }
+                    }
+                    runCatching { kokoroEngine.ensureDownloaded() }
+                    statusObserverJob.cancel()
+                }
+
+                if (isStopped) return@launch
+
+                // Also initialize Android fallback TTS quietly just in case Kokoro or Gemini TTS is unavailable
+                runCatching { initTextToSpeech(voicePreset) }
                 if (isStopped) return@launch
 
                 statusFlow.value = SpeakVoiceCallStatus(
@@ -221,10 +255,12 @@ class HybridGroqVoiceRunner(
                     transcripts = emptyList()
                 )
 
-                requestGroqAndSpeak(
-                    userText = "こんにちは！軽く挨拶して、会話を始めましょう。",
-                    recordUserTranscript = false
-                )
+                activeGroqJob = launch {
+                    requestGroqAndSpeak(
+                        userText = "こんにちは！軽く挨拶して、会話を始めましょう。",
+                        recordUserTranscript = false
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -245,18 +281,31 @@ class HybridGroqVoiceRunner(
         val nextMuted = !isMuted
         isMuted = nextMuted
         if (nextMuted) {
-            cancelRecognitionOnMain()
-            if (!isAiSpeaking && !isThinking) {
-                statusFlow.value = statusFlow.value.copy(
-                    isMuted = true,
-                    statusLabel = "Mikrofon Dijeda (Mute)"
-                )
-            } else {
-                statusFlow.value = statusFlow.value.copy(isMuted = true)
+            // Stop listening to user/ambient noise, NEVER stop active Groq thinking or AI voice playback!
+            if (!isListenHold) {
+                cancelRecognitionOnMain()
             }
+            val label = when {
+                isThinking -> "Groq Berpikir (Mute)..."
+                isAiSpeaking -> "Berbicara (Mic Mute)"
+                else -> "Mic Mute • AI Aktif"
+            }
+            statusFlow.value = statusFlow.value.copy(
+                isMuted = true,
+                statusLabel = label
+            )
         } else {
-            statusFlow.value = statusFlow.value.copy(isMuted = false)
-            if (!isAiSpeaking && !isThinking) {
+            val label = when {
+                isListenHold -> "Mendengarkan penuh..."
+                isThinking -> "Groq Berpikir..."
+                isAiSpeaking -> "Berbicara..."
+                else -> "Mendengarkan..."
+            }
+            statusFlow.value = statusFlow.value.copy(
+                isMuted = false,
+                statusLabel = label
+            )
+            if (!isAiSpeaking && !isThinking && !isListenHold) {
                 scheduleStartListening(delayMs = 150L)
             }
         }
@@ -267,44 +316,141 @@ class HybridGroqVoiceRunner(
         val previous = isListenHold
         isListenHold = hold
         if (hold) {
-            if (isAiSpeaking) {
-                interruptPlayback()
-            }
-            if (!isMuted && !isThinking) {
-                scheduleStartListening(delayMs = 100L)
-            }
-        } else if (previous) {
-            val combined = heldUserSegments.joinToString(" ").trim()
+            holdFinalizeJob?.cancel()
+            holdFinalizeJob = null
             heldUserSegments.clear()
-            if (combined.isNotBlank() && !isThinking) {
-                cancelRecognitionOnMain()
-                appendTranscript(isUser = true, text = combined, secondaryText = null)
+            lastPartialSpeech = ""
+            pendingHoldResultDeferred = CompletableDeferred()
+
+            // Natural barge-in: smoothly fade out AI speech if speaking or cancel thinking so user gets full floor
+            turnGeneration.incrementAndGet()
+            if (isThinking) {
                 activeGroqJob?.cancel()
-                activeGroqJob = parentScope.launch {
-                    requestGroqAndSpeak(userText = combined, recordUserTranscript = false, extractMemoryForText = combined)
+                activeGroqJob = null
+                isThinking = false
+            }
+            if (isAiSpeaking) {
+                gracefulInterruptPlayback(resumeAutoListen = false)
+            }
+
+            statusFlow.value = statusFlow.value.copy(
+                isSpeaking = false,
+                audioVolume = 0f,
+                detectedEmotion = "encouraging",
+                statusLabel = "Mendengarkan penuh..."
+            )
+            // Listen even if muted while held
+            scheduleStartListening(delayMs = 80L)
+        } else if (previous) {
+            // Release: stopListening triggers final onResults without discarding trailing audio
+            val resultDeferred = pendingHoldResultDeferred
+            mainHandler.post {
+                runCatching { speechRecognizer?.stopListening() }
+            }
+            holdFinalizeJob?.cancel()
+            holdFinalizeJob = parentScope.launch {
+                val finalChunk = withTimeoutOrNull(700L) {
+                    resultDeferred?.await()
+                }
+                pendingHoldResultDeferred = null
+                val trailingPartial = lastPartialSpeech.trim()
+                lastPartialSpeech = ""
+
+                val parts = heldUserSegments.toMutableList()
+                val chosenFinal = finalChunk?.trim().takeIf { !it.isNullOrBlank() } ?: trailingPartial
+                if (chosenFinal.isNotBlank() && parts.lastOrNull() != chosenFinal) {
+                    parts.add(chosenFinal)
+                }
+                heldUserSegments.clear()
+
+                val combined = parts.joinToString(" ").trim()
+                cancelRecognitionOnMain()
+
+                if (combined.isNotBlank() && !isStopped) {
+                    activeGroqJob?.cancel()
+                    activeGroqJob = launch {
+                        requestGroqAndSpeak(
+                            userText = combined,
+                            recordUserTranscript = true,
+                            extractMemoryForText = combined
+                        )
+                    }
+                } else if (!isStopped) {
+                    statusFlow.value = statusFlow.value.copy(
+                        detectedEmotion = "neutral",
+                        statusLabel = defaultIdleLabel()
+                    )
+                    if (!isMuted && !isThinking && !isAiSpeaking) {
+                        scheduleStartListening(delayMs = 150L)
+                    }
                 }
             }
         }
     }
 
     fun interruptPlayback() {
+        turnGeneration.incrementAndGet()
+        gracefulInterruptPlayback(resumeAutoListen = true)
+    }
+
+    private fun gracefulInterruptPlayback(resumeAutoListen: Boolean) {
+        kokoroEngine.abortSynthesis()
         lipSyncJob?.cancel()
         lipSyncJob = null
-        pcmPlaybackJob?.cancel()
+        val jobToCancel = pcmPlaybackJob
         pcmPlaybackJob = null
+        jobToCancel?.cancel()
+
+        val trackToFade = activeAudioTrack
+        val enhancerToRelease = activeLoudnessEnhancer
+        activeAudioTrack = null
+        activeLoudnessEnhancer = null
         isAiSpeaking = false
-        releaseAudioTrack()
+
         mainHandler.post {
             runCatching { tts?.stop() }
         }
+
+        // Smooth fade-out so stopping feels like someone pausing naturally instead of a harsh click
+        if (trackToFade != null) {
+            parentScope.launch(Dispatchers.IO) {
+                fadeOutAndReleaseTrack(trackToFade, enhancerToRelease)
+            }
+        } else {
+            runCatching { enhancerToRelease?.release() }
+        }
+
         statusFlow.value = statusFlow.value.copy(
             audioVolume = 0f,
             isSpeaking = false,
-            statusLabel = if (isMuted) "Mikrofon Dijeda (Mute)" else "Mendengarkan..."
+            detectedEmotion = if (isListenHold) "encouraging" else "surprised",
+            statusLabel = when {
+                isListenHold -> "Mendengarkan penuh..."
+                isMuted -> "Mic Mute • AI Aktif"
+                else -> "Mendengarkan..."
+            }
         )
-        if (!isStopped && !isMuted && !isThinking) {
-            scheduleStartListening(delayMs = 180L)
+        if (resumeAutoListen && !isStopped && !isMuted && !isThinking && !isListenHold) {
+            scheduleStartListening(delayMs = 200L)
         }
+    }
+
+    private suspend fun fadeOutAndReleaseTrack(track: AudioTrack, enhancer: LoudnessEnhancer?) {
+        runCatching {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                val maxVol = AudioTrack.getMaxVolume()
+                val steps = floatArrayOf(0.62f, 0.28f, 0.06f, 0f)
+                for (level in steps) {
+                    runCatching { track.setVolume(maxVol * level) }
+                    delay(32L)
+                }
+                track.pause()
+                track.flush()
+                track.stop()
+            }
+            track.release()
+        }
+        runCatching { enhancer?.release() }
     }
 
     fun stop() {
@@ -312,7 +458,11 @@ class HybridGroqVoiceRunner(
         isListenHold = false
         isThinking = false
         isAiSpeaking = false
+        turnGeneration.incrementAndGet()
+        kokoroEngine.abortSynthesis()
 
+        holdFinalizeJob?.cancel()
+        holdFinalizeJob = null
         restartListeningJob?.cancel()
         restartListeningJob = null
         activeGroqJob?.cancel()
@@ -326,9 +476,11 @@ class HybridGroqVoiceRunner(
         runnerJob?.cancel()
         runnerJob = null
 
+        pendingHoldResultDeferred?.complete(null)
+        pendingHoldResultDeferred = null
         pendingSynthDeferreds.values.forEach { it.complete(false) }
         pendingSynthDeferreds.clear()
-        releaseAudioTrack()
+        releaseAudioTrackImmediate()
         val recToDestroy = speechRecognizer
         speechRecognizer = null
         val ttsToShutdown = tts
@@ -378,7 +530,7 @@ class HybridGroqVoiceRunner(
                         isAiSpeaking = true
                         statusFlow.value = statusFlow.value.copy(
                             isSpeaking = true,
-                            statusLabel = "Berbicara..."
+                            statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
                         )
                         startLipSyncPulse()
                     }
@@ -432,12 +584,18 @@ class HybridGroqVoiceRunner(
         statusFlow.value = statusFlow.value.copy(
             audioVolume = 0f,
             isSpeaking = false,
-            detectedEmotion = "neutral",
-            statusLabel = if (isMuted) "Mikrofon Dijeda (Mute)" else "Mendengarkan..."
+            detectedEmotion = if (isListenHold) "encouraging" else "neutral",
+            statusLabel = defaultIdleLabel()
         )
-        if (!isMuted && !isThinking) {
+        if (!isMuted && !isThinking && !isListenHold) {
             scheduleStartListening(delayMs = 220L)
         }
+    }
+
+    private fun defaultIdleLabel(): String = when {
+        isListenHold -> "Mendengarkan penuh..."
+        isMuted -> "Mic Mute • AI Aktif"
+        else -> "Mendengarkan..."
     }
 
     private fun startLipSyncPulse() {
@@ -467,9 +625,10 @@ class HybridGroqVoiceRunner(
         extractMemoryForText: String? = if (recordUserTranscript) userText else null
     ) {
         if (isStopped) return
+        val turnToken = turnGeneration.incrementAndGet()
         val cleanedInput = userText.trim()
         if (cleanedInput.isBlank()) {
-            if (!isMuted) scheduleStartListening(delayMs = 200L)
+            if (!isMuted && !isListenHold) scheduleStartListening(delayMs = 200L)
             return
         }
 
@@ -482,12 +641,14 @@ class HybridGroqVoiceRunner(
         }
 
         isThinking = true
-        cancelRecognitionOnMain()
+        if (!isListenHold) {
+            cancelRecognitionOnMain()
+        }
         statusFlow.value = statusFlow.value.copy(
             isSpeaking = false,
             audioVolume = 0f,
             detectedEmotion = "thinking",
-            statusLabel = "Groq Berpikir..."
+            statusLabel = if (isMuted) "Groq Berpikir (Mute)..." else "Groq Berpikir..."
         )
 
         try {
@@ -497,7 +658,7 @@ class HybridGroqVoiceRunner(
             val requestJson = buildJsonObject {
                 put("model", activeModelId)
                 put("stream", false)
-                put("max_tokens", 420)
+                put("max_tokens", 480)
                 put("temperature", 0.75)
                 putJsonArray("messages") {
                     add(buildJsonObject {
@@ -519,6 +680,11 @@ class HybridGroqVoiceRunner(
                     contentType(ContentType.Application.Json)
                     setBody(requestJson)
                 }
+            }
+
+            if (isStopped || turnGeneration.get() != turnToken || isListenHold) {
+                isThinking = false
+                return
             }
 
             val rawBody = response.bodyAsText()
@@ -546,7 +712,7 @@ class HybridGroqVoiceRunner(
             val parsed = parseAnimeJsonReply(rawReply, activePreset)
             if (parsed.ttsJapanese.isBlank() && parsed.displayText.isBlank()) {
                 isThinking = false
-                if (!isMuted && !isStopped) scheduleStartListening(delayMs = 200L)
+                if (!isMuted && !isStopped && !isListenHold) scheduleStartListening(delayMs = 200L)
                 return
             }
 
@@ -566,13 +732,15 @@ class HybridGroqVoiceRunner(
             )
             isThinking = false
 
+            if (isStopped || turnGeneration.get() != turnToken || isListenHold) return
+
             val inferredEmotion = inferEmotionFromReply(parsed.ttsJapanese + " " + parsed.displayText)
             statusFlow.value = statusFlow.value.copy(
                 detectedEmotion = inferredEmotion,
-                statusLabel = "Berbicara..."
+                statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
             )
 
-            speakAnimeReply(parsed)
+            speakAnimeReply(parsed, turnToken)
         } catch (e: CancellationException) {
             isThinking = false
             throw e
@@ -590,19 +758,158 @@ class HybridGroqVoiceRunner(
         }
     }
 
-    private suspend fun speakAnimeReply(reply: ParsedAnimeReply) {
-        if (isStopped) return
+    private suspend fun speakAnimeReply(reply: ParsedAnimeReply, turnToken: Long) {
+        if (isStopped || turnGeneration.get() != turnToken || isListenHold) return
 
-        // Try expressive Gemini TTS first (direct API key or deployed Supabase TTS action), else Android TTS fallback
+        // 1. Primary Neural TTS: Sherpa-ONNX + Kokoro-82M (natural anime Japanese speech)
+        if (kokoroEngine.isModelReady()) {
+            val kokoroInput = prepareTextForKokoro(reply)
+            if (kokoroInput.isNotBlank()) {
+                val ok = speakWithKokoroStreaming(kokoroInput, turnToken)
+                if (ok || isStopped || turnGeneration.get() != turnToken || isListenHold) {
+                    return
+                }
+            }
+        }
+
+        // 2. Fallback: Gemini expressive TTS (if configured)
         val pcmBytes = fetchGeminiTtsPcmIfAvailable(reply)
-        if (isStopped) return
+        if (isStopped || turnGeneration.get() != turnToken || isListenHold) return
 
         if (pcmBytes != null && pcmBytes.isNotEmpty()) {
-            playGeminiPcmAudio(pcmBytes)
+            playPcmBytesComplete(
+                pcmBytes = pcmBytes,
+                sampleRate = GEMINI_TTS_SAMPLE_RATE,
+                channelCount = 1,
+                turnToken = turnToken
+            )
             return
         }
 
-        speakWithAndroidTts(reply.ttsJapanese)
+        // 3. Final fallback: Boosted Android TTS
+        speakWithAndroidTts(reply.ttsJapanese, turnToken)
+    }
+
+    private fun prepareTextForKokoro(reply: ParsedAnimeReply): String {
+        val candidate = reply.ttsKana.ifBlank { reply.ttsJapanese }
+        return stripVocalTags(candidate)
+            .replace("...", "、")
+            .replace("…", "、")
+            .trim()
+    }
+
+    private suspend fun speakWithKokoroStreaming(text: String, turnToken: Long): Boolean {
+        val chunkChannel = Channel<KokoroAudioChunk>(capacity = Channel.UNLIMITED)
+        var synthSucceeded = false
+
+        pcmPlaybackJob?.cancel()
+        val playbackJob = parentScope.launch(Dispatchers.IO) {
+            var track: AudioTrack? = null
+            var enhancer: LoudnessEnhancer? = null
+            var activeRate = 24_000
+            var totalFramesWritten = 0L
+            var smoothVol = 0f
+
+            isAiSpeaking = true
+            statusFlow.value = statusFlow.value.copy(
+                isSpeaking = true,
+                statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
+            )
+
+            try {
+                for (chunk in chunkChannel) {
+                    if (!isActive || isStopped || turnGeneration.get() != turnToken) break
+                    if (chunk.pcmBytes.isEmpty()) continue
+
+                    if (track == null || activeRate != chunk.sampleRate) {
+                        track?.let {
+                            waitForAudioTrackDrain(it, totalFramesWritten, activeRate, turnToken)
+                            runCatching {
+                                if (it.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                                    it.pause()
+                                    it.flush()
+                                    it.stop()
+                                }
+                                it.release()
+                            }
+                        }
+                        runCatching { enhancer?.release() }
+                        activeRate = chunk.sampleRate
+                        totalFramesWritten = 0L
+                        val (newTrack, newEnhancer) = createAndStartMediaAudioTrack(
+                            sampleRate = activeRate,
+                            channelCount = 1
+                        )
+                        track = newTrack
+                        enhancer = newEnhancer
+                        activeAudioTrack = newTrack
+                        activeLoudnessEnhancer = newEnhancer
+                    }
+
+                    val activeTrack = track!!
+                    var offset = 0
+                    val sliceBytes = 2048
+                    while (isActive && !isStopped && turnGeneration.get() == turnToken && offset < chunk.pcmBytes.size) {
+                        val len = minOf(sliceBytes, chunk.pcmBytes.size - offset)
+                        val boosted = boostPcm16(chunk.pcmBytes, offset, len, gain = 2.6f)
+                        val written = activeTrack.write(boosted, 0, boosted.size)
+                        if (written > 0) {
+                            totalFramesWritten += written / 2L
+                        }
+                        smoothVol = computeAndPublishRms(chunk.pcmBytes, offset, len, smoothVol)
+                        offset += len
+                    }
+                }
+
+                // Wait until hardware playback reaches all written frames so end of sentence is NEVER clipped
+                val finalTrack = track
+                if (finalTrack != null && !isStopped && turnGeneration.get() == turnToken) {
+                    waitForAudioTrackDrain(finalTrack, totalFramesWritten, activeRate, turnToken)
+                }
+            } finally {
+                val myJob = coroutineContext[Job]
+                if (activeAudioTrack === track) {
+                    releaseAudioTrackImmediate()
+                } else {
+                    runCatching { enhancer?.release() }
+                    runCatching {
+                        track?.apply {
+                            if (playState == AudioTrack.PLAYSTATE_PLAYING) {
+                                pause(); flush(); stop()
+                            }
+                            release()
+                        }
+                    }
+                }
+                if (pcmPlaybackJob === myJob && !isStopped && turnGeneration.get() == turnToken) {
+                    pcmPlaybackJob = null
+                    onTtsFinished()
+                }
+            }
+        }
+        pcmPlaybackJob = playbackJob
+
+        val genSuccess = kokoroEngine.synthesizeStreaming(
+            text = text,
+            preset = activePreset,
+            shouldContinue = { !isStopped && turnGeneration.get() == turnToken && !isListenHold }
+        ) { chunk ->
+            synthSucceeded = true
+            chunkChannel.trySend(chunk)
+        }
+        chunkChannel.close()
+
+        if (!genSuccess && !synthSucceeded) {
+            playbackJob.cancel()
+            if (pcmPlaybackJob === playbackJob) {
+                pcmPlaybackJob = null
+            }
+            return false
+        }
+
+        // Wait for playback to complete only if caller is still on same turn; caller handles turn flow
+        playbackJob.join()
+        return true
     }
 
     private suspend fun fetchGeminiTtsPcmIfAvailable(reply: ParsedAnimeReply): ByteArray? {
@@ -612,7 +919,6 @@ class HybridGroqVoiceRunner(
             reply.ttsJapanese
         }
 
-        // 1. Direct Gemini API Key (AIza...)
         if (activeGeminiApiKey.startsWith("AIza")) {
             val res = runCatching {
                 val body = buildJsonObject {
@@ -655,7 +961,6 @@ class HybridGroqVoiceRunner(
             if (res != null && res.isNotEmpty()) return res
         }
 
-        // 2. Supabase Edge Function TTS action (if user signed in & Edge Function updated)
         val config = supabaseService.runtimeConfig.value
         if (serverTtsSupported != false &&
             config.isConfigured &&
@@ -699,7 +1004,6 @@ class HybridGroqVoiceRunner(
                 val root = json.decodeFromString<JsonObject>(response.bodyAsText())
                 val audioB64 = root["audioBase64"]?.jsonPrimitiveContent()
                 if (audioB64.isNullOrBlank()) {
-                    // Older Edge Function without action=tts returns token instead; avoid retrying every turn
                     serverTtsSupported = false
                     return@runCatching null
                 }
@@ -712,56 +1016,122 @@ class HybridGroqVoiceRunner(
         return null
     }
 
-    private fun playGeminiPcmAudio(
+    private suspend fun playPcmBytesComplete(
         pcmBytes: ByteArray,
-        sampleRate: Int = GEMINI_TTS_SAMPLE_RATE,
-        channelCount: Int = 1
+        sampleRate: Int,
+        channelCount: Int,
+        turnToken: Long
     ) {
         pcmPlaybackJob?.cancel()
-        pcmPlaybackJob = parentScope.launch(Dispatchers.IO) {
+        val job = parentScope.launch(Dispatchers.IO) {
             isAiSpeaking = true
             statusFlow.value = statusFlow.value.copy(
                 isSpeaking = true,
-                statusLabel = "Berbicara..."
+                statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
             )
-            val track = createAndStartMediaAudioTrack(sampleRate = sampleRate, channelCount = channelCount)
+            val (track, enhancer) = createAndStartMediaAudioTrack(
+                sampleRate = sampleRate,
+                channelCount = channelCount
+            )
             activeAudioTrack = track
+            activeLoudnessEnhancer = enhancer
+
+            val bytesPerFrame = 2 * channelCount.coerceAtLeast(1)
+            var totalFramesWritten = 0L
+
             try {
-                val chunkBytes = 4096
+                val chunkBytes = 2048
                 var offset = 0
                 var smoothVol = 0f
-                while (isActive && !isStopped && offset < pcmBytes.size) {
+                while (isActive && !isStopped && turnGeneration.get() == turnToken && offset < pcmBytes.size) {
                     val len = minOf(chunkBytes, pcmBytes.size - offset)
                     val boostedChunk = boostPcm16(pcmBytes, offset, len, gain = 2.6f)
-                    track.write(boostedChunk, 0, boostedChunk.size)
-                    val sampleCount = len / 2
-                    if (sampleCount > 0) {
-                        var sumSq = 0.0
-                        for (i in 0 until sampleCount) {
-                            val lo = pcmBytes[offset + i * 2].toInt() and 0xFF
-                            val hi = pcmBytes[offset + i * 2 + 1].toInt()
-                            val s = (hi shl 8) or lo
-                            sumSq += s.toLong() * s.toLong()
-                        }
-                        val rms = kotlin.math.sqrt(sumSq / sampleCount)
-                        val norm = (rms / 8500.0).coerceIn(0.0, 1.0).toFloat()
-                        smoothVol = smoothVol * 0.35f + norm * 0.65f
-                        statusFlow.value = statusFlow.value.copy(
-                            audioVolume = smoothVol,
-                            isSpeaking = true
-                        )
+                    val written = track.write(boostedChunk, 0, boostedChunk.size)
+                    if (written > 0) {
+                        totalFramesWritten += written.toLong() / bytesPerFrame
                     }
+                    smoothVol = computeAndPublishRms(pcmBytes, offset, len, smoothVol)
                     offset += len
                 }
-                // Wait briefly for hardware playback buffer to drain cleanly
-                delay(180L)
+
+                if (!isStopped && turnGeneration.get() == turnToken) {
+                    waitForAudioTrackDrain(track, totalFramesWritten, sampleRate, turnToken)
+                }
             } finally {
-                releaseAudioTrack()
-                if (!isStopped) {
+                val myJob = coroutineContext[Job]
+                if (activeAudioTrack === track) {
+                    releaseAudioTrackImmediate()
+                } else {
+                    runCatching { enhancer?.release() }
+                    runCatching {
+                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track.pause(); track.flush(); track.stop()
+                        }
+                        track.release()
+                    }
+                }
+                if (pcmPlaybackJob === myJob && !isStopped && turnGeneration.get() == turnToken) {
+                    pcmPlaybackJob = null
                     onTtsFinished()
                 }
             }
         }
+        pcmPlaybackJob = job
+        job.join()
+    }
+
+    private suspend fun waitForAudioTrackDrain(
+        track: AudioTrack,
+        totalFramesWritten: Long,
+        sampleRate: Int,
+        turnToken: Long
+    ) {
+        if (totalFramesWritten <= 0L || sampleRate <= 0) return
+        val expectedMaxMs = ((totalFramesWritten * 1000L) / sampleRate).coerceAtMost(20_000L) + 1200L
+        val deadline = System.currentTimeMillis() + expectedMaxMs
+        var lastHead = -1
+        var stalledSince = System.currentTimeMillis()
+
+        while (!isStopped && turnGeneration.get() == turnToken && System.currentTimeMillis() < deadline) {
+            val head = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(totalFramesWritten)
+            if (head >= totalFramesWritten) {
+                delay(45L)
+                break
+            }
+            val now = System.currentTimeMillis()
+            if (head.toInt() != lastHead) {
+                lastHead = head.toInt()
+                stalledSince = now
+            } else if (now - stalledSince > 900L) {
+                break
+            }
+            delay(25L)
+        }
+    }
+
+    private fun computeAndPublishRms(
+        pcmBytes: ByteArray,
+        offset: Int,
+        len: Int,
+        prevSmooth: Float
+    ): Float {
+        val sampleCount = len / 2
+        if (sampleCount <= 0) return prevSmooth
+        var sumSq = 0.0
+        for (i in 0 until sampleCount) {
+            val lo = pcmBytes[offset + i * 2].toInt() and 0xFF
+            val hi = pcmBytes[offset + i * 2 + 1].toInt()
+            val s = (hi shl 8) or lo
+            sumSq += s.toLong() * s.toLong()
+        }
+        val rms = kotlin.math.sqrt(sumSq / sampleCount)
+        val norm = (rms / 8500.0).coerceIn(0.0, 1.0).toFloat()
+        val smoothVol = prevSmooth * 0.35f + norm * 0.65f
+        statusFlow.value = statusFlow.value.copy(
+            audioVolume = smoothVol,
+            isSpeaking = true
+        )
+        return smoothVol
     }
 
     private fun boostPcm16(
@@ -798,7 +1168,7 @@ class HybridGroqVoiceRunner(
     private fun createAndStartMediaAudioTrack(
         sampleRate: Int = GEMINI_TTS_SAMPLE_RATE,
         channelCount: Int = 1
-    ): AudioTrack {
+    ): Pair<AudioTrack, LoudnessEnhancer?> {
         val channelMask = if (channelCount >= 2) {
             AudioFormat.CHANNEL_OUT_STEREO
         } else {
@@ -824,23 +1194,22 @@ class HybridGroqVoiceRunner(
                     .setChannelMask(channelMask)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 4)
+            .setBufferSizeInBytes(maxOf(minBuf * 4, sampleRate))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
         runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
-        runCatching {
-            activeLoudnessEnhancer?.release()
-            activeLoudnessEnhancer = LoudnessEnhancer(track.audioSessionId).apply {
-                setTargetGain(800) // +8 dB speech loudness boost with hardware DRC
+        val enhancer = runCatching {
+            LoudnessEnhancer(track.audioSessionId).apply {
+                setTargetGain(800)
                 enabled = true
             }
-        }
+        }.getOrNull()
         track.play()
-        return track
+        return track to enhancer
     }
 
-    private fun releaseAudioTrack() {
+    private fun releaseAudioTrackImmediate() {
         runCatching { activeLoudnessEnhancer?.release() }
         activeLoudnessEnhancer = null
         runCatching {
@@ -856,8 +1225,8 @@ class HybridGroqVoiceRunner(
         activeAudioTrack = null
     }
 
-    private suspend fun speakWithAndroidTts(rawJapaneseWithTags: String) {
-        if (isStopped) return
+    private suspend fun speakWithAndroidTts(rawJapaneseWithTags: String, turnToken: Long) {
+        if (isStopped || turnGeneration.get() != turnToken) return
         val segments = rawJapaneseWithTags
             .split(Regex("<short\\s*pause>", RegexOption.IGNORE_CASE))
             .map { stripVocalTags(it) }
@@ -868,17 +1237,17 @@ class HybridGroqVoiceRunner(
             return
         }
 
-        // Synthesize locally to WAV so we can boost volume through AudioTrack + LoudnessEnhancer
         val cleanCombined = segments.joinToString("、")
         val synthesizedWav = synthesizeAndroidTtsWav(cleanCombined)
-        if (isStopped) return
+        if (isStopped || turnGeneration.get() != turnToken) return
         if (synthesizedWav != null) {
             val parsed = parseWavPcm16(synthesizedWav)
             if (parsed != null && parsed.pcmBytes.isNotEmpty()) {
-                playGeminiPcmAudio(
+                playPcmBytesComplete(
                     pcmBytes = parsed.pcmBytes,
                     sampleRate = parsed.sampleRate,
-                    channelCount = parsed.channelCount
+                    channelCount = parsed.channelCount,
+                    turnToken = turnToken
                 )
                 return
             }
@@ -904,7 +1273,7 @@ class HybridGroqVoiceRunner(
                 }
             }
             if (!started) return null
-            val ok = withTimeoutOrNull(4_000L) { deferred.await() } == true
+            val ok = withTimeoutOrNull(4_500L) { deferred.await() } == true
             if (!ok || !tempFile.exists() || tempFile.length() <= 44L) return null
             withContext(Dispatchers.IO) { tempFile.readBytes() }
         } catch (_: Exception) {
@@ -1059,7 +1428,8 @@ class HybridGroqVoiceRunner(
         restartListeningJob?.cancel()
         restartListeningJob = parentScope.launch {
             delay(delayMs)
-            if (isStopped || isMuted || isAiSpeaking || isThinking) return@launch
+            val canListen = !isStopped && !isAiSpeaking && !isThinking && (!isMuted || isListenHold)
+            if (!canListen) return@launch
             mainHandler.post {
                 startListeningInternal()
             }
@@ -1075,7 +1445,8 @@ class HybridGroqVoiceRunner(
     }
 
     private fun startListeningInternal() {
-        if (isStopped || isMuted || isAiSpeaking || isThinking) return
+        val canListen = !isStopped && !isAiSpeaking && !isThinking && (!isMuted || isListenHold)
+        if (!canListen) return
 
         runCatching {
             if (speechRecognizer == null) {
@@ -1093,16 +1464,21 @@ class HybridGroqVoiceRunner(
                 putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (isListenHold) {
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 30_000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 30_000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 60_000L)
+                }
             }
 
             speechRecognizer?.startListening(intent)
             statusFlow.value = statusFlow.value.copy(
-                detectedEmotion = "neutral",
-                statusLabel = "Mendengarkan..."
+                detectedEmotion = if (isListenHold) "encouraging" else "neutral",
+                statusLabel = if (isListenHold) "Mendengarkan penuh..." else "Mendengarkan..."
             )
         }.onFailure { err ->
             Log.e(TAG, "SpeechRecognizer start error", err)
-            if (!isStopped && !isMuted && !isAiSpeaking && !isThinking) {
+            if (!isStopped && (!isMuted || isListenHold) && !isAiSpeaking && !isThinking) {
                 scheduleStartListening(delayMs = 500L)
             }
         }
@@ -1111,8 +1487,10 @@ class HybridGroqVoiceRunner(
     private fun createRecognitionListener(): RecognitionListener {
         return object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                if (!isStopped && !isMuted && !isAiSpeaking && !isThinking) {
-                    statusFlow.value = statusFlow.value.copy(statusLabel = "Mendengarkan...")
+                if (!isStopped && (!isMuted || isListenHold) && !isAiSpeaking && !isThinking) {
+                    statusFlow.value = statusFlow.value.copy(
+                        statusLabel = if (isListenHold) "Mendengarkan penuh..." else "Mendengarkan..."
+                    )
                 }
             }
 
@@ -1122,7 +1500,12 @@ class HybridGroqVoiceRunner(
             override fun onEndOfSpeech() = Unit
 
             override fun onError(error: Int) {
-                if (isStopped || isMuted || isAiSpeaking || isThinking) return
+                val pendingFinal = pendingHoldResultDeferred
+                if (!isListenHold && pendingFinal != null && !pendingFinal.isCompleted) {
+                    pendingFinal.complete(lastPartialSpeech.takeIf { it.isNotBlank() })
+                    return
+                }
+                if (isStopped || (isMuted && !isListenHold) || isAiSpeaking || isThinking) return
                 when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                         statusFlow.value = statusFlow.value.copy(
@@ -1135,31 +1518,50 @@ class HybridGroqVoiceRunner(
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                     SpeechRecognizer.ERROR_CLIENT -> {
-                        scheduleStartListening(delayMs = 300L)
+                        scheduleStartListening(delayMs = if (isListenHold) 100L else 300L)
                     }
                     else -> {
                         Log.w(TAG, "SpeechRecognizer recoverable error code: $error")
-                        scheduleStartListening(delayMs = 600L)
+                        scheduleStartListening(delayMs = if (isListenHold) 150L else 600L)
                     }
                 }
             }
 
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotBlank()) {
+                    lastPartialSpeech = partial
+                }
+            }
+
             override fun onResults(results: Bundle?) {
-                if (isStopped || isMuted || isAiSpeaking || isThinking) return
                 val text = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     ?.trim()
                     .orEmpty()
 
-                if (text.isBlank()) {
-                    scheduleStartListening(delayMs = 200L)
+                val pendingFinal = pendingHoldResultDeferred
+                if (!isListenHold && pendingFinal != null && !pendingFinal.isCompleted) {
+                    pendingFinal.complete(text.ifBlank { lastPartialSpeech })
                     return
                 }
 
+                if (isStopped || (isMuted && !isListenHold) || isAiSpeaking || isThinking) return
+
+                if (text.isBlank()) {
+                    scheduleStartListening(delayMs = if (isListenHold) 80L else 200L)
+                    return
+                }
+
+                lastPartialSpeech = ""
                 if (isListenHold) {
                     heldUserSegments.add(text)
-                    scheduleStartListening(delayMs = 150L)
+                    scheduleStartListening(delayMs = 80L)
                 } else {
                     activeGroqJob?.cancel()
                     activeGroqJob = parentScope.launch {
@@ -1168,7 +1570,6 @@ class HybridGroqVoiceRunner(
                 }
             }
 
-            override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
     }
@@ -1208,12 +1609,15 @@ class HybridGroqVoiceRunner(
                     ?: preset.geminiVoiceName
                 val displayText = parsedObj["display_text"]?.jsonPrimitiveContent().orEmpty().trim()
                 val ttsJapanese = parsedObj["tts_japanese"]?.jsonPrimitiveContent().orEmpty().trim()
+                val ttsKana = parsedObj["tts_kana"]?.jsonPrimitiveContent().orEmpty().trim()
                 val ttsStylePrompt = parsedObj["tts_style_prompt"]?.jsonPrimitiveContent().orEmpty().trim()
                 if (ttsJapanese.isNotBlank() || displayText.isNotBlank()) {
+                    val resolvedJp = ttsJapanese.ifBlank { displayText }
                     return ParsedAnimeReply(
                         voiceId = voiceId,
-                        displayText = displayText.ifBlank { stripVocalTags(ttsJapanese) },
-                        ttsJapanese = ttsJapanese.ifBlank { displayText },
+                        displayText = displayText.ifBlank { stripVocalTags(resolvedJp) },
+                        ttsJapanese = resolvedJp,
+                        ttsKana = ttsKana.ifBlank { stripVocalTags(resolvedJp) },
                         ttsStylePrompt = ttsStylePrompt
                     )
                 }
@@ -1225,6 +1629,7 @@ class HybridGroqVoiceRunner(
             voiceId = preset.geminiVoiceName,
             displayText = fallbackClean,
             ttsJapanese = fallbackClean,
+            ttsKana = fallbackClean,
             ttsStylePrompt = "Act as a professional Japanese anime voice actor (seiyuu) portraying ${preset.archetype}."
         )
     }
@@ -1270,7 +1675,7 @@ class HybridGroqVoiceRunner(
         } else ""
 
         return """
-            You are an expressive, realistic Japanese anime character chatting with the user. You act simultaneously as the conversational partner and the voice-acting scriptwriter for the Gemini TTS / Live audio engine.
+            You are an expressive, realistic Japanese anime character chatting with the user. You act simultaneously as the conversational partner and the voice-acting scriptwriter for the Japanese TTS engine.
 
             ### 1. ACTIVE CHARACTER & VOICE PRESET (8 MODELS)
             Apply the exact personality, speech style, and vocal direction matching the selected preset ID: ${preset.presetId}
@@ -1304,23 +1709,23 @@ class HybridGroqVoiceRunner(
                - Speech Style: Polite keigo or refined conversational Japanese, steady rhythm, warm and trustworthy ("そうですね", "なるほど", "お任せください").
 
             ### 2. OUTPUT FORMAT (STRICT JSON ONLY)
-            Always respond ONLY with a valid raw JSON object containing these exact four keys (no markdown blocks, no extra text, no <think> tags):
+            Always respond ONLY with a valid raw JSON object containing these exact five keys (no markdown blocks, no extra text, no <think> tags):
             {
               "voice_id": "Exact Gemini voiceName matching the active preset (Leda, Zephyr, Aoede, Kore, Puck, Fenrir, Orus, or Charon)",
               "display_text": "Your conversational reply in natural, casual Indonesian matching the character's personality.",
-              "tts_japanese": "Your reply adapted into natural spoken Japanese (1-2 concise sentences suitable for $levelLine) with embedded vocal expression tags.",
-              "tts_style_prompt": "Voice-acting direction for the Gemini TTS/Live audio engine."
+              "tts_japanese": "Your reply in natural spoken Japanese (1-2 concise sentences suitable for $levelLine) with embedded vocal expression tags.",
+              "tts_kana": "Phonetic reading of tts_japanese written ONLY in Hiragana and Katakana (NO Kanji, NO Latin letters, NO bracket tags), with natural commas (、) and periods (。！？) and natural particle pronunciation (e.g. write わ for topic は, え for directional へ) so local Kokoro TTS speaks fluently.",
+              "tts_style_prompt": "Voice-acting direction for the TTS engine."
             }
 
-            ### 3. RULES FOR "tts_japanese"
+            ### 3. RULES FOR "tts_japanese" & "tts_kana"
             - Translate the meaning and personality into authentic spoken Japanese matching the active character archetype.
-            - Convert all English/Indonesian loanwords into Katakana (e.g., サンキュー, コーヒー, アプリ) so the Japanese TTS pronounces them smoothly.
-            - Embed vocal expression tags naturally inside the Japanese text: [giggle], [laugh], [sigh], [excited], [whisper], [gasp], and <short pause>.
-            - Do NOT use emojis or markdown inside "tts_japanese".
+            - Convert all English/Indonesian loanwords into Katakana (e.g., サンキュー, コーヒー, アプリ).
+            - In "tts_kana", write ONLY Hiragana, Katakana, long vowel mark (ー), and Japanese punctuation (、。！？) — zero Kanji!
+            - Do NOT use emojis or markdown inside "tts_japanese" or "tts_kana".
 
             ### 4. RULES FOR "tts_style_prompt"
-            - Always output a tailored instruction starting with:
-              "Act as a professional Japanese anime voice actor (seiyuu) portraying [Character Archetype]. Speak in natural Japanese with authentic Tokyo pitch accent. Perform all vocal cues such as [giggle], [laugh], [sigh], [excited], [whisper], [gasp], and <short pause> naturally as real human breaths and reactions without reading the bracketed tags aloud."
+            - Start with: "Act as a professional Japanese anime voice actor (seiyuu) portraying [Character Archetype]. Speak in natural Japanese with authentic Tokyo pitch accent without reading bracketed tags aloud."
             $memorySection
         """.trimIndent()
     }
