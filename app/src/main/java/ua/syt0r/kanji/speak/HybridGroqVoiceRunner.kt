@@ -2,6 +2,10 @@ package ua.syt0r.kanji.speak
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +14,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
@@ -18,7 +23,9 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -31,36 +38,59 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCharacter
 import ua.syt0r.kanji.core.speak.SpeakTranscriptMessage
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
+import ua.syt0r.kanji.core.supabase.SupabaseAuthState
+import ua.syt0r.kanji.core.supabase.SupabaseService
+import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.sin
 
 private const val TAG = "HybridGroqVoiceRunner"
 private const val GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+private const val GEMINI_TTS_ENDPOINT =
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
 private const val MAX_HISTORY_MESSAGES = 10
+private const val GEMINI_TTS_SAMPLE_RATE = 24_000
 
 private data class ChatHistoryEntry(
     val role: String,
     val content: String
 )
 
+private data class ParsedAnimeReply(
+    val voiceId: String,
+    val displayText: String,
+    val ttsJapanese: String,
+    val ttsStylePrompt: String
+)
+
 class HybridGroqVoiceRunner(
     private val context: Context,
     private val httpClient: HttpClient,
+    private val supabaseService: SupabaseService,
     private val parentScope: CoroutineScope,
-    private val statusFlow: MutableStateFlow<SpeakVoiceCallStatus>
+    private val statusFlow: MutableStateFlow<SpeakVoiceCallStatus>,
+    private val onFactLearned: (category: String, value: String) -> Unit
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -74,9 +104,14 @@ class HybridGroqVoiceRunner(
     private var lipSyncJob: Job? = null
     private var restartListeningJob: Job? = null
     private var activeGroqJob: Job? = null
+    private var pcmPlaybackJob: Job? = null
+    private var memoryJob: Job? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var activeAudioTrack: AudioTrack? = null
+    private var activeLoudnessEnhancer: LoudnessEnhancer? = null
+    private val pendingSynthDeferreds = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     @Volatile
     private var isStopped = false
@@ -102,11 +137,30 @@ class HybridGroqVoiceRunner(
     @Volatile
     private var activeSystemInstruction = ""
 
+    @Volatile
+    private var activePreset: CharacterVoicePreset = CharacterVoicePreset.FEMALE_1_GENKI
+
+    @Volatile
+    private var activeGeminiApiKey = ""
+
+    @Volatile
+    private var activeMemoryEnabled = true
+
+    @Volatile
+    private var activeFactsSummary = ""
+
+    @Volatile
+    private var serverTtsSupported: Boolean? = null
+
     fun start(
         groqApiKey: String,
         modelId: String,
         character: SpeakCharacter,
-        tutorContextPrompt: String
+        voicePreset: CharacterVoicePreset,
+        tutorContextPrompt: String,
+        memoryEnabled: Boolean,
+        existingFactsSummary: String,
+        geminiApiKey: String
     ) {
         stop()
 
@@ -126,30 +180,20 @@ class HybridGroqVoiceRunner(
         isListenHold = false
         activeApiKey = trimmedKey
         activeModelId = modelId.ifBlank { "qwen/qwen3.8-27b" }
+        activePreset = voicePreset
+        activeMemoryEnabled = memoryEnabled
+        activeFactsSummary = existingFactsSummary
+        activeGeminiApiKey = geminiApiKey.trim()
+        serverTtsSupported = null
         history.clear()
         transcriptList.clear()
         heldUserSegments.clear()
 
-        val condensedTutorNote = tutorContextPrompt
-            .lineSequence()
-            .filter { line ->
-                line.contains("You are ") ||
-                    line.contains("Formality:") ||
-                    line.contains("Student JLPT level:") ||
-                    line.trimStart().startsWith("- ")
-            }
-            .take(8)
-            .joinToString("\n")
-
-        activeSystemInstruction = buildString {
-            append(
-                "Kamu adalah teman ngobrol bahasa Jepang. Jawab secara natural dalam bahasa Jepang sehari-hari dengan singkat (maksimal 1-2 kalimat pendek). Jangan sertakan tag <think> atau proses berpikir, langsung berikan kalimat jawabannya saja."
-            )
-            if (condensedTutorNote.isNotBlank()) {
-                append("\n\nKonteks tutor:\n")
-                append(condensedTutorNote)
-            }
-        }
+        activeSystemInstruction = buildHybridAnimePrompt(
+            preset = voicePreset,
+            tutorContextPrompt = tutorContextPrompt,
+            factsSummary = existingFactsSummary
+        )
 
         statusFlow.value = SpeakVoiceCallStatus(
             connectionState = SpeakCallConnectionState.Connecting,
@@ -167,7 +211,7 @@ class HybridGroqVoiceRunner(
                     throw IllegalStateException("Layanan Speech Recognition Android tidak tersedia di perangkat ini.")
                 }
 
-                initTextToSpeech(character)
+                initTextToSpeech(voicePreset)
                 if (isStopped) return@launch
 
                 statusFlow.value = SpeakVoiceCallStatus(
@@ -177,7 +221,6 @@ class HybridGroqVoiceRunner(
                     transcripts = emptyList()
                 )
 
-                // Quick opening Japanese greeting from Groq, then auto-listen after TTS finishes
                 requestGroqAndSpeak(
                     userText = "こんにちは！軽く挨拶して、会話を始めましょう。",
                     recordUserTranscript = false
@@ -231,15 +274,14 @@ class HybridGroqVoiceRunner(
                 scheduleStartListening(delayMs = 100L)
             }
         } else if (previous) {
-            // Flush any accumulated held speech when user taps Done
             val combined = heldUserSegments.joinToString(" ").trim()
             heldUserSegments.clear()
             if (combined.isNotBlank() && !isThinking) {
                 cancelRecognitionOnMain()
-                appendTranscript(isUser = true, text = combined)
+                appendTranscript(isUser = true, text = combined, secondaryText = null)
                 activeGroqJob?.cancel()
                 activeGroqJob = parentScope.launch {
-                    requestGroqAndSpeak(userText = combined, recordUserTranscript = false)
+                    requestGroqAndSpeak(userText = combined, recordUserTranscript = false, extractMemoryForText = combined)
                 }
             }
         }
@@ -248,7 +290,10 @@ class HybridGroqVoiceRunner(
     fun interruptPlayback() {
         lipSyncJob?.cancel()
         lipSyncJob = null
+        pcmPlaybackJob?.cancel()
+        pcmPlaybackJob = null
         isAiSpeaking = false
+        releaseAudioTrack()
         mainHandler.post {
             runCatching { tts?.stop() }
         }
@@ -272,11 +317,18 @@ class HybridGroqVoiceRunner(
         restartListeningJob = null
         activeGroqJob?.cancel()
         activeGroqJob = null
+        pcmPlaybackJob?.cancel()
+        pcmPlaybackJob = null
         lipSyncJob?.cancel()
         lipSyncJob = null
+        memoryJob?.cancel()
+        memoryJob = null
         runnerJob?.cancel()
         runnerJob = null
 
+        pendingSynthDeferreds.values.forEach { it.complete(false) }
+        pendingSynthDeferreds.clear()
+        releaseAudioTrack()
         val recToDestroy = speechRecognizer
         speechRecognizer = null
         val ttsToShutdown = tts
@@ -294,7 +346,7 @@ class HybridGroqVoiceRunner(
         }
     }
 
-    private suspend fun initTextToSpeech(character: SpeakCharacter) {
+    private suspend fun initTextToSpeech(preset: CharacterVoicePreset) {
         val ready = CompletableDeferred<Unit>()
         mainHandler.post {
             if (isStopped) {
@@ -309,21 +361,20 @@ class HybridGroqVoiceRunner(
                 }
                 val langRes = instance.setLanguage(Locale.JAPAN)
                 if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    val fallbackRes = instance.setLanguage(Locale.JAPANESE)
-                    if (fallbackRes == TextToSpeech.LANG_MISSING_DATA || fallbackRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        Log.w(TAG, "Japanese TTS language pack not explicitly reported, continuing with default.")
-                    }
+                    instance.setLanguage(Locale.JAPANESE)
                 }
-                instance.setPitch(
-                    when (character) {
-                        SpeakCharacter.Megumi -> 1.08f
-                        SpeakCharacter.Rai -> 0.90f
-                    }
+                instance.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
                 )
-                instance.setSpeechRate(1.0f)
+                instance.setPitch(preset.ttsPitch)
+                instance.setSpeechRate(preset.ttsRate)
                 instance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         if (isStopped) return
+                        if (utteranceId != null && pendingSynthDeferreds.containsKey(utteranceId)) return
                         isAiSpeaking = true
                         statusFlow.value = statusFlow.value.copy(
                             isSpeaking = true,
@@ -333,19 +384,33 @@ class HybridGroqVoiceRunner(
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        onTtsFinished()
+                        if (utteranceId != null && pendingSynthDeferreds.remove(utteranceId)?.complete(true) == true) {
+                            return
+                        }
+                        if (utteranceId == FINAL_SEGMENT_UTTERANCE_ID) {
+                            onTtsFinished()
+                        }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
+                        if (utteranceId != null && pendingSynthDeferreds.remove(utteranceId)?.complete(false) == true) {
+                            return
+                        }
                         onTtsFinished()
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
+                        if (utteranceId != null && pendingSynthDeferreds.remove(utteranceId)?.complete(false) == true) {
+                            return
+                        }
                         onTtsFinished()
                     }
 
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        if (utteranceId != null && pendingSynthDeferreds.remove(utteranceId)?.complete(false) == true) {
+                            return
+                        }
                         onTtsFinished()
                     }
                 })
@@ -376,7 +441,7 @@ class HybridGroqVoiceRunner(
     }
 
     private fun startLipSyncPulse() {
-        lipSyncJob?.cancel()
+        if (lipSyncJob?.isActive == true) return
         lipSyncJob = parentScope.launch {
             var phase = 0.0
             while (isActive && !isStopped && isAiSpeaking) {
@@ -398,7 +463,8 @@ class HybridGroqVoiceRunner(
 
     private suspend fun requestGroqAndSpeak(
         userText: String,
-        recordUserTranscript: Boolean
+        recordUserTranscript: Boolean,
+        extractMemoryForText: String? = if (recordUserTranscript) userText else null
     ) {
         if (isStopped) return
         val cleanedInput = userText.trim()
@@ -408,7 +474,11 @@ class HybridGroqVoiceRunner(
         }
 
         if (recordUserTranscript) {
-            appendTranscript(isUser = true, text = cleanedInput)
+            appendTranscript(isUser = true, text = cleanedInput, secondaryText = null)
+        }
+
+        if (activeMemoryEnabled && !extractMemoryForText.isNullOrBlank()) {
+            launchBackgroundMemoryExtraction(extractMemoryForText)
         }
 
         isThinking = true
@@ -427,8 +497,8 @@ class HybridGroqVoiceRunner(
             val requestJson = buildJsonObject {
                 put("model", activeModelId)
                 put("stream", false)
-                put("max_tokens", 150)
-                put("temperature", 0.7)
+                put("max_tokens", 420)
+                put("temperature", 0.75)
                 putJsonArray("messages") {
                     add(buildJsonObject {
                         put("role", "system")
@@ -473,30 +543,36 @@ class HybridGroqVoiceRunner(
                 ?.jsonPrimitiveContent()
                 ?: throw IllegalStateException("Respons Groq kosong.")
 
-            val cleanedReply = sanitizeThinkTags(rawReply)
-            if (cleanedReply.isBlank()) {
+            val parsed = parseAnimeJsonReply(rawReply, activePreset)
+            if (parsed.ttsJapanese.isBlank() && parsed.displayText.isBlank()) {
                 isThinking = false
                 if (!isMuted && !isStopped) scheduleStartListening(delayMs = 200L)
                 return
             }
 
+            val cleanJpDisplay = stripVocalTags(parsed.ttsJapanese).ifBlank { parsed.displayText }
+
             history.add(userMsg)
-            history.add(ChatHistoryEntry(role = "assistant", content = cleanedReply))
+            history.add(ChatHistoryEntry(role = "assistant", content = cleanJpDisplay))
             if (history.size > MAX_HISTORY_MESSAGES) {
                 val excess = history.size - MAX_HISTORY_MESSAGES
                 repeat(excess) { history.removeAt(0) }
             }
 
-            appendTranscript(isUser = false, text = cleanedReply)
+            appendTranscript(
+                isUser = false,
+                text = cleanJpDisplay,
+                secondaryText = parsed.displayText.takeIf { it.isNotBlank() && it != cleanJpDisplay }
+            )
             isThinking = false
 
-            val inferredEmotion = inferEmotionFromJapanese(cleanedReply)
+            val inferredEmotion = inferEmotionFromReply(parsed.ttsJapanese + " " + parsed.displayText)
             statusFlow.value = statusFlow.value.copy(
                 detectedEmotion = inferredEmotion,
                 statusLabel = "Berbicara..."
             )
 
-            speakReply(cleanedReply)
+            speakAnimeReply(parsed)
         } catch (e: CancellationException) {
             isThinking = false
             throw e
@@ -514,16 +590,467 @@ class HybridGroqVoiceRunner(
         }
     }
 
-    private fun speakReply(text: String) {
+    private suspend fun speakAnimeReply(reply: ParsedAnimeReply) {
+        if (isStopped) return
+
+        // Try expressive Gemini TTS first (direct API key or deployed Supabase TTS action), else Android TTS fallback
+        val pcmBytes = fetchGeminiTtsPcmIfAvailable(reply)
+        if (isStopped) return
+
+        if (pcmBytes != null && pcmBytes.isNotEmpty()) {
+            playGeminiPcmAudio(pcmBytes)
+            return
+        }
+
+        speakWithAndroidTts(reply.ttsJapanese)
+    }
+
+    private suspend fun fetchGeminiTtsPcmIfAvailable(reply: ParsedAnimeReply): ByteArray? {
+        val ttsPrompt = if (reply.ttsStylePrompt.isNotBlank()) {
+            "${reply.ttsStylePrompt}\n\n${reply.ttsJapanese}"
+        } else {
+            reply.ttsJapanese
+        }
+
+        // 1. Direct Gemini API Key (AIza...)
+        if (activeGeminiApiKey.startsWith("AIza")) {
+            val res = runCatching {
+                val body = buildJsonObject {
+                    putJsonArray("contents") {
+                        add(buildJsonObject {
+                            put("role", "user")
+                            putJsonArray("parts") {
+                                add(buildJsonObject { put("text", ttsPrompt) })
+                            }
+                        })
+                    }
+                    putJsonObject("generationConfig") {
+                        putJsonArray("responseModalities") { add(JsonPrimitive("AUDIO")) }
+                        putJsonObject("speechConfig") {
+                            putJsonObject("voiceConfig") {
+                                putJsonObject("prebuiltVoiceConfig") {
+                                    put("voiceName", reply.voiceId)
+                                }
+                            }
+                        }
+                    }
+                }.toString()
+
+                val response = withContext(Dispatchers.IO) {
+                    httpClient.post("$GEMINI_TTS_ENDPOINT?key=${activeGeminiApiKey.encodeURLParameter()}") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }
+                }
+                if (!response.status.isSuccess()) return@runCatching null
+                val root = json.decodeFromString<JsonObject>(response.bodyAsText())
+                val audioB64 = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("content")?.jsonObject
+                    ?.get("parts")?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("inlineData")?.jsonObject
+                    ?.get("data")?.jsonPrimitiveContent()
+                    ?: return@runCatching null
+                Base64.decode(audioB64, Base64.DEFAULT)
+            }.getOrNull()
+            if (res != null && res.isNotEmpty()) return res
+        }
+
+        // 2. Supabase Edge Function TTS action (if user signed in & Edge Function updated)
+        val config = supabaseService.runtimeConfig.value
+        if (serverTtsSupported != false &&
+            config.isConfigured &&
+            supabaseService.state.value is SupabaseAuthState.SignedIn
+        ) {
+            val res = runCatching {
+                val url = "${config.url}/functions/v1/gemini-live-token"
+                val payload = buildJsonObject {
+                    put("action", "tts")
+                    put("text", reply.ttsJapanese)
+                    put("stylePrompt", reply.ttsStylePrompt)
+                    put("voiceName", reply.voiceId)
+                }.toString()
+
+                var token = supabaseService.getValidAccessToken(forceRefresh = false).getOrNull()
+                    ?: return@runCatching null
+                var response = withContext(Dispatchers.IO) {
+                    httpClient.post(url) {
+                        header("apikey", config.anonKey)
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                    }
+                }
+                if (response.status == HttpStatusCode.Unauthorized) {
+                    token = supabaseService.getValidAccessToken(forceRefresh = true).getOrNull()
+                        ?: return@runCatching null
+                    response = withContext(Dispatchers.IO) {
+                        httpClient.post(url) {
+                            header("apikey", config.anonKey)
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                            contentType(ContentType.Application.Json)
+                            setBody(payload)
+                        }
+                    }
+                }
+                if (!response.status.isSuccess()) {
+                    serverTtsSupported = false
+                    return@runCatching null
+                }
+                val root = json.decodeFromString<JsonObject>(response.bodyAsText())
+                val audioB64 = root["audioBase64"]?.jsonPrimitiveContent()
+                if (audioB64.isNullOrBlank()) {
+                    // Older Edge Function without action=tts returns token instead; avoid retrying every turn
+                    serverTtsSupported = false
+                    return@runCatching null
+                }
+                serverTtsSupported = true
+                Base64.decode(audioB64, Base64.DEFAULT)
+            }.getOrNull()
+            if (res != null && res.isNotEmpty()) return res
+        }
+
+        return null
+    }
+
+    private fun playGeminiPcmAudio(
+        pcmBytes: ByteArray,
+        sampleRate: Int = GEMINI_TTS_SAMPLE_RATE,
+        channelCount: Int = 1
+    ) {
+        pcmPlaybackJob?.cancel()
+        pcmPlaybackJob = parentScope.launch(Dispatchers.IO) {
+            isAiSpeaking = true
+            statusFlow.value = statusFlow.value.copy(
+                isSpeaking = true,
+                statusLabel = "Berbicara..."
+            )
+            val track = createAndStartMediaAudioTrack(sampleRate = sampleRate, channelCount = channelCount)
+            activeAudioTrack = track
+            try {
+                val chunkBytes = 4096
+                var offset = 0
+                var smoothVol = 0f
+                while (isActive && !isStopped && offset < pcmBytes.size) {
+                    val len = minOf(chunkBytes, pcmBytes.size - offset)
+                    val boostedChunk = boostPcm16(pcmBytes, offset, len, gain = 2.6f)
+                    track.write(boostedChunk, 0, boostedChunk.size)
+                    val sampleCount = len / 2
+                    if (sampleCount > 0) {
+                        var sumSq = 0.0
+                        for (i in 0 until sampleCount) {
+                            val lo = pcmBytes[offset + i * 2].toInt() and 0xFF
+                            val hi = pcmBytes[offset + i * 2 + 1].toInt()
+                            val s = (hi shl 8) or lo
+                            sumSq += s.toLong() * s.toLong()
+                        }
+                        val rms = kotlin.math.sqrt(sumSq / sampleCount)
+                        val norm = (rms / 8500.0).coerceIn(0.0, 1.0).toFloat()
+                        smoothVol = smoothVol * 0.35f + norm * 0.65f
+                        statusFlow.value = statusFlow.value.copy(
+                            audioVolume = smoothVol,
+                            isSpeaking = true
+                        )
+                    }
+                    offset += len
+                }
+                // Wait briefly for hardware playback buffer to drain cleanly
+                delay(180L)
+            } finally {
+                releaseAudioTrack()
+                if (!isStopped) {
+                    onTtsFinished()
+                }
+            }
+        }
+    }
+
+    private fun boostPcm16(
+        src: ByteArray,
+        offset: Int,
+        length: Int,
+        gain: Float
+    ): ByteArray {
+        val sampleCount = length / 2
+        if (sampleCount <= 0) return ByteArray(0)
+        val out = ByteArray(sampleCount * 2)
+        val threshold = 0.72f
+        val headroom = 1f - threshold
+        for (i in 0 until sampleCount) {
+            val lo = src[offset + i * 2].toInt() and 0xFF
+            val hi = src[offset + i * 2 + 1].toInt()
+            val rawSample = ((hi shl 8) or lo).toShort()
+            val norm = (rawSample / 32768f) * gain
+            val absNorm = abs(norm)
+            val shaped = if (absNorm <= threshold) {
+                norm
+            } else {
+                val excess = absNorm - threshold
+                val compressed = threshold + headroom * (excess / (excess + headroom))
+                if (norm >= 0f) compressed else -compressed
+            }
+            val boosted = (shaped * 32767f).toInt().coerceIn(-32767, 32767)
+            out[i * 2] = (boosted and 0xFF).toByte()
+            out[i * 2 + 1] = ((boosted shr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    private fun createAndStartMediaAudioTrack(
+        sampleRate: Int = GEMINI_TTS_SAMPLE_RATE,
+        channelCount: Int = 1
+    ): AudioTrack {
+        val channelMask = if (channelCount >= 2) {
+            AudioFormat.CHANNEL_OUT_STEREO
+        } else {
+            AudioFormat.CHANNEL_OUT_MONO
+        }
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            channelMask,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4800)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(channelMask)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf * 4)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
+        runCatching {
+            activeLoudnessEnhancer?.release()
+            activeLoudnessEnhancer = LoudnessEnhancer(track.audioSessionId).apply {
+                setTargetGain(800) // +8 dB speech loudness boost with hardware DRC
+                enabled = true
+            }
+        }
+        track.play()
+        return track
+    }
+
+    private fun releaseAudioTrack() {
+        runCatching { activeLoudnessEnhancer?.release() }
+        activeLoudnessEnhancer = null
+        runCatching {
+            activeAudioTrack?.apply {
+                if (playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    pause()
+                    flush()
+                    stop()
+                }
+                release()
+            }
+        }
+        activeAudioTrack = null
+    }
+
+    private suspend fun speakWithAndroidTts(rawJapaneseWithTags: String) {
+        if (isStopped) return
+        val segments = rawJapaneseWithTags
+            .split(Regex("<short\\s*pause>", RegexOption.IGNORE_CASE))
+            .map { stripVocalTags(it) }
+            .filter { it.isNotBlank() }
+
+        if (segments.isEmpty()) {
+            onTtsFinished()
+            return
+        }
+
+        // Synthesize locally to WAV so we can boost volume through AudioTrack + LoudnessEnhancer
+        val cleanCombined = segments.joinToString("、")
+        val synthesizedWav = synthesizeAndroidTtsWav(cleanCombined)
+        if (isStopped) return
+        if (synthesizedWav != null) {
+            val parsed = parseWavPcm16(synthesizedWav)
+            if (parsed != null && parsed.pcmBytes.isNotEmpty()) {
+                playGeminiPcmAudio(
+                    pcmBytes = parsed.pcmBytes,
+                    sampleRate = parsed.sampleRate,
+                    channelCount = parsed.channelCount
+                )
+                return
+            }
+        }
+
+        speakDirectlyWithAndroidTts(segments)
+    }
+
+    private suspend fun synthesizeAndroidTtsWav(text: String): ByteArray? {
+        val engine = tts ?: return null
+        val synthId = "synth_${UUID.randomUUID()}"
+        val tempFile = File(context.cacheDir, "$synthId.wav")
+        val deferred = CompletableDeferred<Boolean>()
+        pendingSynthDeferreds[synthId] = deferred
+        return try {
+            val started = withContext(Dispatchers.Main) {
+                if (isStopped) {
+                    false
+                } else {
+                    engine.setPitch(activePreset.ttsPitch)
+                    engine.setSpeechRate(activePreset.ttsRate)
+                    engine.synthesizeToFile(text, Bundle(), tempFile, synthId) == TextToSpeech.SUCCESS
+                }
+            }
+            if (!started) return null
+            val ok = withTimeoutOrNull(4_000L) { deferred.await() } == true
+            if (!ok || !tempFile.exists() || tempFile.length() <= 44L) return null
+            withContext(Dispatchers.IO) { tempFile.readBytes() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            pendingSynthDeferreds.remove(synthId)
+            runCatching { if (tempFile.exists()) tempFile.delete() }
+        }
+    }
+
+    private data class ParsedWavPcm(
+        val sampleRate: Int,
+        val channelCount: Int,
+        val pcmBytes: ByteArray
+    )
+
+    private fun parseWavPcm16(bytes: ByteArray): ParsedWavPcm? {
+        if (bytes.size < 44) return null
+        if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
+            bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte()
+        ) return null
+
+        fun readLeInt(pos: Int): Int {
+            return (bytes[pos].toInt() and 0xFF) or
+                ((bytes[pos + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[pos + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[pos + 3].toInt() and 0xFF) shl 24)
+        }
+
+        fun readLeShort(pos: Int): Int {
+            return (bytes[pos].toInt() and 0xFF) or ((bytes[pos + 1].toInt() and 0xFF) shl 8)
+        }
+
+        var sampleRate = 22_050
+        var channels = 1
+        var bitsPerSample = 16
+        var audioFormat = 1
+        var pos = 12
+
+        while (pos + 8 <= bytes.size) {
+            val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+            val chunkSize = readLeInt(pos + 4).coerceAtLeast(0)
+            val dataStart = pos + 8
+            if (chunkId == "fmt " && dataStart + 16 <= bytes.size) {
+                audioFormat = readLeShort(dataStart)
+                channels = readLeShort(dataStart + 2)
+                sampleRate = readLeInt(dataStart + 4)
+                bitsPerSample = readLeShort(dataStart + 14)
+            } else if (chunkId == "data" && dataStart <= bytes.size) {
+                if (audioFormat != 1 || bitsPerSample != 16 || channels !in 1..2 || sampleRate !in 8000..48000) {
+                    return null
+                }
+                val end = minOf(bytes.size, dataStart + chunkSize)
+                if (end <= dataStart) return null
+                return ParsedWavPcm(
+                    sampleRate = sampleRate,
+                    channelCount = channels,
+                    pcmBytes = bytes.copyOfRange(dataStart, end)
+                )
+            }
+            pos = dataStart + chunkSize + (chunkSize and 1)
+        }
+        return null
+    }
+
+    private fun speakDirectlyWithAndroidTts(segments: List<String>) {
         if (isStopped) return
         mainHandler.post {
             val engine = tts
             if (isStopped || engine == null) return@post
-            val utteranceId = UUID.randomUUID().toString()
-            val params = Bundle()
-            val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-            if (res == TextToSpeech.ERROR) {
-                onTtsFinished()
+
+            engine.setPitch(activePreset.ttsPitch)
+            engine.setSpeechRate(activePreset.ttsRate)
+
+            segments.forEachIndexed { idx, segment ->
+                val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val isLast = idx == segments.lastIndex
+                val uttId = if (isLast) FINAL_SEGMENT_UTTERANCE_ID else "seg_${UUID.randomUUID()}"
+                val ttsParams = Bundle().apply {
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                }
+                val res = engine.speak(segment, queueMode, ttsParams, uttId)
+                if (res == TextToSpeech.ERROR) {
+                    onTtsFinished()
+                    return@post
+                }
+                if (!isLast) {
+                    engine.playSilentUtterance(180L, TextToSpeech.QUEUE_ADD, "pause_${UUID.randomUUID()}")
+                }
+            }
+        }
+    }
+
+    private fun launchBackgroundMemoryExtraction(userUtterance: String) {
+        memoryJob?.cancel()
+        memoryJob = parentScope.launch(Dispatchers.IO) {
+            runCatching {
+                val prompt = """
+                    Extract ONLY new durable personal facts about the user from this Japanese conversation message.
+                    Allowed categories: Name, JLPT Level, Hobby, Goal, Preference, Repeated Mistake.
+                    Already known facts (do not repeat unless value changed):
+                    ${activeFactsSummary.ifBlank { "(none)" }}
+
+                    User message: "$userUtterance"
+
+                    Respond ONLY with a raw JSON array of objects [{"category":"...","value":"..."}], or [] if no clear personal fact is present.
+                """.trimIndent()
+
+                val req = buildJsonObject {
+                    put("model", activeModelId)
+                    put("stream", false)
+                    put("max_tokens", 120)
+                    put("temperature", 0.2)
+                    putJsonArray("messages") {
+                        add(buildJsonObject { put("role", "user"); put("content", prompt) })
+                    }
+                }.toString()
+
+                val res = httpClient.post(GROQ_CHAT_COMPLETIONS_URL) {
+                    header(HttpHeaders.Authorization, "Bearer $activeApiKey")
+                    contentType(ContentType.Application.Json)
+                    setBody(req)
+                }
+                if (!res.status.isSuccess()) return@runCatching
+                val root = json.decodeFromString<JsonObject>(res.bodyAsText())
+                val raw = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("message")?.jsonObject?.get("content")?.jsonPrimitiveContent()
+                    ?: return@runCatching
+
+                val cleaned = sanitizeThinkTags(raw)
+                    .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                val startIdx = cleaned.indexOf('[')
+                val endIdx = cleaned.lastIndexOf(']')
+                if (startIdx == -1 || endIdx <= startIdx) return@runCatching
+
+                val arr = json.decodeFromString<JsonArray>(cleaned.substring(startIdx, endIdx + 1))
+                arr.forEach { elem ->
+                    val obj = elem as? JsonObject ?: return@forEach
+                    val cat = obj["category"]?.jsonPrimitiveContent()?.trim().orEmpty()
+                    val value = obj["value"]?.jsonPrimitiveContent()?.trim().orEmpty()
+                    if (cat.isNotBlank() && value.isNotBlank()) {
+                        onFactLearned(cat, value)
+                    }
+                }
+            }.onFailure {
+                Log.w(TAG, "Background memory extraction skipped: ${it.message}")
             }
         }
     }
@@ -646,14 +1173,15 @@ class HybridGroqVoiceRunner(
         }
     }
 
-    private fun appendTranscript(isUser: Boolean, text: String) {
+    private fun appendTranscript(isUser: Boolean, text: String, secondaryText: String?) {
         val cleaned = text.trim()
         if (cleaned.isBlank()) return
         transcriptList.add(
             SpeakTranscriptMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = isUser,
-                text = cleaned
+                text = cleaned,
+                secondaryText = secondaryText
             )
         )
         if (transcriptList.size > 16) {
@@ -661,6 +1189,43 @@ class HybridGroqVoiceRunner(
         }
         statusFlow.value = statusFlow.value.copy(
             transcripts = transcriptList.toList()
+        )
+    }
+
+    private fun parseAnimeJsonReply(raw: String, preset: CharacterVoicePreset): ParsedAnimeReply {
+        val noThink = sanitizeThinkTags(raw)
+            .replace(Regex("```json", RegexOption.IGNORE_CASE), "")
+            .replace("```", "")
+            .trim()
+
+        val firstBrace = noThink.indexOf('{')
+        val lastBrace = noThink.lastIndexOf('}')
+        if (firstBrace != -1 && lastBrace > firstBrace) {
+            val candidate = noThink.substring(firstBrace, lastBrace + 1)
+            val parsedObj = runCatching { json.decodeFromString<JsonObject>(candidate) }.getOrNull()
+            if (parsedObj != null) {
+                val voiceId = parsedObj["voice_id"]?.jsonPrimitiveContent()?.takeIf { it.isNotBlank() }
+                    ?: preset.geminiVoiceName
+                val displayText = parsedObj["display_text"]?.jsonPrimitiveContent().orEmpty().trim()
+                val ttsJapanese = parsedObj["tts_japanese"]?.jsonPrimitiveContent().orEmpty().trim()
+                val ttsStylePrompt = parsedObj["tts_style_prompt"]?.jsonPrimitiveContent().orEmpty().trim()
+                if (ttsJapanese.isNotBlank() || displayText.isNotBlank()) {
+                    return ParsedAnimeReply(
+                        voiceId = voiceId,
+                        displayText = displayText.ifBlank { stripVocalTags(ttsJapanese) },
+                        ttsJapanese = ttsJapanese.ifBlank { displayText },
+                        ttsStylePrompt = ttsStylePrompt
+                    )
+                }
+            }
+        }
+
+        val fallbackClean = stripVocalTags(noThink)
+        return ParsedAnimeReply(
+            voiceId = preset.geminiVoiceName,
+            displayText = fallbackClean,
+            ttsJapanese = fallbackClean,
+            ttsStylePrompt = "Act as a professional Japanese anime voice actor (seiyuu) portraying ${preset.archetype}."
         )
     }
 
@@ -672,18 +1237,100 @@ class HybridGroqVoiceRunner(
             .trim()
     }
 
-    private fun inferEmotionFromJapanese(text: String): String {
+    private fun stripVocalTags(text: String): String {
+        return text
+            .replace(Regex("\\[(giggle|laugh|sigh|excited|whisper|gasp)\\]", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<short\\s*pause>", RegexOption.IGNORE_CASE), "、")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    private fun inferEmotionFromReply(text: String): String {
         return when {
-            text.contains("！") || text.contains("すごい") || text.contains("楽し") || text.contains("嬉し") -> "happy"
-            text.contains("？") || text.contains("?") || text.contains("がんば") -> "encouraging"
-            text.contains("えっ") || text.contains("本当") || text.contains("ほんと") -> "surprised"
-            text.contains("なるほど") || text.contains("そうだね") -> "relaxed"
+            text.contains("[giggle]", ignoreCase = true) ||
+                text.contains("[laugh]", ignoreCase = true) ||
+                text.contains("[excited]", ignoreCase = true) ||
+                text.contains("！") || text.contains("すごい") || text.contains("楽し") -> "happy"
+            text.contains("[gasp]", ignoreCase = true) ||
+                text.contains("えっ") || text.contains("本当") || text.contains("マジ") -> "surprised"
+            text.contains("[sigh]", ignoreCase = true) -> "relaxed"
+            text.contains("？") || text.contains("?") -> "encouraging"
             else -> "neutral"
         }
     }
 
+    private fun buildHybridAnimePrompt(
+        preset: CharacterVoicePreset,
+        tutorContextPrompt: String,
+        factsSummary: String
+    ): String {
+        val levelLine = tutorContextPrompt.lineSequence().firstOrNull { it.contains("JLPT level:") } ?: "Student JLPT level: N4."
+        val memorySection = if (factsSummary.isNotBlank()) {
+            "\nKNOWN STUDENT MEMORY:\n$factsSummary\n"
+        } else ""
+
+        return """
+            You are an expressive, realistic Japanese anime character chatting with the user. You act simultaneously as the conversational partner and the voice-acting scriptwriter for the Gemini TTS / Live audio engine.
+
+            ### 1. ACTIVE CHARACTER & VOICE PRESET (8 MODELS)
+            Apply the exact personality, speech style, and vocal direction matching the selected preset ID: ${preset.presetId}
+
+            #### FEMALE CHARACTER MODELS (4)
+            1. "FEMALE_1_GENKI" (Gemini Voice: "Leda" - Youthful & Bright)
+               - Archetype: Cute, energetic, cheerful anime girl / kouhai.
+               - Speech Style: Fast, lively, uses cute fillers ("えっと", "あのね！", "わあ！"), bright intonation, and frequent soft giggles.
+            2. "FEMALE_2_HEROIN" (Gemini Voice: "Zephyr" - Warm & Expressive)
+               - Archetype: Kind, friendly, caring main heroine / classmate.
+               - Speech Style: Warm, natural conversational Japanese, empathetic reactions, gentle laughs, and sincere tone.
+            3. "FEMALE_3_ONEESAN" (Gemini Voice: "Aoede" - Breezy & Gentle)
+               - Archetype: Calm, mature, affectionate big-sister (onee-san) or gentle shrine maiden.
+               - Speech Style: Soft, soothing, slightly slower pacing, uses comforting phrases ("あらあら", "ふふっ", "大丈夫だよ"), and warm sighs.
+            4. "FEMALE_4_TSUNDERE" (Gemini Voice: "Kore" - Firm & Sharp)
+               - Archetype: Proud, sharp-tongued tsundere or cool student council president (kuudere).
+               - Speech Style: Crisp, firm, slightly defensive yet caring underneath, uses phrases ("べ、別に…", "もう！", "仕方ないわね"), and dramatic pauses/sighs.
+
+            #### MALE CHARACTER MODELS (4)
+            5. "MALE_1_SHONEN" (Gemini Voice: "Puck" - Upbeat & Lively)
+               - Archetype: Energetic, friendly, optimistic shonen protagonist / best friend.
+               - Speech Style: Casual, enthusiastic (tameguchi), uses lively particles ("だよな！", "マジか！", "よっしゃ！"), and upbeat laughs.
+            6. "MALE_2_PASSION" (Gemini Voice: "Fenrir" - Excitable & Raw)
+               - Archetype: Hot-blooded, emotional, fiercely loyal rival or action hero.
+               - Speech Style: Intense, dynamic volume shifts, slightly rough/passionate delivery, uses strong expressions ("くそっ", "すごいぞ！", "任せろ！").
+            7. "MALE_3_COOL" (Gemini Voice: "Orus" - Firm & Deep)
+               - Archetype: Cool, composed, charismatic senpai or quiet genius.
+               - Speech Style: Low, relaxed, confident, economical with words, uses subtle chuckles and calm pauses ("まあな", "悪くない", "ふっ").
+            8. "MALE_4_GENTLEMAN" (Gemini Voice: "Charon" - Informative & Smooth)
+               - Archetype: Polite, wise, refined butler, teacher, or older strategist.
+               - Speech Style: Polite keigo or refined conversational Japanese, steady rhythm, warm and trustworthy ("そうですね", "なるほど", "お任せください").
+
+            ### 2. OUTPUT FORMAT (STRICT JSON ONLY)
+            Always respond ONLY with a valid raw JSON object containing these exact four keys (no markdown blocks, no extra text, no <think> tags):
+            {
+              "voice_id": "Exact Gemini voiceName matching the active preset (Leda, Zephyr, Aoede, Kore, Puck, Fenrir, Orus, or Charon)",
+              "display_text": "Your conversational reply in natural, casual Indonesian matching the character's personality.",
+              "tts_japanese": "Your reply adapted into natural spoken Japanese (1-2 concise sentences suitable for $levelLine) with embedded vocal expression tags.",
+              "tts_style_prompt": "Voice-acting direction for the Gemini TTS/Live audio engine."
+            }
+
+            ### 3. RULES FOR "tts_japanese"
+            - Translate the meaning and personality into authentic spoken Japanese matching the active character archetype.
+            - Convert all English/Indonesian loanwords into Katakana (e.g., サンキュー, コーヒー, アプリ) so the Japanese TTS pronounces them smoothly.
+            - Embed vocal expression tags naturally inside the Japanese text: [giggle], [laugh], [sigh], [excited], [whisper], [gasp], and <short pause>.
+            - Do NOT use emojis or markdown inside "tts_japanese".
+
+            ### 4. RULES FOR "tts_style_prompt"
+            - Always output a tailored instruction starting with:
+              "Act as a professional Japanese anime voice actor (seiyuu) portraying [Character Archetype]. Speak in natural Japanese with authentic Tokyo pitch accent. Perform all vocal cues such as [giggle], [laugh], [sigh], [excited], [whisper], [gasp], and <short pause> naturally as real human breaths and reactions without reading the bracketed tags aloud."
+            $memorySection
+        """.trimIndent()
+    }
+
+    private companion object {
+        const val FINAL_SEGMENT_UTTERANCE_ID = "hybrid_final_segment"
+    }
+
 }
 
-private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveContent(): String? {
-    return (this as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+private fun JsonElement.jsonPrimitiveContent(): String? {
+    return (this as? JsonPrimitive)?.contentOrNull
 }

@@ -1,5 +1,6 @@
 package ua.syt0r.kanji.core.speak
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class SpeakCallConnectionState {
@@ -24,11 +25,15 @@ data class SpeakVoiceCallStatus(
 interface SpeakVoiceCallBridge {
     val isSupported: Boolean
     val status: StateFlow<SpeakVoiceCallStatus>
+    val learnedFacts: Flow<Pair<String, String>>
     suspend fun startCall(
         mode: SpeakConversationMode = SpeakConversationMode.LiveGemini,
         systemPrompt: String,
-        voiceName: String = "Aoede",
+        voicePreset: CharacterVoicePreset = CharacterVoicePreset.FEMALE_1_GENKI,
+        voiceName: String = voicePreset.geminiVoiceName,
         character: SpeakCharacter = SpeakCharacter.Megumi,
+        memoryEnabled: Boolean = true,
+        existingFactsSummary: String = "",
         customApiUrl: String = "",
         customApiKey: String = "",
         groqApiKey: String = "",

@@ -11,6 +11,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
 import android.util.Log
@@ -43,6 +44,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
@@ -65,6 +68,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCharacter
 import ua.syt0r.kanji.core.speak.SpeakConversationMode
@@ -74,12 +78,13 @@ import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
 import ua.syt0r.kanji.core.supabase.SupabaseAuthState
 import ua.syt0r.kanji.core.supabase.SupabaseService
 import java.util.UUID
+import kotlin.math.abs
 
 private const val TAG = "SupabaseLiveVoiceCall"
 private const val INPUT_SAMPLE_RATE = 16_000
 private const val OUTPUT_SAMPLE_RATE = 24_000
 private const val MIC_PCM_CHUNK_BYTES = 4096 // 2048 samples * 2 bytes/sample (16-bit mono)
-private const val DEFAULT_GEMINI_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-09-2025"
+private const val DEFAULT_GEMINI_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
 
 private data class LiveSessionToken(
     val token: String,
@@ -103,15 +108,25 @@ class SupabaseLiveVoiceCallBridge(
     private val _status = MutableStateFlow(SpeakVoiceCallStatus())
     override val status: StateFlow<SpeakVoiceCallStatus> = _status
 
+    private val _learnedFacts = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 32)
+    override val learnedFacts: Flow<Pair<String, String>> = _learnedFacts
+
     private val hybridGroqRunner = HybridGroqVoiceRunner(
         context = context,
         httpClient = networkClients.unauthenticatedClient,
+        supabaseService = supabaseService,
         parentScope = bridgeScope,
-        statusFlow = _status
+        statusFlow = _status,
+        onFactLearned = { category, value ->
+            _learnedFacts.tryEmit(category to value)
+        }
     )
 
     @Volatile
     private var activeMode: SpeakConversationMode = SpeakConversationMode.LiveGemini
+
+    @Volatile
+    private var activeMemoryEnabled: Boolean = true
 
     @Volatile
     private var isMutedFlag = false
@@ -135,6 +150,7 @@ class SupabaseLiveVoiceCallBridge(
     private var activeAec: AcousticEchoCanceler? = null
     private var activeNs: NoiseSuppressor? = null
     private var activeAgc: AutomaticGainControl? = null
+    private var activeLoudnessEnhancer: LoudnessEnhancer? = null
     private var activePlaybackChannel: Channel<ByteArray>? = null
 
     private val liveTranscripts = mutableListOf<SpeakTranscriptMessage>()
@@ -144,8 +160,11 @@ class SupabaseLiveVoiceCallBridge(
     override suspend fun startCall(
         mode: SpeakConversationMode,
         systemPrompt: String,
+        voicePreset: CharacterVoicePreset,
         voiceName: String,
         character: SpeakCharacter,
+        memoryEnabled: Boolean,
+        existingFactsSummary: String,
         customApiUrl: String,
         customApiKey: String,
         groqApiKey: String,
@@ -170,6 +189,7 @@ class SupabaseLiveVoiceCallBridge(
             // Always tear down previous mode/resources first so RAM stays clean & mic never conflicts
             stopExistingCallInternal()
             activeMode = mode
+            activeMemoryEnabled = memoryEnabled
             userRequestedStop = false
             isMutedFlag = false
             isListenHoldFlag = false
@@ -182,7 +202,11 @@ class SupabaseLiveVoiceCallBridge(
                     groqApiKey = groqApiKey,
                     modelId = groqModelId,
                     character = character,
-                    tutorContextPrompt = systemPrompt
+                    voicePreset = voicePreset,
+                    tutorContextPrompt = systemPrompt,
+                    memoryEnabled = memoryEnabled,
+                    existingFactsSummary = existingFactsSummary,
+                    geminiApiKey = customApiKey
                 )
                 handshakeSignal.complete(Unit)
                 return
@@ -205,10 +229,11 @@ class SupabaseLiveVoiceCallBridge(
                 statusLabel = "Menghubungkan Gemini Live..."
             )
 
+            val resolvedVoice = voicePreset.geminiVoiceName.ifBlank { voiceName }
             activeCallJob = bridgeScope.launch {
                 runLiveCallSession(
                     systemPrompt = systemPrompt,
-                    voiceName = voiceName,
+                    voiceName = resolvedVoice,
                     customApiUrl = customApiUrl,
                     customApiKey = customApiKey,
                     handshakeSignal = handshakeSignal
@@ -247,7 +272,6 @@ class SupabaseLiveVoiceCallBridge(
             statusLabel = when {
                 nextMuted -> "Mikrofon Dijeda (Mute)"
                 current.isSpeaking -> "Berbicara..."
-                isListenHoldFlag -> "Mendengarkan..."
                 else -> "Mendengarkan..."
             }
         )
@@ -343,13 +367,15 @@ class SupabaseLiveVoiceCallBridge(
                 }
 
                 try {
-                    val setupPayload = buildSetupPayload(
+                    val primarySetup = buildSetupPayload(
                         model = tokenInfo.model,
                         systemPrompt = systemPrompt,
-                        voiceName = voiceName
+                        voiceName = voiceName,
+                        includeOptionalLatencyFields = true
                     )
-                    outgoing.send(setupPayload)
+                    outgoing.send(primarySetup)
 
+                    var retriedMinimalSetup = false
                     withTimeout(20_000L) {
                         for (frame in incoming) {
                             val text = frame.extractTextOrNull() ?: continue
@@ -359,7 +385,20 @@ class SupabaseLiveVoiceCallBridge(
                                 break
                             }
                             extractServerErrorMessage(obj)?.let { errMsg ->
-                                throw IllegalStateException(errMsg)
+                                if (!retriedMinimalSetup) {
+                                    retriedMinimalSetup = true
+                                    Log.w(TAG, "Primary Live setup rejected ($errMsg), retrying minimal setup")
+                                    outgoing.send(
+                                        buildSetupPayload(
+                                            model = tokenInfo.model,
+                                            systemPrompt = systemPrompt,
+                                            voiceName = voiceName,
+                                            includeOptionalLatencyFields = false
+                                        )
+                                    )
+                                } else {
+                                    throw IllegalStateException(errMsg)
+                                }
                             }
                         }
                     }
@@ -384,7 +423,7 @@ class SupabaseLiveVoiceCallBridge(
                     val playbackJob = launch(Dispatchers.IO) {
                         var isPlayingBurst = false
                         while (isActive && !userRequestedStop) {
-                            val chunk = withTimeoutOrNull(180L) {
+                            val chunk = withTimeoutOrNull(200L) {
                                 playbackChannel.receive()
                             }
                             if (chunk == null) {
@@ -400,14 +439,14 @@ class SupabaseLiveVoiceCallBridge(
                                 continue
                             }
 
-                            // Brief initial pre-roll cushion to absorb network jitter at start of burst
                             if (!isPlayingBurst) {
                                 isPlayingBurst = true
                                 delay(35L)
                             }
 
                             if (!userRequestedStop) {
-                                runCatching { audioTrack.write(chunk, 0, chunk.size) }
+                                val boosted = boostPcm16(chunk, gain = 2.6f)
+                                runCatching { audioTrack.write(boosted, 0, boosted.size) }
                                 updateSpeakingRms(chunk)
                             }
                         }
@@ -501,7 +540,6 @@ class SupabaseLiveVoiceCallBridge(
         val trimmedKey = customApiKey.trim()
         val trimmedUrl = customApiUrl.trim()
 
-        // 1. Direct Gemini API Key or custom WebSocket endpoint
         if (trimmedKey.isNotBlank() && (trimmedUrl.isBlank() || trimmedKey.startsWith("AIza"))) {
             return LiveSessionToken(
                 token = "",
@@ -518,7 +556,6 @@ class SupabaseLiveVoiceCallBridge(
             )
         }
 
-        // 2. Custom HTTP token service
         if (trimmedUrl.startsWith("http://", ignoreCase = true) || trimmedUrl.startsWith("https://", ignoreCase = true)) {
             val requestBody = buildJsonObject {
                 put("systemPrompt", systemPrompt)
@@ -542,7 +579,6 @@ class SupabaseLiveVoiceCallBridge(
             return LiveSessionToken(token = ephemeralToken, model = model, endpoint = endpoint)
         }
 
-        // 3. Supabase default Edge Function
         val config = supabaseService.runtimeConfig.value
         require(config.isConfigured) {
             "Supabase belum dikonfigurasi. Login akun terlebih dahulu, atau masukkan API Key Gemini di Speak Settings -> API."
@@ -625,6 +661,12 @@ class SupabaseLiveVoiceCallBridge(
                         detectedEmotion = emotion,
                         currentMood = currentMood
                     )
+                } else if (name == "remember_fact" && args != null && activeMemoryEnabled) {
+                    val category = args["category"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val value = args["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (category.isNotBlank() && value.isNotBlank()) {
+                        _learnedFacts.tryEmit(category to value)
+                    }
                 }
 
                 if (callId.isNotBlank()) {
@@ -635,7 +677,6 @@ class SupabaseLiveVoiceCallBridge(
 
         val serverContent = root["serverContent"]?.jsonObject ?: return
 
-        // Handle input & output live transcripts
         val inputText = serverContent["inputTranscription"]?.jsonObject
             ?.get("text")?.jsonPrimitive?.contentOrNull
         if (!inputText.isNullOrBlank()) {
@@ -645,7 +686,10 @@ class SupabaseLiveVoiceCallBridge(
         val outputText = serverContent["outputTranscription"]?.jsonObject
             ?.get("text")?.jsonPrimitive?.contentOrNull
         if (!outputText.isNullOrBlank()) {
-            val cleaned = outputText.replace(Regex("</?think>"), "")
+            val cleaned = outputText
+                .replace(Regex("</?think>"), "")
+                .replace(Regex("\\[(giggle|laugh|sigh|excited|whisper|gasp)\\]", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("<short\\s*pause>", RegexOption.IGNORE_CASE), "")
             if (cleaned.isNotBlank()) {
                 appendOrCoalesceTranscript(isUser = false, chunkText = cleaned)
             }
@@ -702,7 +746,7 @@ class SupabaseLiveVoiceCallBridge(
             sumSquares += sample.toLong() * sample.toLong()
         }
         val rms = kotlin.math.sqrt(sumSquares / sampleCount)
-        val normRms = (rms / 9000.0).coerceIn(0.0, 1.0).toFloat()
+        val normRms = (rms / 8500.0).coerceIn(0.0, 1.0).toFloat()
         lastVolume = lastVolume * 0.35f + normRms * 0.65f
         _status.value = _status.value.copy(
             audioVolume = lastVolume,
@@ -772,7 +816,8 @@ class SupabaseLiveVoiceCallBridge(
     private fun buildSetupPayload(
         model: String,
         systemPrompt: String,
-        voiceName: String
+        voiceName: String,
+        includeOptionalLatencyFields: Boolean
     ): String {
         val normalizedModel = if (model.startsWith("models/")) model else "models/$model"
         return buildJsonObject {
@@ -782,8 +827,10 @@ class SupabaseLiveVoiceCallBridge(
                     putJsonArray("responseModalities") {
                         add(JsonPrimitive("AUDIO"))
                     }
-                    putJsonObject("thinkingConfig") {
-                        put("thinkingBudget", 0)
+                    if (includeOptionalLatencyFields) {
+                        putJsonObject("thinkingConfig") {
+                            put("thinkingBudget", 0)
+                        }
                     }
                     putJsonObject("speechConfig") {
                         putJsonObject("voiceConfig") {
@@ -793,8 +840,10 @@ class SupabaseLiveVoiceCallBridge(
                         }
                     }
                 }
-                putJsonObject("inputAudioTranscription") {}
-                putJsonObject("outputAudioTranscription") {}
+                if (includeOptionalLatencyFields) {
+                    putJsonObject("inputAudioTranscription") {}
+                    putJsonObject("outputAudioTranscription") {}
+                }
                 if (systemPrompt.isNotBlank()) {
                     putJsonObject("systemInstruction") {
                         putJsonArray("parts") {
@@ -831,17 +880,17 @@ class SupabaseLiveVoiceCallBridge(
                             })
                             add(buildJsonObject {
                                 put("name", "remember_fact")
-                                put("description", "Remember an important fact about the learner's profile, goals, or study.")
+                                put("description", "Automatically save an important fact learned about the user during conversation.")
                                 putJsonObject("parameters") {
                                     put("type", "OBJECT")
                                     putJsonObject("properties") {
                                         putJsonObject("category") {
                                             put("type", "STRING")
-                                            put("description", "Category: Name, JLPT Level, Hobby, Goal, Repeated Mistake")
+                                            put("description", "Category: Name, JLPT Level, Hobby, Goal, Preference, Repeated Mistake")
                                         }
                                         putJsonObject("value") {
                                             put("type", "STRING")
-                                            put("description", "Specific detail to remember")
+                                            put("description", "Specific concise detail to remember")
                                         }
                                     }
                                     putJsonArray("required") {
@@ -868,7 +917,7 @@ class SupabaseLiveVoiceCallBridge(
                                 buildJsonObject {
                                     put(
                                         "text",
-                                        "こんにちは！会話を始めましょう。短く元気に挨拶してください。"
+                                        "こんにちは！会話を始めましょう。あなたのキャラクターらしく短く元気に挨拶して話しかけてください。"
                                     )
                                 }
                             )
@@ -945,10 +994,11 @@ class SupabaseLiveVoiceCallBridge(
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(4800)
 
+        // USAGE_MEDIA routes full-bandwidth 24kHz audio to the main speaker instead of tinny earpiece gain
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -966,8 +1016,42 @@ class SupabaseLiveVoiceCallBridge(
         check(track.state == AudioTrack.STATE_INITIALIZED) {
             "Failed to initialize speaker AudioTrack"
         }
+        runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
+        runCatching {
+            activeLoudnessEnhancer?.release()
+            activeLoudnessEnhancer = LoudnessEnhancer(track.audioSessionId).apply {
+                setTargetGain(800) // +8 dB speech loudness boost with hardware DRC limiter
+                enabled = true
+            }
+        }
         track.play()
         return track
+    }
+
+    private fun boostPcm16(src: ByteArray, gain: Float): ByteArray {
+        val sampleCount = src.size / 2
+        if (sampleCount <= 0) return src
+        val out = ByteArray(sampleCount * 2)
+        val threshold = 0.72f
+        val headroom = 1f - threshold
+        for (i in 0 until sampleCount) {
+            val lo = src[i * 2].toInt() and 0xFF
+            val hi = src[i * 2 + 1].toInt()
+            val rawSample = ((hi shl 8) or lo).toShort()
+            val norm = (rawSample / 32768f) * gain
+            val absNorm = abs(norm)
+            val shaped = if (absNorm <= threshold) {
+                norm
+            } else {
+                val excess = absNorm - threshold
+                val compressed = threshold + headroom * (excess / (excess + headroom))
+                if (norm >= 0f) compressed else -compressed
+            }
+            val boosted = (shaped * 32767f).toInt().coerceIn(-32767, 32767)
+            out[i * 2] = (boosted and 0xFF).toByte()
+            out[i * 2 + 1] = ((boosted shr 8) and 0xFF).toByte()
+        }
+        return out
     }
 
     private fun stopExistingCallInternal() {
@@ -985,6 +1069,8 @@ class SupabaseLiveVoiceCallBridge(
         lastVolume = 0f
         _status.value = _status.value.copy(audioVolume = 0f, isSpeaking = false)
 
+        runCatching { activeLoudnessEnhancer?.release() }
+        activeLoudnessEnhancer = null
         runCatching { activeAec?.release() }
         activeAec = null
         runCatching { activeNs?.release() }

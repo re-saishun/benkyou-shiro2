@@ -59,17 +59,78 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { systemPrompt?: unknown; voiceName?: unknown } = {};
+  let body: {
+    action?: unknown;
+    systemPrompt?: unknown;
+    voiceName?: unknown;
+    text?: unknown;
+    stylePrompt?: unknown;
+  } = {};
   try {
     body = await req.json();
   } catch {
     body = {};
   }
 
+  const rawVoice = typeof body.voiceName === "string" ? body.voiceName.trim() : "Leda";
+  const voiceName = /^[A-Za-z0-9_-]{1,32}$/.test(rawVoice) ? rawVoice : "Leda";
+
+  if (body.action === "tts") {
+    const rawText = typeof body.text === "string" ? body.text.trim().slice(0, 1200) : "";
+    const rawStyle = typeof body.stylePrompt === "string" ? body.stylePrompt.trim().slice(0, 1200) : "";
+    if (!rawText) {
+      return jsonResponse(400, { error: "Missing text for TTS." });
+    }
+    const ttsInput = rawStyle ? `${rawStyle}\n\n${rawText}` : rawText;
+    const ttsRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: ttsInput }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+        }),
+      }
+    );
+    const ttsJsonText = await ttsRes.text();
+    if (!ttsRes.ok) {
+      return jsonResponse(502, {
+        error: `Gemini TTS error (${ttsRes.status})`,
+        details: ttsJsonText,
+      });
+    }
+    let parsedTts: {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+        };
+      }>;
+    } = {};
+    try {
+      parsedTts = JSON.parse(ttsJsonText);
+    } catch {
+      return jsonResponse(502, { error: "Invalid Gemini TTS JSON response." });
+    }
+    const inline = parsedTts.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+    if (!inline?.data) {
+      return jsonResponse(502, { error: "Gemini TTS returned no audio." });
+    }
+    return jsonResponse(200, {
+      audioBase64: inline.data,
+      mimeType: inline.mimeType ?? "audio/L16;rate=24000",
+    });
+  }
+
   const rawPrompt = typeof body.systemPrompt === "string" ? body.systemPrompt.trim() : "";
   const systemPrompt = rawPrompt.slice(0, 4000);
-  const rawVoice = typeof body.voiceName === "string" ? body.voiceName.trim() : "Aoede";
-  const voiceName = /^[A-Za-z0-9_-]{1,32}$/.test(rawVoice) ? rawVoice : "Aoede";
 
   const configuredLimit = Number.parseInt(Deno.env.get("DAILY_LIVE_LIMIT") ?? "20", 10);
   const dailyLimit = Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : 20;

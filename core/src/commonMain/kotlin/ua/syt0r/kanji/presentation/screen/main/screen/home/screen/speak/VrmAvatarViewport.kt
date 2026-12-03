@@ -18,5 +18,6 @@ expect fun VrmAvatarViewport(
     isCallLive: Boolean,
     onModelLoaded: () -> Unit,
     onModelError: (String) -> Unit,
+    onCharacterTouched: (String) -> Unit = {},
     modifier: Modifier = Modifier
 )

@@ -18,15 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
@@ -35,8 +34,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -67,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.speak.CharacterTrait
+import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.GroqModelOption
@@ -126,7 +130,7 @@ fun SpeakScreen(
         onUpdateTalkativeness = viewModel::updateTalkativeness,
         onUpdateFormality = viewModel::updateFormality,
         onUpdateCorrectionFrequency = viewModel::updateCorrectionFrequency,
-        onUpdateVoice = viewModel::updateVoice,
+        onUpdateVoicePreset = viewModel::updateVoicePreset,
         onResetProfile = viewModel::resetCharacterProfile,
         onToggleMemory = viewModel::toggleMemory,
         onAddMemoryFact = viewModel::addMemoryFact,
@@ -162,7 +166,7 @@ fun SpeakScreenUI(
     onUpdateTalkativeness: (SpeakCharacter, Float) -> Unit,
     onUpdateFormality: (SpeakCharacter, Formality) -> Unit,
     onUpdateCorrectionFrequency: (SpeakCharacter, CorrectionFrequency) -> Unit,
-    onUpdateVoice: (SpeakCharacter, String) -> Unit,
+    onUpdateVoicePreset: (SpeakCharacter, CharacterVoicePreset) -> Unit,
     onResetProfile: (SpeakCharacter) -> Unit,
     onToggleMemory: (Boolean) -> Unit,
     onAddMemoryFact: (String, String) -> Unit,
@@ -175,6 +179,7 @@ fun SpeakScreenUI(
     val appColors = MaterialTheme.appColors
     val speakStrings = resolveString { speak }
     val cardBorder = appCardBorder()
+    val haptic = LocalHapticFeedback.current
 
     val isCallActive = uiState.connectionState == SpeakCallConnectionState.Live ||
         uiState.connectionState == SpeakCallConnectionState.Connecting
@@ -330,7 +335,80 @@ fun SpeakScreenUI(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
 
-                        // 2. Kesulitan
+                        // 2. 8 Anime Character & Voice Presets
+                        Text(
+                            text = "Preset Karakter & Suara",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = appColors.textPrimary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        val femalePresets = CharacterVoicePreset.entries.filter { it.isFemale }
+                        val malePresets = CharacterVoicePreset.entries.filter { !it.isFemale }
+                        val orderedPresets = if (uiState.selectedCharacter == SpeakCharacter.Megumi) {
+                            femalePresets + malePresets
+                        } else {
+                            malePresets + femalePresets
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            orderedPresets.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pair.forEach { preset ->
+                                        val isPresetSelected = activeProfile.voicePreset == preset
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isPresetSelected) appColors.accent else appColors.progressTrack,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    onUpdateVoicePreset(uiState.selectedCharacter, preset)
+                                                }
+                                                .testTag("speak_preset_${preset.presetId.lowercase()}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = preset.displayName,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (isPresetSelected) appColors.onAccent else appColors.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = preset.voiceSummary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isPresetSelected) {
+                                                        appColors.onAccent.copy(alpha = 0.85f)
+                                                    } else {
+                                                        appColors.textMuted
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = appColors.progressTrack,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+
+                        // 3. Kesulitan
                         Text(
                             text = "Kesulitan",
                             style = MaterialTheme.typography.labelLarge,
@@ -358,7 +436,7 @@ fun SpeakScreenUI(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
 
-                        // 3. Gaya Bahasa
+                        // 4. Gaya Bahasa
                         Text(
                             text = "Gaya Bahasa",
                             style = MaterialTheme.typography.labelLarge,
@@ -381,7 +459,7 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 4. Frekuensi Koreksi
+                        // 5. Frekuensi Koreksi
                         Text(
                             text = "Frekuensi Koreksi",
                             style = MaterialTheme.typography.labelLarge,
@@ -405,7 +483,7 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 5. Sifat
+                        // 6. Sifat
                         Text(
                             text = "Sifat",
                             style = MaterialTheme.typography.labelLarge,
@@ -430,7 +508,7 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 6. Aktif
+                        // 7. Aktif
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -456,29 +534,6 @@ fun SpeakScreenUI(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // 7. Suara
-                        Text(
-                            text = "Suara",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = appColors.textPrimary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Aoede", "Fenrir", "Puck", "Charon").forEach { voice ->
-                                val isSelected = activeProfile.selectedVoice.equals(voice, ignoreCase = true)
-                                SelectablePill(
-                                    label = voice,
-                                    selected = isSelected,
-                                    enabled = true,
-                                    onClick = { onUpdateVoice(uiState.selectedCharacter, voice) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
                         OutlinedButton(
                             onClick = { onResetProfile(uiState.selectedCharacter) },
                             shape = RoundedCornerShape(8.dp),
@@ -496,11 +551,18 @@ fun SpeakScreenUI(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Aktifkan Memori",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Memori Otomatis",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Model otomatis mengingat info penting saat mengobrol",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = appColors.textMuted
+                                )
+                            }
                             Switch(
                                 checked = uiState.speakSettings.memoryEnabled,
                                 onCheckedChange = onToggleMemory
@@ -519,10 +581,10 @@ fun SpeakScreenUI(
                         )
                         if (uiState.speakSettings.facts.isEmpty()) {
                             Text(
-                                text = "Belum ada fakta tersimpan.",
+                                text = "Belum ada fakta. Akan terisi otomatis selama percakapan.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = appColors.textMuted,
-                                modifier = Modifier.padding(vertical = 4.dp)
+                                modifier = Modifier.padding(vertical = 6.dp)
                             )
                         } else {
                             uiState.speakSettings.facts.forEach { fact ->
@@ -594,7 +656,7 @@ fun SpeakScreenUI(
                             OutlinedTextField(
                                 value = newFactValue,
                                 onValueChange = { newFactValue = it },
-                                placeholder = { Text("Tambah fakta...") },
+                                placeholder = { Text("Tambah manual...") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -746,7 +808,7 @@ fun SpeakScreenUI(
                         )
 
                         Text(
-                            text = "Mode Live (Gemini Optimal)",
+                            text = "Mode Live & Gemini TTS (Opsional)",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary
@@ -900,23 +962,24 @@ fun SpeakScreenUI(
         )
     }
 
+    // Full-screen height layout: compact header at top + full-height VRM stage filling down to bottom bar
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .wrapContentWidth()
-            .widthIn(max = 520.dp)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .widthIn(max = 600.dp)
+            .padding(horizontal = 14.dp)
+            .padding(top = 8.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Header directly above character box
+        // 1. Compact Header directly above character box
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Row(
@@ -966,7 +1029,7 @@ fun SpeakScreenUI(
                 }
                 Text(
                     text = "Mari biasakan ngomong bahasa Jepang",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = appColors.textMuted
                 )
             }
@@ -985,14 +1048,14 @@ fun SpeakScreenUI(
             }
         }
 
-        // 2. VRM 3D Character Viewport Box
+        // 2. Full-Height Interactive VRM 3D Stage with Floating Controls
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = appColors.card,
             border = cardBorder,
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .height(380.dp)
                 .testTag("speak_vrm_character_box")
         ) {
             Box(
@@ -1032,6 +1095,9 @@ fun SpeakScreenUI(
                             isCallLive = uiState.connectionState == SpeakCallConnectionState.Live,
                             onModelLoaded = onVrmRendererReady,
                             onModelError = onVrmRendererError,
+                            onCharacterTouched = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -1095,342 +1161,352 @@ fun SpeakScreenUI(
                     )
                 }
 
-                // Framing controls overlay inside top-right of character box
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = appColors.card.copy(alpha = 0.86f),
-                    border = cardBorder,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SpeakCameraFraming.entries.forEach { framing ->
-                            val selected = uiState.cameraFraming == framing
-                            Surface(
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (selected) appColors.accent else appColors.progressTrack.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .clickable { onSelectCameraFraming(framing) }
-                                    .testTag("speak_framing_${framing.jsValue}")
-                            ) {
-                                Text(
-                                    text = framing.displayName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) appColors.onAccent else appColors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Floating Japanese character name label inside bottom-left of character box
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = appColors.card.copy(alpha = 0.88f),
-                    border = cardBorder,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                        .testTag("speak_character_floating_name")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (uiState.connectionState == SpeakCallConnectionState.Live) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(appColors.accent)
-                            )
-                        }
-                        Text(
-                            text = uiState.selectedCharacter.japaneseName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = appColors.textPrimary
-                        )
-                    }
-                }
-            }
-        }
-
-        // Mic permission prompt card if not granted
-        if (uiState.isSupported && !hasAudioPermission) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = appColors.card,
-                border = cardBorder,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Top-Left: Compact Floating Character Name & Live Activity Status Badge
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = speakStrings.micPermissionNeededTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.textPrimary
-                    )
-                    Text(
-                        text = speakStrings.micPermissionNeededMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColors.textMuted
-                    )
-                    OutlinedButton(
-                        onClick = onRequestAudioPermission,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("speak_grant_mic_button")
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(speakStrings.grantMicPermissionButton)
-                    }
-                }
-            }
-        }
-
-        // Status indicator & conversation transcript (no mood or emotion labels shown)
-        when (uiState.connectionState) {
-            SpeakCallConnectionState.Connecting -> {
-                Text(
-                    text = uiState.statusLabel ?: speakStrings.connectingLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = appColors.textPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            SpeakCallConnectionState.Live -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = appColors.card.copy(alpha = 0.80f),
+                        border = cardBorder,
+                        modifier = Modifier.testTag("speak_character_floating_name")
                     ) {
-                        Text(
-                            text = "${uiState.speakSettings.conversationMode.shortLabel} • ${formatElapsedSeconds(uiState.elapsedSeconds)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = appColors.accent
-                        )
-                        val liveActivityLabel = uiState.statusLabel
-                        if (!liveActivityLabel.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = appColors.accent.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = liveActivityLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = appColors.accent,
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        .testTag("speak_status_indicator")
-                                )
-                            }
-                        }
-                    }
-
-                    if (uiState.isListeningHold) {
-                        Text(
-                            text = "Mendengarkan... tekan Done kalau sudah selesai",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = appColors.accent,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            SpeakCallConnectionState.Error -> {
-                Text(
-                    text = uiState.errorMessage ?: "Call error",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            SpeakCallConnectionState.Idle -> Unit
-        }
-
-        if (uiState.transcripts.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = appColors.card,
-                border = cardBorder,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("speak_transcript_card")
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Transkrip Percakapan",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = appColors.textMuted
-                    )
-                    uiState.transcripts.takeLast(6).forEach { entry ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.Top
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (uiState.connectionState == SpeakCallConnectionState.Live) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(appColors.accent)
+                                )
+                            }
+                            Text(
+                                text = uiState.selectedCharacter.japaneseName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = appColors.textPrimary
+                            )
+                            if (uiState.connectionState == SpeakCallConnectionState.Live) {
+                                Text(
+                                    text = formatElapsedSeconds(uiState.elapsedSeconds),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = appColors.textMuted
+                                )
+                            }
+                        }
+                    }
+
+                    val liveStatusText = when (uiState.connectionState) {
+                        SpeakCallConnectionState.Connecting -> uiState.statusLabel ?: speakStrings.connectingLabel
+                        SpeakCallConnectionState.Live -> uiState.statusLabel
+                        SpeakCallConnectionState.Error -> uiState.errorMessage ?: "Koneksi gagal"
+                        SpeakCallConnectionState.Idle -> null
+                    }
+                    if (!liveStatusText.isNullOrBlank()) {
+                        val isErrorState = uiState.connectionState == SpeakCallConnectionState.Error
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isErrorState) {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f)
+                            } else {
+                                appColors.card.copy(alpha = 0.84f)
+                            },
+                            border = cardBorder,
+                            modifier = Modifier.widthIn(max = 230.dp)
                         ) {
                             Text(
-                                text = if (entry.isUser) "Kamu:" else "${activeProfile.name}:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (entry.isUser) appColors.textPrimary else appColors.accent
+                                text = liveStatusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isErrorState) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    appColors.accent
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("speak_status_indicator")
                             )
+                        }
+                    }
+                }
+
+                // Top-Right: Compact Small Circular Framing Icon Stack (Sedada / Pundak-Perut / Seluruh Badan)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    SpeakCameraFraming.entries.forEach { framing ->
+                        val selected = uiState.cameraFraming == framing
+                        val icon = when (framing) {
+                            SpeakCameraFraming.Bust -> Icons.Outlined.Face
+                            SpeakCameraFraming.WaistUp -> Icons.Outlined.Person
+                            SpeakCameraFraming.FullBody -> Icons.Outlined.AccessibilityNew
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) appColors.accent else appColors.card.copy(alpha = 0.78f),
+                            border = if (selected) null else cardBorder,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable { onSelectCameraFraming(framing) }
+                                .testTag("speak_framing_${framing.jsValue}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = framing.displayName,
+                                    tint = if (selected) appColors.onAccent else appColors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Overlay Area: Transcript / Permission Prompt + Compact Floating Call Dock
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (uiState.isSupported && !hasAudioPermission) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = appColors.card.copy(alpha = 0.90f),
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = speakStrings.micPermissionNeededTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = appColors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onRequestAudioPermission,
+                                    modifier = Modifier.testTag("speak_grant_mic_button")
+                                ) {
+                                    Text(speakStrings.grantMicPermissionButton)
+                                }
+                            }
+                        }
+                    }
+
+                    if (uiState.transcripts.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = appColors.card.copy(alpha = 0.80f),
+                            border = cardBorder,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("speak_transcript_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                uiState.transcripts.takeLast(2).forEach { entry ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Text(
+                                                text = if (entry.isUser) "Kamu:" else "${activeProfile.name}:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (entry.isUser) appColors.textPrimary else appColors.accent
+                                            )
+                                            Text(
+                                                text = entry.text,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = appColors.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (!entry.secondaryText.isNullOrBlank()) {
+                                            Text(
+                                                text = entry.secondaryText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = appColors.textMuted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 42.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Floating Compact Call Dock (inspired by video-call pill capsule)
+                    if (!uiState.isSupported) {
+                        Surface(
+                            shape = CircleShape,
+                            color = appColors.card.copy(alpha = 0.88f),
+                            border = cardBorder
+                        ) {
                             Text(
-                                text = entry.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = appColors.textPrimary,
-                                modifier = Modifier.weight(1f)
+                                text = speakStrings.unsupportedMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appColors.textMuted,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
+                        }
+                    } else if (!isCallActive) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isVrmModelReady) appColors.accent else appColors.card.copy(alpha = 0.88f),
+                            border = if (isVrmModelReady) null else cardBorder,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = isVrmModelReady) {
+                                    if (hasAudioPermission) onStartCall() else onRequestAudioPermission()
+                                }
+                                .testTag("speak_start_call_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Call,
+                                    contentDescription = "Mulai Percakapan",
+                                    tint = if (isVrmModelReady) appColors.onAccent else appColors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isVrmModelReady) "Mulai" else "Menunggu...",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isVrmModelReady) appColors.onAccent else appColors.textMuted
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = appColors.card.copy(alpha = 0.90f),
+                            border = cardBorder,
+                            shadowElevation = 8.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Compact Mute circular toggle
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (uiState.isMuted) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        appColors.progressTrack
+                                    },
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onToggleMute)
+                                        .testTag("speak_mute_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (uiState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                            contentDescription = if (uiState.isMuted) "Unmute" else "Mute",
+                                            tint = if (uiState.isMuted) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            } else {
+                                                appColors.textPrimary
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                // Compact Listen! / Done floating pill
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (uiState.isListeningHold) {
+                                        appColors.accent
+                                    } else {
+                                        appColors.progressTrack
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onToggleListen)
+                                        .testTag("speak_listen_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = if (uiState.isListeningHold) "Done" else "Listen!",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (uiState.isListeningHold) {
+                                                appColors.onAccent
+                                            } else {
+                                                appColors.textPrimary
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Compact End Call circular red button
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onStopCall)
+                                        .testTag("speak_end_call_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CallEnd,
+                                            contentDescription = "Akhiri Percakapan",
+                                            tint = MaterialTheme.colorScheme.onError,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-
-        // Call Action Controls
-        if (!uiState.isSupported) {
-            Text(
-                text = speakStrings.unsupportedMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = appColors.textMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else if (!isCallActive) {
-            Button(
-                onClick = {
-                    if (hasAudioPermission) onStartCall() else onRequestAudioPermission()
-                },
-                enabled = isVrmModelReady,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = appColors.accent,
-                    contentColor = appColors.onAccent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("speak_start_call_button")
-            ) {
-                Icon(Icons.Default.Call, contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = if (isVrmModelReady) "Mulai Percakapan" else "Menunggu Karakter VRM...",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        } else {
-            // Only Mute, Listen!/Done, and Stop buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onToggleMute,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("speak_mute_button")
-                ) {
-                    Icon(
-                        imageVector = if (uiState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = if (uiState.isMuted) "Unmute" else "Mute",
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
-                }
-
-                Button(
-                    onClick = onToggleListen,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (uiState.isListeningHold) MaterialTheme.colorScheme.primary else appColors.progressTrack,
-                        contentColor = if (uiState.isListeningHold) appColors.onAccent else appColors.textPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("speak_listen_button")
-                ) {
-                    Text(
-                        text = if (uiState.isListeningHold) "Done" else "Listen!",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-
-                Button(
-                    onClick = onStopCall,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("speak_end_call_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = "Stop",
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
     }
 }
 

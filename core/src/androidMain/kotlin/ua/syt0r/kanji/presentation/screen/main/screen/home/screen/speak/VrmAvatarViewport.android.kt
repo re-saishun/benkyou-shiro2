@@ -58,12 +58,14 @@ actual fun VrmAvatarViewport(
     isCallLive: Boolean,
     onModelLoaded: () -> Unit,
     onModelError: (String) -> Unit,
+    onCharacterTouched: (String) -> Unit,
     modifier: Modifier
 ) {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val currentOnLoaded by rememberUpdatedState(onModelLoaded)
     val currentOnError by rememberUpdatedState(onModelError)
+    val currentOnTouched by rememberUpdatedState(onCharacterTouched)
     val holder = remember { VrmWebViewStateHolder() }
 
     var engineReady by remember { mutableStateOf(false) }
@@ -104,6 +106,13 @@ actual fun VrmAvatarViewport(
                     currentOnError(err)
                 }
             }
+
+            @JavascriptInterface
+            fun onCharacterTouched(region: String?) {
+                mainHandler.post {
+                    currentOnTouched(region ?: "body")
+                }
+            }
         }
     }
 
@@ -115,6 +124,16 @@ actual fun VrmAvatarViewport(
             )
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.TRANSPARENT)
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE,
+                    android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+                false
+            }
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -448,7 +467,149 @@ private val VRM_VIEWER_HTML = """
 
     let nextBlinkTime = 2.0;
     let blinkProgress = -1;
+    let baseSceneRotY = 0;
     const clock = new THREE.Clock();
+
+    const touchCtrl = {
+      targetYaw: 0,
+      currentYaw: 0,
+      targetPanX: 0,
+      currentPanX: 0,
+      targetPanY: 0,
+      currentPanY: 0,
+      targetZoom: 1.0,
+      currentZoom: 1.0,
+      reactionType: 'none',
+      reactionTimer: 0,
+      reactionDuration: 1.5
+    };
+
+    (function setupTouchGestures() {
+      const canvas = renderer.domElement;
+      let activeMode = 'none'; // 'one', 'two'
+      let startX = 0, startY = 0, lastX = 0, lastY = 0;
+      let startTime = 0, movedDist = 0, lastTapTime = 0;
+      let prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
+
+      function touchDist(t0, t1) {
+        const dx = t1.clientX - t0.clientX;
+        const dy = t1.clientY - t0.clientY;
+        return Math.hypot(dx, dy);
+      }
+
+      function triggerTapReaction(clientY) {
+        const h = safeHeight();
+        const relY = clientY / Math.max(h, 1);
+        let type = 'wave';
+        let dur = 1.75;
+        if (relY < 0.38) {
+          type = 'headpat';
+          dur = 1.55;
+        } else if (relY > 0.70) {
+          type = 'bow';
+          dur = 1.35;
+        }
+        touchCtrl.reactionType = type;
+        touchCtrl.reactionDuration = dur;
+        touchCtrl.reactionTimer = dur;
+        if (window.ShiroVrmBridge && window.ShiroVrmBridge.onCharacterTouched) {
+          window.ShiroVrmBridge.onCharacterTouched(type);
+        }
+      }
+
+      function resetView() {
+        touchCtrl.targetYaw = 0;
+        touchCtrl.targetPanX = 0;
+        touchCtrl.targetPanY = 0;
+        touchCtrl.targetZoom = 1.0;
+      }
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (!currentVrm) return;
+        e.preventDefault();
+        if (e.touches.length === 1) {
+          activeMode = 'one';
+          const t = e.touches[0];
+          startX = lastX = t.clientX;
+          startY = lastY = t.clientY;
+          startTime = performance.now();
+          movedDist = 0;
+        } else if (e.touches.length >= 2) {
+          activeMode = 'two';
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          prevPinchDist = touchDist(t0, t1);
+          prevMidX = (t0.clientX + t1.clientX) * 0.5;
+          prevMidY = (t0.clientY + t1.clientY) * 0.5;
+          movedDist = 999;
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (!currentVrm) return;
+        e.preventDefault();
+        if (e.touches.length === 1 && activeMode === 'one') {
+          const t = e.touches[0];
+          const dx = t.clientX - lastX;
+          const dy = t.clientY - lastY;
+          movedDist += Math.hypot(dx, dy);
+          lastX = t.clientX;
+          lastY = t.clientY;
+
+          // 1-finger drag rotates character horizontally & slides vertical framing smoothly
+          touchCtrl.targetYaw += dx * 0.011;
+          touchCtrl.targetPanY = THREE.MathUtils.clamp(touchCtrl.targetPanY - dy * 0.0018, -0.45, 0.45);
+        } else if (e.touches.length >= 2) {
+          activeMode = 'two';
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const dist = touchDist(t0, t1);
+          const midX = (t0.clientX + t1.clientX) * 0.5;
+          const midY = (t0.clientY + t1.clientY) * 0.5;
+
+          if (prevPinchDist > 10) {
+            const scale = dist / prevPinchDist;
+            touchCtrl.targetZoom = THREE.MathUtils.clamp(touchCtrl.targetZoom * scale, 0.60, 1.85);
+          }
+          const mdx = midX - prevMidX;
+          const mdy = midY - prevMidY;
+          touchCtrl.targetPanX = THREE.MathUtils.clamp(touchCtrl.targetPanX + mdx * 0.0022, -0.45, 0.45);
+          touchCtrl.targetPanY = THREE.MathUtils.clamp(touchCtrl.targetPanY - mdy * 0.0022, -0.45, 0.45);
+
+          prevPinchDist = dist;
+          prevMidX = midX;
+          prevMidY = midY;
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', (e) => {
+        if (!currentVrm) return;
+        if (e.touches.length === 0 && activeMode === 'one') {
+          const dt = performance.now() - startTime;
+          if (movedDist < 16 && dt < 320) {
+            const now = performance.now();
+            if (now - lastTapTime < 280) {
+              resetView();
+              lastTapTime = 0;
+            } else {
+              lastTapTime = now;
+              triggerTapReaction(lastY);
+            }
+          }
+          activeMode = 'none';
+        } else if (e.touches.length === 1) {
+          activeMode = 'one';
+          lastX = e.touches[0].clientX;
+          lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 0) {
+          activeMode = 'none';
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchcancel', () => {
+        activeMode = 'none';
+      });
+    })();
 
     function safeSetExpr(name, value) {
       if (!currentVrm || !currentVrm.expressionManager) return;
@@ -679,7 +840,19 @@ private val VRM_VIEWER_HTML = """
             }
             if (vrm.meta?.metaVersion === '0') {
               VRMUtils.rotateVRM0(vrm);
+              baseSceneRotY = Math.PI;
+            } else {
+              baseSceneRotY = 0;
             }
+            touchCtrl.targetYaw = 0;
+            touchCtrl.currentYaw = 0;
+            touchCtrl.targetPanX = 0;
+            touchCtrl.currentPanX = 0;
+            touchCtrl.targetPanY = 0;
+            touchCtrl.currentPanY = 0;
+            touchCtrl.targetZoom = 1.0;
+            touchCtrl.currentZoom = 1.0;
+            touchCtrl.reactionTimer = 0;
 
             vrm.scene.traverse((obj) => {
               obj.frustumCulled = false;
@@ -710,6 +883,10 @@ private val VRM_VIEWER_HTML = """
     };
 
     window.__realSetCameraFraming = function(framing) {
+      touchCtrl.targetPanX = 0;
+      touchCtrl.targetPanY = 0;
+      touchCtrl.targetZoom = 1.0;
+      touchCtrl.targetYaw = 0;
       applyCameraFraming(framing, false);
     };
 
@@ -738,11 +915,39 @@ private val VRM_VIEWER_HTML = """
       const delta = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
 
-      camera.position.lerp(targetCameraPos, Math.min(1, delta * 6.5));
-      currentLookAt.lerp(targetLookAt, Math.min(1, delta * 6.5));
+      const touchLerp = Math.min(1, delta * 10.0);
+      touchCtrl.currentYaw = THREE.MathUtils.lerp(touchCtrl.currentYaw, touchCtrl.targetYaw, touchLerp);
+      touchCtrl.currentPanX = THREE.MathUtils.lerp(touchCtrl.currentPanX, touchCtrl.targetPanX, touchLerp);
+      touchCtrl.currentPanY = THREE.MathUtils.lerp(touchCtrl.currentPanY, touchCtrl.targetPanY, touchLerp);
+      touchCtrl.currentZoom = THREE.MathUtils.lerp(touchCtrl.currentZoom, touchCtrl.targetZoom, touchLerp);
+
+      let reactEnv = 0;
+      let reactType = 'none';
+      if (touchCtrl.reactionTimer > 0) {
+        touchCtrl.reactionTimer = Math.max(0, touchCtrl.reactionTimer - delta);
+        const progress = 1.0 - (touchCtrl.reactionTimer / Math.max(touchCtrl.reactionDuration, 0.1));
+        reactEnv = Math.pow(Math.sin(THREE.MathUtils.clamp(progress, 0, 1) * Math.PI), 0.72);
+        reactType = touchCtrl.reactionType;
+      }
+
+      const zoomOffsetZ = (targetCameraPos.z - targetLookAt.z) / Math.max(touchCtrl.currentZoom, 0.5);
+      const desiredCam = new THREE.Vector3(
+        targetCameraPos.x - touchCtrl.currentPanX,
+        targetCameraPos.y - touchCtrl.currentPanY,
+        targetLookAt.z + zoomOffsetZ
+      );
+      const desiredLook = new THREE.Vector3(
+        targetLookAt.x - touchCtrl.currentPanX,
+        targetLookAt.y - touchCtrl.currentPanY,
+        targetLookAt.z
+      );
+
+      camera.position.lerp(desiredCam, Math.min(1, delta * 8.0));
+      currentLookAt.lerp(desiredLook, Math.min(1, delta * 8.0));
       camera.lookAt(currentLookAt);
 
       if (currentVrm) {
+        currentVrm.scene.rotation.y = baseSceneRotY + touchCtrl.currentYaw;
         const humanoid = currentVrm.humanoid;
         const moodNorm = THREE.MathUtils.clamp(avatarState.mood / 10.0, -1, 1);
         const emo = avatarState.emotion;
@@ -797,6 +1002,18 @@ private val VRM_VIEWER_HTML = """
 
         if (avatarState.isSpeaking && tgtHappy > 0.45) {
           tgtHappy = 0.45;
+        }
+
+        if (reactEnv > 0.01) {
+          if (reactType === 'headpat') {
+            tgtHappy = Math.max(tgtHappy, 0.85 * reactEnv);
+            tgtRelaxed = Math.max(tgtRelaxed, 0.50 * reactEnv);
+          } else if (reactType === 'wave') {
+            tgtHappy = Math.max(tgtHappy, 0.75 * reactEnv);
+          } else if (reactType === 'bow') {
+            tgtSurprised = Math.max(tgtSurprised, 0.35 * reactEnv);
+            tgtHappy = Math.max(tgtHappy, 0.55 * reactEnv);
+          }
         }
 
         const exprSpeed = Math.min(1, delta * 6.0);
@@ -861,6 +1078,9 @@ private val VRM_VIEWER_HTML = """
         let spinePitch = breath * 0.018 + lb * 0.045 - sb * 0.02;
         if (emo === 'sad') spinePitch += 0.05;
         if (emo === 'surprised') spinePitch -= 0.04;
+        if (reactEnv > 0.01 && reactType === 'bow') {
+          spinePitch += 0.16 * reactEnv;
+        }
 
         if (spine) {
           spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, spinePitch, Math.min(1, delta * 5.5));
@@ -868,7 +1088,6 @@ private val VRM_VIEWER_HTML = """
           spine.rotation.y = THREE.MathUtils.lerp(spine.rotation.y, Math.sin(t * 0.7) * 0.03 + sb * Math.sin(t * 1.6) * 0.04 * speakEnergy, Math.min(1, delta * 5));
         }
 
-        const chestNode = upperChest || chest;
         if (chest) {
           const chestPitch = breath * 0.022 + sb * Math.sin(t * 4.8) * 0.025 * speakEnergy;
           chest.rotation.x = THREE.MathUtils.lerp(chest.rotation.x, chestPitch, Math.min(1, delta * 6));
@@ -905,6 +1124,17 @@ private val VRM_VIEWER_HTML = """
         if (lb > 0.02) {
           headPitch += lb * (0.04 + Math.max(0, Math.sin(t * 2.9)) * 0.055);
           headRoll += lb * 0.045;
+        }
+        if (reactEnv > 0.01) {
+          if (reactType === 'headpat') {
+            headRoll += 0.20 * reactEnv;
+            headPitch -= 0.08 * reactEnv;
+          } else if (reactType === 'wave') {
+            headRoll -= 0.10 * reactEnv;
+            headYaw += 0.08 * reactEnv;
+          } else if (reactType === 'bow') {
+            headPitch += 0.22 * reactEnv;
+          }
         }
 
         if (neck) {
@@ -1014,6 +1244,29 @@ private val VRM_VIEWER_HTML = """
           // Subtle shoulder lift on stressed phrases
           tgtRShoulderZ -= sb * rDown * 0.045 * rEmphasis;
           tgtLShoulderZ -= sb * lDown * 0.035 * lEmphasis;
+        }
+
+        // Touch reaction limb choreography (headpat / friendly wave / bow)
+        if (reactEnv > 0.01) {
+          if (reactType === 'wave') {
+            // Raise right arm into a lively wave gesture!
+            tgtRUpperZ = THREE.MathUtils.lerp(tgtRUpperZ, rDown * 0.28, reactEnv);
+            tgtRUpperX = THREE.MathUtils.lerp(tgtRUpperX, rFwd * 0.35, reactEnv);
+            tgtRLowerY = THREE.MathUtils.lerp(tgtRLowerY, rElb * 1.15, reactEnv);
+            tgtRHandZ += rDown * Math.sin(t * 11.5) * 0.36 * reactEnv;
+            tgtRShoulderZ -= rDown * 0.08 * reactEnv;
+          } else if (reactType === 'headpat') {
+            // Happy lifted shoulders & soft open hands
+            tgtRShoulderZ -= rDown * 0.07 * reactEnv;
+            tgtLShoulderZ -= lDown * 0.07 * reactEnv;
+            tgtRLowerY = THREE.MathUtils.lerp(tgtRLowerY, rElb * 0.65, reactEnv);
+            tgtLLowerY = THREE.MathUtils.lerp(tgtLLowerY, lElb * 0.65, reactEnv);
+          } else if (reactType === 'bow') {
+            tgtRUpperX += rFwd * 0.14 * reactEnv;
+            tgtLUpperX += lFwd * 0.14 * reactEnv;
+            tgtRLowerY = THREE.MathUtils.lerp(tgtRLowerY, rElb * 0.50, reactEnv);
+            tgtLLowerY = THREE.MathUtils.lerp(tgtLLowerY, lElb * 0.50, reactEnv);
+          }
         }
 
         // Smoothly interpolate all upper-body limb targets

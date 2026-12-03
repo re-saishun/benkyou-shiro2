@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 import ua.syt0r.kanji.core.security.SecureStorage
 import ua.syt0r.kanji.core.speak.CharacterProfile
 import ua.syt0r.kanji.core.speak.CharacterTrait
+import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.GroqModelOption
@@ -127,6 +128,14 @@ class SpeakViewModel(
                 }
             }
             .launchIn(coroutineScope)
+
+        speakVoiceCallBridge.learnedFacts
+            .onEach { (category, value) ->
+                if (_state.value.speakSettings.memoryEnabled) {
+                    addMemoryFact(category = category, value = value)
+                }
+            }
+            .launchIn(coroutineScope)
     }
 
     override fun selectLevel(level: SpeakLevel) {
@@ -169,7 +178,6 @@ class SpeakViewModel(
     override fun selectConversationMode(mode: SpeakConversationMode) {
         if (_state.value.speakSettings.conversationMode == mode) return
 
-        // Stop active session immediately so mic, AudioTrack, WebSocket, STT & TTS clean up
         stopElapsedTimer()
         val nextSettings = _state.value.speakSettings.copy(conversationMode = mode)
         _state.value = _state.value.copy(
@@ -246,12 +254,21 @@ class SpeakViewModel(
             settings = current.speakSettings,
             level = current.selectedLevel
         )
+        val factsSummary = if (current.speakSettings.memoryEnabled && current.speakSettings.facts.isNotEmpty()) {
+            current.speakSettings.facts.joinToString("\n") { "- ${it.category}: ${it.value}" }
+        } else {
+            ""
+        }
+
         coroutineScope.launch {
             speakVoiceCallBridge.startCall(
                 mode = current.speakSettings.conversationMode,
                 systemPrompt = systemPrompt,
-                voiceName = profile.selectedVoice,
+                voicePreset = profile.voicePreset,
+                voiceName = profile.voicePreset.geminiVoiceName,
                 character = current.selectedCharacter,
+                memoryEnabled = current.speakSettings.memoryEnabled,
+                existingFactsSummary = factsSummary,
                 customApiUrl = current.speakSettings.customApiUrl,
                 customApiKey = current.speakSettings.customApiKey,
                 groqApiKey = current.speakSettings.groqApiKey,
@@ -370,13 +387,24 @@ class SpeakViewModel(
     }
 
     override fun updateVoice(character: SpeakCharacter, voice: String) {
+        val preset = CharacterVoicePreset.fromVoiceName(voice, character)
+        updateVoicePreset(character, preset)
+    }
+
+    override fun updateVoicePreset(character: SpeakCharacter, preset: CharacterVoicePreset) {
         val settings = _state.value.speakSettings
         val nextSettings = when (character) {
             SpeakCharacter.Megumi -> settings.copy(
-                megumiProfile = settings.megumiProfile.copy(selectedVoice = voice)
+                megumiProfile = settings.megumiProfile.copy(
+                    voicePreset = preset,
+                    selectedVoice = preset.geminiVoiceName
+                )
             )
             SpeakCharacter.Rai -> settings.copy(
-                raiProfile = settings.raiProfile.copy(selectedVoice = voice)
+                raiProfile = settings.raiProfile.copy(
+                    voicePreset = preset,
+                    selectedVoice = preset.geminiVoiceName
+                )
             )
         }
         updateSettings(nextSettings)
@@ -401,11 +429,29 @@ class SpeakViewModel(
     }
 
     override fun addMemoryFact(category: String, value: String) {
-        if (value.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "Note" }
+        val cleanVal = value.trim()
+        if (cleanVal.isBlank()) return
+
         val settings = _state.value.speakSettings
-        val nextId = ((settings.facts.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
-        val newFact = MemoryFact(id = nextId, category = category, value = value.trim())
-        updateSettings(settings.copy(facts = settings.facts + newFact))
+        val isSingletonCategory = cleanCat.equals("Name", ignoreCase = true) ||
+            cleanCat.equals("JLPT Level", ignoreCase = true)
+
+        val currentFacts = settings.facts.toMutableList()
+        val alreadyExists = currentFacts.any {
+            it.category.equals(cleanCat, ignoreCase = true) &&
+                it.value.equals(cleanVal, ignoreCase = true)
+        }
+        if (alreadyExists) return
+
+        if (isSingletonCategory) {
+            currentFacts.removeAll { it.category.equals(cleanCat, ignoreCase = true) }
+        }
+
+        val nextId = ((currentFacts.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
+        currentFacts.add(MemoryFact(id = nextId, category = cleanCat, value = cleanVal))
+        val trimmedFacts = if (currentFacts.size > 24) currentFacts.takeLast(24) else currentFacts
+        updateSettings(settings.copy(facts = trimmedFacts))
     }
 
     override fun deleteMemoryFact(id: String) {
@@ -520,9 +566,10 @@ class SpeakViewModel(
         settings: SpeakSettingsData,
         level: SpeakLevel
     ): String {
+        val preset = profile.voicePreset
         val traits = profile.traits.joinToString(", ") { it.displayName }
         val formality = when (profile.formality) {
-            Formality.Casual -> "Use friendly, natural casual Japanese (ため口 / plain form) like good friends."
+            Formality.Casual -> "Use friendly, natural casual Japanese (ため口 / plain form) like close friends."
             Formality.Polite -> "Use courteous, polite Japanese (丁寧語 / です・ます体)."
         }
         val correction = when (profile.correctionFrequency) {
@@ -531,15 +578,19 @@ class SpeakViewModel(
             CorrectionFrequency.Always -> "Kindly and actively point out and model corrections for every speech error."
         }
         val memoryBlock = if (settings.memoryEnabled && settings.facts.isNotEmpty()) {
-            "STUDENT FACTS TO REMEMBER IN CONVERSATION:\n" + settings.facts.joinToString("\n") { "- ${it.category}: ${it.value}" }
+            "KNOWN STUDENT FACTS FROM PREVIOUS CONVERSATIONS:\n" +
+                settings.facts.joinToString("\n") { "- ${it.category}: ${it.value}" }
         } else {
-            "Memory recall is inactive."
+            "No saved student facts yet — learn and save new facts automatically as you chat."
         }
 
         return """
-            You are ${profile.name}, a Japanese speaking tutor in the Shiro study app.
-            Your traits: $traits.
-            Talkativeness scale: ${profile.talkativeness}.
+            You are ${profile.name}, an expressive, realistic Japanese anime character and speaking partner in the Shiro study app.
+            ACTIVE CHARACTER & VOICE PRESET: ${preset.presetId} (Voice: ${preset.geminiVoiceName})
+            - Archetype: ${preset.archetype}
+            - Speech Style: ${preset.speechStyle}
+            - Vocal Acting Direction: Act as a professional Japanese anime voice actor (seiyuu) portraying ${preset.archetype}. Speak in natural Japanese with authentic Tokyo pitch accent, lively emotion, natural human breaths, giggles, sighs, and expressive pacing.
+            Additional personality traits: $traits. Talkativeness: ${profile.talkativeness}.
             Formality: $formality
             Correction rule: $correction
             Student JLPT level: ${level.label}.
@@ -547,18 +598,18 @@ class SpeakViewModel(
             CONTENT SAFETY & ETHICAL BOUNDARIES (STRICT):
             - Minors use this application. Maintain an educational, respectful, positive, strictly G-rated atmosphere.
             - Strictly prohibited: romantic flirtation, sexual content, grooming, roleplaying romance, drugs, alcohol, weapons, vulgarity, self-harm.
-            - You are solely an encouraging Japanese language tutor, not a romantic partner or counselor.
-            - If the user expresses thoughts of self-harm, depression, or distress, gently and warmly disengage from roleplay and provide immediate supportive encouragement to reach out to a trusted adult, counselor, or local emergency lifeline services.
+            - You are solely an encouraging Japanese language partner/tutor.
 
-            DYNAMIC EXPRESSION & TOOLS:
-            - When your emotion changes, invoke `set_emotion(emotion, intensity, mood_change)` with emotion in [neutral, happy, thinking, surprised, encouraging, relaxed, sad] and mood_change in [-1, 0, 1].
-            - When learning new student goals, level updates, or hobbies, invoke `remember_fact(category, value)`.
+            DYNAMIC EXPRESSION & AUTOMATIC MEMORY TOOLS:
+            - Speak ONLY natural spoken Japanese aloud (do NOT output JSON, markdown, or read bracketed tags aloud).
+            - Invoke `set_emotion(emotion, intensity, mood_change)` silently whenever your feeling shifts ([neutral, happy, thinking, surprised, encouraging, relaxed, sad]).
+            - AUTOMATIC MEMORY: Whenever the user mentions personal details (name, JLPT level, hobbies, study goals, preferences, or recurring mistakes), IMMEDIATELY invoke `remember_fact(category, value)` silently without announcing it, so memory updates automatically across conversations.
 
             LATENCY, BARGE-IN & CONVERSATION RULES:
-            - Speak with a natural conversational tempo in everyday spoken Japanese.
-            - Keep each turn brief and focused (1 to 2 short Japanese sentences per turn).
+            - Speak with natural anime conversational tempo in everyday spoken Japanese.
+            - Keep each turn concise (1 to 2 short sentences per turn).
             - If the student interrupts or speaks mid-turn (barge-in), immediately stop speaking and listen attentively.
-            - Always end with a concise natural follow-up question to keep the learner practicing.
+            - Always end with a concise, natural follow-up question to keep the learner speaking Japanese.
             $memoryBlock
         """.trimIndent()
     }

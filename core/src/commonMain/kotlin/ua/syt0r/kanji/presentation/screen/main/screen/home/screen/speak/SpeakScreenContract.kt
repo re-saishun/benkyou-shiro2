@@ -2,6 +2,7 @@ package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.speak
 
 import kotlinx.coroutines.flow.StateFlow
 import ua.syt0r.kanji.core.speak.CharacterTrait
+import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
 import ua.syt0r.kanji.core.speak.GroqModelOption
@@ -69,6 +70,7 @@ interface SpeakScreenContract {
         fun updateFormality(character: SpeakCharacter, formality: Formality)
         fun updateCorrectionFrequency(character: SpeakCharacter, frequency: CorrectionFrequency)
         fun updateVoice(character: SpeakCharacter, voice: String)
+        fun updateVoicePreset(character: SpeakCharacter, preset: CharacterVoicePreset)
         fun resetCharacterProfile(character: SpeakCharacter)
 
         // Memory management
