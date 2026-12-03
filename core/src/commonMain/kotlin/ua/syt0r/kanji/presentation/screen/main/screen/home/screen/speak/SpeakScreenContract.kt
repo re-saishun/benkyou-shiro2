@@ -4,10 +4,13 @@ import kotlinx.coroutines.flow.StateFlow
 import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
+import ua.syt0r.kanji.core.speak.GroqModelOption
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
+import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.SpeakSettingsData
+import ua.syt0r.kanji.core.speak.SpeakTranscriptMessage
 import ua.syt0r.kanji.core.speak.VrmManagerState
 
 enum class SpeakLevel(val label: String, val levelName: String) {
@@ -35,7 +38,9 @@ data class SpeakUiState(
     val audioVolume: Float = 0f,
     val isSpeaking: Boolean = false,
     val detectedEmotion: String = "neutral",
-    val currentMood: Int = 0
+    val currentMood: Int = 0,
+    val statusLabel: String? = null,
+    val transcripts: List<SpeakTranscriptMessage> = emptyList()
 )
 
 interface SpeakScreenContract {
@@ -45,6 +50,7 @@ interface SpeakScreenContract {
         fun selectLevel(level: SpeakLevel)
         fun selectCharacter(character: SpeakCharacter)
         fun selectCameraFraming(framing: SpeakCameraFraming)
+        fun selectConversationMode(mode: SpeakConversationMode)
         fun checkVrmModels()
         fun downloadMissingVrmModels()
         fun retryActiveVrmModel()
@@ -71,8 +77,9 @@ interface SpeakScreenContract {
         fun deleteMemoryFact(id: String)
         fun clearAllMemories()
 
-        // Custom API settings
+        // Custom API & Groq settings
         fun updateCustomApi(url: String, key: String)
+        fun updateGroqSettings(apiKey: String, model: GroqModelOption)
     }
 
 }

@@ -24,10 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,15 +69,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
+import ua.syt0r.kanji.core.speak.GroqModelOption
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
+import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.VrmModelStatus
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
@@ -102,6 +110,7 @@ fun SpeakScreen(
         onSelectLevel = viewModel::selectLevel,
         onSelectCharacter = viewModel::selectCharacter,
         onSelectCameraFraming = viewModel::selectCameraFraming,
+        onSelectConversationMode = viewModel::selectConversationMode,
         onCheckVrmModels = viewModel::checkVrmModels,
         onDownloadMissingModels = viewModel::downloadMissingVrmModels,
         onRetryActiveVrm = viewModel::retryActiveVrmModel,
@@ -123,7 +132,8 @@ fun SpeakScreen(
         onAddMemoryFact = viewModel::addMemoryFact,
         onDeleteMemoryFact = viewModel::deleteMemoryFact,
         onClearAllMemories = viewModel::clearAllMemories,
-        onUpdateCustomApi = viewModel::updateCustomApi
+        onUpdateCustomApi = viewModel::updateCustomApi,
+        onUpdateGroqSettings = viewModel::updateGroqSettings
     )
 }
 
@@ -136,6 +146,7 @@ fun SpeakScreenUI(
     onSelectLevel: (SpeakLevel) -> Unit,
     onSelectCharacter: (SpeakCharacter) -> Unit,
     onSelectCameraFraming: (SpeakCameraFraming) -> Unit,
+    onSelectConversationMode: (SpeakConversationMode) -> Unit,
     onCheckVrmModels: () -> Unit,
     onDownloadMissingModels: () -> Unit,
     onRetryActiveVrm: () -> Unit,
@@ -157,7 +168,8 @@ fun SpeakScreenUI(
     onAddMemoryFact: (String, String) -> Unit,
     onDeleteMemoryFact: (String) -> Unit,
     onClearAllMemories: () -> Unit,
-    onUpdateCustomApi: (String, String) -> Unit
+    onUpdateCustomApi: (String, String) -> Unit,
+    onUpdateGroqSettings: (String, GroqModelOption) -> Unit
 ) {
     val uiState = state.value
     val appColors = MaterialTheme.appColors
@@ -199,6 +211,55 @@ fun SpeakScreenUI(
                 }
             },
             content = {
+                // Mode Switcher at top of Speak Settings
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = appColors.card,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Mode Percakapan",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = appColors.textPrimary
+                            )
+                            Text(
+                                text = uiState.speakSettings.conversationMode.shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = appColors.accent
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SpeakConversationMode.entries.forEach { mode ->
+                                val isModeSelected = uiState.speakSettings.conversationMode == mode
+                                SelectablePill(
+                                    label = mode.displayName,
+                                    selected = isModeSelected,
+                                    enabled = true,
+                                    onClick = { onSelectConversationMode(mode) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("speak_mode_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -568,6 +629,129 @@ fun SpeakScreenUI(
                         var tempKey by remember(uiState.speakSettings.customApiKey) {
                             mutableStateOf(uiState.speakSettings.customApiKey)
                         }
+                        var tempGroqKey by remember(uiState.speakSettings.groqApiKey) {
+                            mutableStateOf(uiState.speakSettings.groqApiKey)
+                        }
+                        var selectedGroqModel by remember(uiState.speakSettings.groqModel) {
+                            mutableStateOf(uiState.speakSettings.groqModel)
+                        }
+                        var groqDropdownExpanded by remember { mutableStateOf(false) }
+
+                        Text(
+                            text = "Mode Hybrid Cepat (Groq)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = appColors.accent
+                        )
+                        Spacer(Modifier.height(6.dp))
+
+                        OutlinedTextField(
+                            value = tempGroqKey,
+                            onValueChange = {
+                                tempGroqKey = it
+                                onUpdateGroqSettings(it, selectedGroqModel)
+                            },
+                            label = { Text("Groq API Key (gsk_...)") },
+                            placeholder = { Text("gsk_...") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("speak_groq_api_key_input")
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Text(
+                            text = "Model Groq",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = appColors.textPrimary
+                        )
+                        Spacer(Modifier.height(4.dp))
+
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = appColors.card,
+                                border = cardBorder,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { groqDropdownExpanded = true }
+                                    .testTag("speak_groq_model_dropdown")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = selectedGroqModel.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = appColors.textPrimary
+                                        )
+                                        Text(
+                                            text = selectedGroqModel.description,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = appColors.textMuted
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Pilih Model Groq",
+                                        tint = appColors.textPrimary
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = groqDropdownExpanded,
+                                onDismissRequest = { groqDropdownExpanded = false }
+                            ) {
+                                GroqModelOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = option.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (option == selectedGroqModel) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                                Text(
+                                                    text = option.description,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = appColors.textMuted
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedGroqModel = option
+                                            groqDropdownExpanded = false
+                                            onUpdateGroqSettings(tempGroqKey, option)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = appColors.progressTrack,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        Text(
+                            text = "Mode Live (Gemini Optimal)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = appColors.textPrimary
+                        )
+                        Spacer(Modifier.height(6.dp))
 
                         OutlinedTextField(
                             value = tempUrl,
@@ -575,7 +759,7 @@ fun SpeakScreenUI(
                                 tempUrl = it
                                 onUpdateCustomApi(it, tempKey)
                             },
-                            label = { Text("Endpoint") },
+                            label = { Text("Endpoint (Opsional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("speak_api_endpoint_input")
                         )
@@ -588,7 +772,8 @@ fun SpeakScreenUI(
                                 tempKey = it
                                 onUpdateCustomApi(tempUrl, it)
                             },
-                            label = { Text("API Key (Gemini)") },
+                            label = { Text("API Key (Gemini Opsional)") },
+                            visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("speak_api_key_input")
                         )
@@ -734,12 +919,51 @@ fun SpeakScreenUI(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = speakStrings.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = appColors.textPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = speakStrings.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = appColors.textPrimary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = appColors.accent.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                selectedSettingsTab = SpeakSettingsTab.CustomApi
+                                showSpeakSettings = true
+                            }
+                            .testTag("speak_active_mode_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.speakSettings.conversationMode == SpeakConversationMode.HybridGroq) {
+                                    Icons.Default.Bolt
+                                } else {
+                                    Icons.Default.GraphicEq
+                                },
+                                contentDescription = null,
+                                tint = appColors.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = uiState.speakSettings.conversationMode.shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = appColors.accent
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = "Mari biasakan ngomong bahasa Jepang",
                     style = MaterialTheme.typography.bodyMedium,
@@ -980,11 +1204,11 @@ fun SpeakScreenUI(
             }
         }
 
-        // Minimal call status (no mood or emotion labels shown)
+        // Status indicator & conversation transcript (no mood or emotion labels shown)
         when (uiState.connectionState) {
             SpeakCallConnectionState.Connecting -> {
                 Text(
-                    text = speakStrings.connectingLabel,
+                    text = uiState.statusLabel ?: speakStrings.connectingLabel,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = appColors.textPrimary,
@@ -997,14 +1221,37 @@ fun SpeakScreenUI(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "${speakStrings.liveStatusLabel} • ${formatElapsedSeconds(uiState.elapsedSeconds)}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.accent
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${uiState.speakSettings.conversationMode.shortLabel} • ${formatElapsedSeconds(uiState.elapsedSeconds)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = appColors.accent
+                        )
+                        val liveActivityLabel = uiState.statusLabel
+                        if (!liveActivityLabel.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = appColors.accent.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = liveActivityLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = appColors.accent,
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("speak_status_indicator")
+                                )
+                            }
+                        }
+                    }
+
                     if (uiState.isListeningHold) {
                         Text(
                             text = "Mendengarkan... tekan Done kalau sudah selesai",
@@ -1028,6 +1275,49 @@ fun SpeakScreenUI(
             }
 
             SpeakCallConnectionState.Idle -> Unit
+        }
+
+        if (uiState.transcripts.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = appColors.card,
+                border = cardBorder,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("speak_transcript_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Transkrip Percakapan",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = appColors.textMuted
+                    )
+                    uiState.transcripts.takeLast(6).forEach { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = if (entry.isUser) "Kamu:" else "${activeProfile.name}:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (entry.isUser) appColors.textPrimary else appColors.accent
+                            )
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = appColors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Call Action Controls

@@ -423,6 +423,29 @@ private val VRM_VIEWER_HTML = """
       blink: 0
     };
 
+    let armCalib = {
+      lDownSign: -1,
+      rDownSign: 1,
+      lFwdSign: 1,
+      rFwdSign: 1,
+      lElbowSign: -1,
+      rElbowSign: 1
+    };
+
+    const poseState = {
+      speakBlend: 0,
+      listenBlend: 0,
+      hipsBaseY: 0,
+      hasHipsBaseY: false,
+      lUpperX: 0, lUpperY: 0, lUpperZ: 0,
+      rUpperX: 0, rUpperY: 0, rUpperZ: 0,
+      lLowerX: 0, lLowerY: 0, lLowerZ: 0,
+      rLowerX: 0, rLowerY: 0, rLowerZ: 0,
+      lHandX: 0, lHandY: 0, lHandZ: 0,
+      rHandX: 0, rHandY: 0, rHandZ: 0,
+      lShoulderZ: 0, rShoulderZ: 0
+    };
+
     let nextBlinkTime = 2.0;
     let blinkProgress = -1;
     const clock = new THREE.Clock();
@@ -445,6 +468,125 @@ private val VRM_VIEWER_HTML = """
       } catch (_) {
         return fallbackY;
       }
+    }
+
+    function getWorldPos(node) {
+      const v = new THREE.Vector3();
+      node.getWorldPosition(v);
+      return v;
+    }
+
+    function calibrateArmAxes(vrm) {
+      const h = vrm.humanoid;
+      const result = {
+        lDownSign: -1,
+        rDownSign: 1,
+        lFwdSign: 1,
+        rFwdSign: 1,
+        lElbowSign: -1,
+        rElbowSign: 1
+      };
+      if (!h) return result;
+
+      const hips = h.getNormalizedBoneNode('hips');
+      if (hips) {
+        poseState.hipsBaseY = hips.position.y;
+        poseState.hasHipsBaseY = Number.isFinite(hips.position.y);
+      } else {
+        poseState.hasHipsBaseY = false;
+      }
+
+      const sides = [
+        { side: 'l', upper: h.getNormalizedBoneNode('leftUpperArm'), lower: h.getNormalizedBoneNode('leftLowerArm'), hand: h.getNormalizedBoneNode('leftHand') },
+        { side: 'r', upper: h.getNormalizedBoneNode('rightUpperArm'), lower: h.getNormalizedBoneNode('rightLowerArm'), hand: h.getNormalizedBoneNode('rightHand') }
+      ];
+
+      for (const s of sides) {
+        if (!s.upper) continue;
+        const distNode = s.hand || s.lower;
+        if (distNode) {
+          // 1. Find Z rotation sign that drops arm lowest toward hips/floor
+          s.upper.rotation.set(0, 0, 1.15);
+          vrm.update(0);
+          vrm.scene.updateMatrixWorld(true);
+          const dyPos = getWorldPos(distNode).y - getWorldPos(s.upper).y;
+
+          s.upper.rotation.set(0, 0, -1.15);
+          vrm.update(0);
+          vrm.scene.updateMatrixWorld(true);
+          const dyNeg = getWorldPos(distNode).y - getWorldPos(s.upper).y;
+
+          const downSign = dyPos < dyNeg ? 1 : -1;
+          if (s.side === 'l') result.lDownSign = downSign;
+          else result.rDownSign = downSign;
+
+          // 2. With arm down, find X rotation sign that swings elbow/hand forward (+Z)
+          if (s.lower) {
+            s.upper.rotation.set(0.7, 0, downSign * 1.15);
+            vrm.update(0);
+            vrm.scene.updateMatrixWorld(true);
+            const dzPos = getWorldPos(s.lower).z - getWorldPos(s.upper).z;
+
+            s.upper.rotation.set(-0.7, 0, downSign * 1.15);
+            vrm.update(0);
+            vrm.scene.updateMatrixWorld(true);
+            const dzNeg = getWorldPos(s.lower).z - getWorldPos(s.upper).z;
+
+            const fwdSign = dzPos >= dzNeg ? 1 : -1;
+            if (s.side === 'l') result.lFwdSign = fwdSign;
+            else result.rFwdSign = fwdSign;
+          }
+
+          // 3. Find lowerArm Y rotation sign that bends elbow forward (+Z)
+          if (s.lower && s.hand) {
+            s.upper.rotation.set(0, 0, downSign * 1.18);
+            s.lower.rotation.set(0, 0.85, 0);
+            vrm.update(0);
+            vrm.scene.updateMatrixWorld(true);
+            const ezPos = getWorldPos(s.hand).z - getWorldPos(s.lower).z;
+
+            s.lower.rotation.set(0, -0.85, 0);
+            vrm.update(0);
+            vrm.scene.updateMatrixWorld(true);
+            const ezNeg = getWorldPos(s.hand).z - getWorldPos(s.lower).z;
+
+            const elbowSign = ezPos >= ezNeg ? 1 : -1;
+            if (s.side === 'l') result.lElbowSign = elbowSign;
+            else result.rElbowSign = elbowSign;
+            s.lower.rotation.set(0, 0, 0);
+          }
+        }
+        // Apply immediate natural resting pose so bounding box framing is clean
+        const dSign = s.side === 'l' ? result.lDownSign : result.rDownSign;
+        const fSign = s.side === 'l' ? result.lFwdSign : result.rFwdSign;
+        const eSign = s.side === 'l' ? result.lElbowSign : result.rElbowSign;
+        s.upper.rotation.set(fSign * 0.06, 0, dSign * 1.24);
+        if (s.lower) {
+          s.lower.rotation.set(0, eSign * 0.22, 0);
+        }
+      }
+
+      poseState.lUpperX = result.lFwdSign * 0.06;
+      poseState.lUpperY = 0;
+      poseState.lUpperZ = result.lDownSign * 1.24;
+      poseState.rUpperX = result.rFwdSign * 0.06;
+      poseState.rUpperY = 0;
+      poseState.rUpperZ = result.rDownSign * 1.24;
+      poseState.lLowerX = 0;
+      poseState.lLowerY = result.lElbowSign * 0.22;
+      poseState.lLowerZ = 0;
+      poseState.rLowerX = 0;
+      poseState.rLowerY = result.rElbowSign * 0.22;
+      poseState.rLowerZ = 0;
+      poseState.lHandX = 0; poseState.lHandY = 0; poseState.lHandZ = 0;
+      poseState.rHandX = 0; poseState.rHandY = 0; poseState.rHandZ = 0;
+      poseState.lShoulderZ = 0; poseState.rShoulderZ = 0;
+      poseState.speakBlend = 0;
+      poseState.listenBlend = 0;
+
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
+      return result;
     }
 
     function applyCameraFraming(framing, immediate = false) {
@@ -545,7 +687,7 @@ private val VRM_VIEWER_HTML = """
 
             currentVrm = vrm;
             scene.add(vrm.scene);
-            vrm.update(0);
+            armCalib = calibrateArmAxes(vrm);
             handleResize();
             applyCameraFraming(currentFraming, true);
 
@@ -623,8 +765,8 @@ private val VRM_VIEWER_HTML = """
         safeSetExpr('blink', smoothExpr.blink);
 
         // 2. Lip sync driven by live audio volume (mouth closes cleanly when not speaking)
-        const targetAa = avatarState.isSpeaking ? THREE.MathUtils.clamp(avatarState.volume * 1.15, 0.05, 0.92) : 0;
-        const targetOh = avatarState.isSpeaking ? THREE.MathUtils.clamp(Math.sin(t * 14.0) * 0.14 * avatarState.volume, 0, 0.25) : 0;
+        const targetAa = avatarState.isSpeaking ? THREE.MathUtils.clamp(avatarState.volume * 1.15, 0.08, 0.92) : 0;
+        const targetOh = avatarState.isSpeaking ? THREE.MathUtils.clamp(Math.sin(t * 14.0) * 0.16 * avatarState.volume, 0, 0.28) : 0;
         smoothExpr.aa = THREE.MathUtils.lerp(smoothExpr.aa, targetAa, Math.min(1, delta * 18));
         smoothExpr.oh = THREE.MathUtils.lerp(smoothExpr.oh, targetOh, Math.min(1, delta * 15));
         safeSetExpr('aa', smoothExpr.aa);
@@ -670,82 +812,239 @@ private val VRM_VIEWER_HTML = """
         safeSetExpr('angry', smoothExpr.angry);
         safeSetExpr('surprised', smoothExpr.surprised);
 
-        // 4. Realistic posture, relaxed arms & emotion-aware head/body motion
-        const chest = humanoid?.getNormalizedBoneNode('chest');
+        // 4. Expressive full upper-body, calibrated arms, hands, shoulders & head choreography
+        const hips = humanoid?.getNormalizedBoneNode('hips');
         const spine = humanoid?.getNormalizedBoneNode('spine');
+        const chest = humanoid?.getNormalizedBoneNode('chest');
+        const upperChest = humanoid?.getNormalizedBoneNode('upperChest');
         const neck = humanoid?.getNormalizedBoneNode('neck');
         const head = humanoid?.getNormalizedBoneNode('head');
+        const lShoulder = humanoid?.getNormalizedBoneNode('leftShoulder');
+        const rShoulder = humanoid?.getNormalizedBoneNode('rightShoulder');
         const lUpper = humanoid?.getNormalizedBoneNode('leftUpperArm');
         const rUpper = humanoid?.getNormalizedBoneNode('rightUpperArm');
         const lLower = humanoid?.getNormalizedBoneNode('leftLowerArm');
         const rLower = humanoid?.getNormalizedBoneNode('rightLowerArm');
+        const lHand = humanoid?.getNormalizedBoneNode('leftHand');
+        const rHand = humanoid?.getNormalizedBoneNode('rightHand');
 
-        const breath = Math.sin(t * 1.8) * 0.014;
-        const sway = Math.sin(t * 0.85) * 0.022;
+        poseState.speakBlend = THREE.MathUtils.lerp(
+          poseState.speakBlend,
+          avatarState.isSpeaking ? 1.0 : 0.0,
+          Math.min(1, delta * 5.5)
+        );
+        poseState.listenBlend = THREE.MathUtils.lerp(
+          poseState.listenBlend,
+          (!avatarState.isSpeaking && avatarState.isListening) ? 1.0 : 0.0,
+          Math.min(1, delta * 4.5)
+        );
+
+        const sb = poseState.speakBlend;
+        const lb = poseState.listenBlend;
+        const speakEnergy = THREE.MathUtils.clamp(0.35 + avatarState.volume * 0.95, 0.25, 1.15);
         const livelyMult = 1.0 + moodNorm * 0.25;
 
-        if (spine) {
-          spine.rotation.x = breath * 0.6 + (avatarState.isListening ? 0.035 : 0);
-          spine.rotation.z = sway * 0.5;
-        }
-        if (chest) {
-          chest.rotation.x = breath + (avatarState.isSpeaking ? Math.sin(t * 3.8) * 0.018 * avatarState.volume : 0);
-          chest.rotation.y = Math.sin(t * 0.6) * 0.025 * livelyMult;
+        const breath = Math.sin(t * 1.9);
+        const slowSway = Math.sin(t * 0.9);
+        const microSway = Math.sin(t * 1.45 + 1.1);
+
+        // Hips & Torso subtle organic weight shift
+        if (hips) {
+          hips.rotation.z = THREE.MathUtils.lerp(hips.rotation.z, slowSway * 0.025, Math.min(1, delta * 5));
+          hips.rotation.y = THREE.MathUtils.lerp(hips.rotation.y, Math.sin(t * 0.55) * 0.035, Math.min(1, delta * 4));
+          if (poseState.hasHipsBaseY) {
+            const bounce = sb * Math.abs(Math.sin(t * 4.2)) * 0.008 * speakEnergy + breath * 0.004;
+            hips.position.y = THREE.MathUtils.lerp(hips.position.y, poseState.hipsBaseY + bounce, Math.min(1, delta * 6));
+          }
         }
 
-        let headPitch = Math.sin(t * 1.1) * 0.015;
-        let headYaw = Math.sin(t * 0.55) * 0.035;
-        let headRoll = Math.sin(t * 0.7) * 0.025;
+        let spinePitch = breath * 0.018 + lb * 0.045 - sb * 0.02;
+        if (emo === 'sad') spinePitch += 0.05;
+        if (emo === 'surprised') spinePitch -= 0.04;
+
+        if (spine) {
+          spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, spinePitch, Math.min(1, delta * 5.5));
+          spine.rotation.z = THREE.MathUtils.lerp(spine.rotation.z, slowSway * 0.028 + sb * Math.sin(t * 2.2) * 0.022, Math.min(1, delta * 5));
+          spine.rotation.y = THREE.MathUtils.lerp(spine.rotation.y, Math.sin(t * 0.7) * 0.03 + sb * Math.sin(t * 1.6) * 0.04 * speakEnergy, Math.min(1, delta * 5));
+        }
+
+        const chestNode = upperChest || chest;
+        if (chest) {
+          const chestPitch = breath * 0.022 + sb * Math.sin(t * 4.8) * 0.025 * speakEnergy;
+          chest.rotation.x = THREE.MathUtils.lerp(chest.rotation.x, chestPitch, Math.min(1, delta * 6));
+          chest.rotation.y = THREE.MathUtils.lerp(chest.rotation.y, microSway * 0.032 * livelyMult, Math.min(1, delta * 5));
+        }
+        if (upperChest) {
+          upperChest.rotation.x = THREE.MathUtils.lerp(upperChest.rotation.x, breath * 0.016, Math.min(1, delta * 6));
+        }
+
+        // Head & Neck expressions
+        let headPitch = Math.sin(t * 1.2) * 0.025 + breath * 0.012;
+        let headYaw = Math.sin(t * 0.65) * 0.055;
+        let headRoll = Math.sin(t * 0.85) * 0.035;
 
         if (emo === 'thinking') {
-          headRoll += 0.09;
-          headPitch -= 0.05;
-          headYaw += 0.08;
-        } else if (emo === 'happy' || emo === 'encouraging') {
-          headRoll += Math.sin(t * 2.1) * 0.04;
-          headPitch += Math.sin(t * 2.4) * 0.02;
-        } else if (emo === 'surprised') {
+          headRoll += 0.11;
           headPitch -= 0.06;
+          headYaw += 0.10;
+        } else if (emo === 'happy' || emo === 'encouraging') {
+          headRoll += Math.sin(t * 2.4) * 0.055;
+          headPitch += Math.sin(t * 2.8) * 0.03;
+        } else if (emo === 'surprised') {
+          headPitch -= 0.09;
         } else if (emo === 'sad') {
-          headPitch += 0.09;
+          headPitch += 0.12;
+          headRoll -= 0.04;
         }
 
-        if (avatarState.isSpeaking) {
-          const speakEnergy = THREE.MathUtils.clamp(0.25 + avatarState.volume * 0.9, 0.2, 1.0);
-          headPitch += Math.sin(t * 6.5) * 0.035 * speakEnergy;
-          headYaw += Math.sin(t * 2.8) * 0.03 * speakEnergy;
-        } else if (avatarState.isListening) {
-          headPitch += 0.04 + Math.max(0, Math.sin(t * 2.6)) * 0.035;
-          headRoll += 0.03;
+        if (sb > 0.02) {
+          headPitch += sb * Math.sin(t * 6.2) * 0.05 * speakEnergy;
+          headYaw += sb * Math.sin(t * 2.4) * 0.055 * speakEnergy;
+          headRoll += sb * Math.cos(t * 2.9) * 0.045 * speakEnergy;
+        }
+        if (lb > 0.02) {
+          headPitch += lb * (0.04 + Math.max(0, Math.sin(t * 2.9)) * 0.055);
+          headRoll += lb * 0.045;
         }
 
         if (neck) {
-          neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, headPitch * 0.4, Math.min(1, delta * 6));
-          neck.rotation.y = THREE.MathUtils.lerp(neck.rotation.y, headYaw * 0.4, Math.min(1, delta * 6));
+          neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, headPitch * 0.4, Math.min(1, delta * 7));
+          neck.rotation.y = THREE.MathUtils.lerp(neck.rotation.y, headYaw * 0.4, Math.min(1, delta * 7));
+          neck.rotation.z = THREE.MathUtils.lerp(neck.rotation.z, headRoll * 0.35, Math.min(1, delta * 6));
         }
         if (head) {
-          head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, headPitch * 0.65, Math.min(1, delta * 8));
-          head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headYaw * 0.65, Math.min(1, delta * 8));
-          head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, headRoll, Math.min(1, delta * 6));
+          head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, headPitch * 0.68, Math.min(1, delta * 9));
+          head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headYaw * 0.68, Math.min(1, delta * 9));
+          head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, headRoll * 0.72, Math.min(1, delta * 7));
         }
 
-        const gesture = avatarState.isSpeaking ? Math.sin(t * 3.2) * 0.045 * (0.3 + avatarState.volume) : 0;
-        if (lUpper) {
-          lUpper.rotation.z = -1.18 + breath * 0.4 + gesture;
-          lUpper.rotation.x = 0.06 + (avatarState.isSpeaking ? 0.05 * avatarState.volume : 0);
+        // Calibrated Arm, Shoulder, Forearm & Hand Gestures
+        const armLerp = Math.min(1, delta * 7.0);
+        const lDown = armCalib.lDownSign;
+        const rDown = armCalib.rDownSign;
+        const lFwd = armCalib.lFwdSign;
+        const rFwd = armCalib.rFwdSign;
+        const lElb = armCalib.lElbowSign;
+        const rElb = armCalib.rElbowSign;
+
+        // Resting arm posture: hanging naturally alongside torso with gentle elbow bend
+        let tgtLUpperZ = lDown * (1.23 - breath * 0.025);
+        let tgtRUpperZ = rDown * (1.23 - breath * 0.025);
+        let tgtLUpperX = lFwd * (0.07 + slowSway * 0.03);
+        let tgtRUpperX = rFwd * (0.07 - slowSway * 0.03);
+        let tgtLUpperY = 0;
+        let tgtRUpperY = 0;
+
+        let tgtLLowerY = lElb * (0.24 + breath * 0.03);
+        let tgtRLowerY = rElb * (0.24 + breath * 0.03);
+        let tgtLLowerX = 0;
+        let tgtRLowerX = 0;
+
+        let tgtLHandZ = lDown * (-0.05 + Math.sin(t * 1.4) * 0.03);
+        let tgtRHandZ = rDown * (-0.05 - Math.sin(t * 1.4) * 0.03);
+        let tgtLHandX = 0;
+        let tgtRHandX = 0;
+
+        let tgtLShoulderZ = lDown * (-breath * 0.022);
+        let tgtRShoulderZ = rDown * (-breath * 0.022);
+
+        // Emotion modifiers
+        if (emo === 'happy' || emo === 'encouraging') {
+          tgtLUpperZ -= lDown * 0.09;
+          tgtRUpperZ -= rDown * 0.09;
+          tgtLLowerY = lElb * 0.45;
+          tgtRLowerY = rElb * 0.45;
+          tgtLShoulderZ -= lDown * 0.04;
+          tgtRShoulderZ -= rDown * 0.04;
+        } else if (emo === 'surprised') {
+          tgtLUpperZ -= lDown * 0.16;
+          tgtRUpperZ -= rDown * 0.16;
+          tgtLUpperX += lFwd * 0.14;
+          tgtRUpperX += rFwd * 0.14;
+          tgtLLowerY = lElb * 0.65;
+          tgtRLowerY = rElb * 0.65;
+          tgtLShoulderZ -= lDown * 0.07;
+          tgtRShoulderZ -= rDown * 0.07;
+        } else if (emo === 'thinking') {
+          // Right arm softly lifted toward chest/chin in thoughtful pose
+          tgtRUpperZ -= rDown * 0.12;
+          tgtRUpperX += rFwd * 0.36;
+          tgtRLowerY = rElb * 1.15;
+          tgtRHandX = 0.18;
+        } else if (emo === 'sad') {
+          tgtLUpperZ += lDown * 0.04;
+          tgtRUpperZ += rDown * 0.04;
+          tgtLShoulderZ += lDown * 0.04;
+          tgtRShoulderZ += rDown * 0.04;
         }
-        if (rUpper) {
-          rUpper.rotation.z = 1.18 - breath * 0.4 - gesture;
-          rUpper.rotation.x = 0.06 + (avatarState.isSpeaking ? 0.05 * avatarState.volume : 0);
+
+        // Attentive listening pose (hands gently relaxed, subtle open stance)
+        if (lb > 0.02) {
+          tgtLLowerY += lb * lElb * 0.12;
+          tgtRLowerY += lb * rElb * 0.12;
         }
-        if (lLower) {
-          lLower.rotation.z = -0.10;
-          lLower.rotation.y = 0.08;
+
+        // Expressive speaking gestures: alternating natural hand & arm emphasis
+        if (sb > 0.02) {
+          const gWave1 = Math.sin(t * 3.1);
+          const gWave2 = Math.sin(t * 2.1 + 1.4);
+          const rEmphasis = THREE.MathUtils.clamp(0.55 + gWave1 * 0.45, 0.05, 1.0) * speakEnergy;
+          const lEmphasis = THREE.MathUtils.clamp(0.55 - gWave1 * 0.45, 0.05, 1.0) * speakEnergy;
+
+          // Bring upper arms softly forward & slightly open while gesturing
+          tgtRUpperZ -= sb * rDown * (0.14 * rEmphasis + 0.06);
+          tgtLUpperZ -= sb * lDown * (0.12 * lEmphasis + 0.05);
+          tgtRUpperX += sb * rFwd * (0.28 * rEmphasis + 0.12);
+          tgtLUpperX += sb * lFwd * (0.24 * lEmphasis + 0.10);
+          tgtRUpperY += sb * gWave2 * 0.12 * speakEnergy;
+          tgtLUpperY -= sb * gWave2 * 0.10 * speakEnergy;
+
+          // Bend elbows & bounce forearms rhythmically with voice energy
+          tgtRLowerY += sb * rElb * (0.62 + 0.38 * rEmphasis + Math.sin(t * 4.7) * 0.16 * speakEnergy);
+          tgtLLowerY += sb * lElb * (0.52 + 0.34 * lEmphasis + Math.cos(t * 4.2) * 0.15 * speakEnergy);
+          tgtRLowerX += sb * Math.sin(t * 3.6) * 0.12 * speakEnergy;
+          tgtLLowerX -= sb * Math.sin(t * 3.2) * 0.10 * speakEnergy;
+
+          // Expressive wrist/hand articulation
+          tgtRHandZ += sb * rDown * Math.sin(t * 4.8) * 0.18 * speakEnergy;
+          tgtLHandZ += sb * lDown * Math.cos(t * 4.4) * 0.16 * speakEnergy;
+          tgtRHandX += sb * Math.sin(t * 3.9) * 0.14 * speakEnergy;
+          tgtLHandX += sb * Math.cos(t * 3.5) * 0.12 * speakEnergy;
+
+          // Subtle shoulder lift on stressed phrases
+          tgtRShoulderZ -= sb * rDown * 0.045 * rEmphasis;
+          tgtLShoulderZ -= sb * lDown * 0.035 * lEmphasis;
         }
-        if (rLower) {
-          rLower.rotation.z = 0.10;
-          rLower.rotation.y = -0.08;
-        }
+
+        // Smoothly interpolate all upper-body limb targets
+        poseState.lUpperX = THREE.MathUtils.lerp(poseState.lUpperX, tgtLUpperX, armLerp);
+        poseState.lUpperY = THREE.MathUtils.lerp(poseState.lUpperY, tgtLUpperY, armLerp);
+        poseState.lUpperZ = THREE.MathUtils.lerp(poseState.lUpperZ, tgtLUpperZ, armLerp);
+        poseState.rUpperX = THREE.MathUtils.lerp(poseState.rUpperX, tgtRUpperX, armLerp);
+        poseState.rUpperY = THREE.MathUtils.lerp(poseState.rUpperY, tgtRUpperY, armLerp);
+        poseState.rUpperZ = THREE.MathUtils.lerp(poseState.rUpperZ, tgtRUpperZ, armLerp);
+
+        poseState.lLowerX = THREE.MathUtils.lerp(poseState.lLowerX, tgtLLowerX, armLerp);
+        poseState.lLowerY = THREE.MathUtils.lerp(poseState.lLowerY, tgtLLowerY, armLerp);
+        poseState.rLowerX = THREE.MathUtils.lerp(poseState.rLowerX, tgtRLowerX, armLerp);
+        poseState.rLowerY = THREE.MathUtils.lerp(poseState.rLowerY, tgtRLowerY, armLerp);
+
+        poseState.lHandX = THREE.MathUtils.lerp(poseState.lHandX, tgtLHandX, armLerp);
+        poseState.lHandZ = THREE.MathUtils.lerp(poseState.lHandZ, tgtLHandZ, armLerp);
+        poseState.rHandX = THREE.MathUtils.lerp(poseState.rHandX, tgtRHandX, armLerp);
+        poseState.rHandZ = THREE.MathUtils.lerp(poseState.rHandZ, tgtRHandZ, armLerp);
+
+        poseState.lShoulderZ = THREE.MathUtils.lerp(poseState.lShoulderZ, tgtLShoulderZ, armLerp);
+        poseState.rShoulderZ = THREE.MathUtils.lerp(poseState.rShoulderZ, tgtRShoulderZ, armLerp);
+
+        if (lShoulder) lShoulder.rotation.z = poseState.lShoulderZ;
+        if (rShoulder) rShoulder.rotation.z = poseState.rShoulderZ;
+        if (lUpper) lUpper.rotation.set(poseState.lUpperX, poseState.lUpperY, poseState.lUpperZ);
+        if (rUpper) rUpper.rotation.set(poseState.rUpperX, poseState.rUpperY, poseState.rUpperZ);
+        if (lLower) lLower.rotation.set(poseState.lLowerX, poseState.lLowerY, 0);
+        if (rLower) rLower.rotation.set(poseState.rLowerX, poseState.rLowerY, 0);
+        if (lHand) lHand.rotation.set(poseState.lHandX, 0, poseState.lHandZ);
+        if (rHand) rHand.rotation.set(poseState.rHandX, 0, poseState.rHandZ);
 
         currentVrm.update(delta);
       }

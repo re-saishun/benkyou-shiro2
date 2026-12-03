@@ -10,6 +10,38 @@ enum class SpeakCameraFraming(val displayName: String, val jsValue: String) {
 }
 
 @Serializable
+enum class SpeakConversationMode(val displayName: String, val shortLabel: String) {
+    LiveGemini("Mode Live (Gemini Optimal)", "Live (Gemini)"),
+    HybridGroq("Mode Hybrid Cepat (Groq)", "Hybrid (Groq)")
+}
+
+@Serializable
+enum class GroqModelOption(val modelId: String, val label: String, val description: String) {
+    Qwen3_27B(
+        modelId = "qwen/qwen3.8-27b",
+        label = "qwen/qwen3.8-27b",
+        description = "Default — bahasa Jepang paling natural & cerdas"
+    ),
+    GptOss20B(
+        modelId = "openai/gpt-oss-20b",
+        label = "openai/gpt-oss-20b",
+        description = "Super cepat ~1000 tps — respons paling instan"
+    ),
+    GptOss120B(
+        modelId = "openai/gpt-oss-120b",
+        label = "openai/gpt-oss-120b",
+        description = "Model besar untuk topik obrolan kompleks"
+    )
+}
+
+@Serializable
+data class SpeakTranscriptMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String
+)
+
+@Serializable
 enum class CharacterTrait(val displayName: String) {
     Cheerful("Cheerful"),
     Calm("Calm"),
@@ -81,6 +113,7 @@ data class SpeakSettingsData(
     val selectedCharacter: SpeakCharacter = SpeakCharacter.Megumi,
     val selectedLevelName: String = "N4",
     val cameraFraming: SpeakCameraFraming = SpeakCameraFraming.WaistUp,
+    val conversationMode: SpeakConversationMode = SpeakConversationMode.LiveGemini,
     val memoryEnabled: Boolean = true,
     val megumiProfile: CharacterProfile = CharacterProfile.defaultFor(SpeakCharacter.Megumi),
     val raiProfile: CharacterProfile = CharacterProfile.defaultFor(SpeakCharacter.Rai),
@@ -89,5 +122,7 @@ data class SpeakSettingsData(
         MemoryFact("2", "JLPT Level", "N4/N3")
     ),
     val customApiUrl: String = "",
-    val customApiKey: String = ""
+    val customApiKey: String = "",
+    val groqApiKey: String = "",
+    val groqModel: GroqModelOption = GroqModelOption.Qwen3_27B
 )

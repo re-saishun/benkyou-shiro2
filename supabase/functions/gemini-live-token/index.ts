@@ -111,6 +111,9 @@ Deno.serve(async (req: Request) => {
       model: normalizedModel,
       generationConfig: {
         responseModalities: ["AUDIO"],
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
         speechConfig: {
           voiceConfig: {
             prebuiltVoiceConfig: { voiceName },

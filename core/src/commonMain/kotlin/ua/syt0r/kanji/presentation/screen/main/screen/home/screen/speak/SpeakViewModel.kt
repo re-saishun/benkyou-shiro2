@@ -21,10 +21,12 @@ import ua.syt0r.kanji.core.speak.CharacterProfile
 import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
+import ua.syt0r.kanji.core.speak.GroqModelOption
 import ua.syt0r.kanji.core.speak.MemoryFact
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
+import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.SpeakSettingsData
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.speak.SpeakVrmManager
@@ -110,6 +112,8 @@ class SpeakViewModel(
                     isSpeaking = status.isSpeaking,
                     detectedEmotion = status.detectedEmotion,
                     currentMood = status.currentMood,
+                    statusLabel = status.statusLabel,
+                    transcripts = status.transcripts,
                     elapsedSeconds = if (isEnded) 0 else _state.value.elapsedSeconds
                 )
 
@@ -160,6 +164,25 @@ class SpeakViewModel(
             speakSettings = nextSettings
         )
         persistSettings(nextSettings)
+    }
+
+    override fun selectConversationMode(mode: SpeakConversationMode) {
+        if (_state.value.speakSettings.conversationMode == mode) return
+
+        // Stop active session immediately so mic, AudioTrack, WebSocket, STT & TTS clean up
+        stopElapsedTimer()
+        val nextSettings = _state.value.speakSettings.copy(conversationMode = mode)
+        _state.value = _state.value.copy(
+            speakSettings = nextSettings,
+            isListeningHold = false,
+            statusLabel = null,
+            transcripts = emptyList(),
+            errorMessage = null
+        )
+        persistSettings(nextSettings)
+        coroutineScope.launch {
+            speakVoiceCallBridge.stopCall()
+        }
     }
 
     override fun checkVrmModels() {
@@ -225,17 +248,24 @@ class SpeakViewModel(
         )
         coroutineScope.launch {
             speakVoiceCallBridge.startCall(
+                mode = current.speakSettings.conversationMode,
                 systemPrompt = systemPrompt,
                 voiceName = profile.selectedVoice,
+                character = current.selectedCharacter,
                 customApiUrl = current.speakSettings.customApiUrl,
-                customApiKey = current.speakSettings.customApiKey
+                customApiKey = current.speakSettings.customApiKey,
+                groqApiKey = current.speakSettings.groqApiKey,
+                groqModelId = current.speakSettings.groqModel.modelId
             )
         }
     }
 
     override fun stopCall() {
         stopElapsedTimer()
-        _state.value = _state.value.copy(isListeningHold = false)
+        _state.value = _state.value.copy(
+            isListeningHold = false,
+            statusLabel = null
+        )
         coroutineScope.launch {
             speakVoiceCallBridge.stopCall()
         }
@@ -251,10 +281,8 @@ class SpeakViewModel(
         val current = _state.value
         val nextHold = !current.isListeningHold
         _state.value = current.copy(isListeningHold = nextHold)
-        if (nextHold && current.isSpeaking) {
-            coroutineScope.launch {
-                speakVoiceCallBridge.interruptPlayback()
-            }
+        coroutineScope.launch {
+            speakVoiceCallBridge.setListenHold(nextHold)
         }
     }
 
@@ -400,6 +428,16 @@ class SpeakViewModel(
         )
     }
 
+    override fun updateGroqSettings(apiKey: String, model: GroqModelOption) {
+        val settings = _state.value.speakSettings
+        updateSettings(
+            settings.copy(
+                groqApiKey = apiKey.trim(),
+                groqModel = model
+            )
+        )
+    }
+
     private fun updateSettings(nextSettings: SpeakSettingsData) {
         _state.value = _state.value.copy(speakSettings = nextSettings)
         persistSettings(nextSettings)
@@ -516,10 +554,11 @@ class SpeakViewModel(
             - When your emotion changes, invoke `set_emotion(emotion, intensity, mood_change)` with emotion in [neutral, happy, thinking, surprised, encouraging, relaxed, sad] and mood_change in [-1, 0, 1].
             - When learning new student goals, level updates, or hobbies, invoke `remember_fact(category, value)`.
 
-            LATENCY & CONVERSATION RULES:
-            - Respond immediately and naturally.
-            - Keep each spoken response short (1 to 2 conversational sentences).
-            - Always ask a concise, natural follow-up question to keep the learner speaking Japanese.
+            LATENCY, BARGE-IN & CONVERSATION RULES:
+            - Speak with a natural conversational tempo in everyday spoken Japanese.
+            - Keep each turn brief and focused (1 to 2 short Japanese sentences per turn).
+            - If the student interrupts or speaks mid-turn (barge-in), immediately stop speaking and listen attentively.
+            - Always end with a concise natural follow-up question to keep the learner practicing.
             $memoryBlock
         """.trimIndent()
     }
