@@ -4,9 +4,13 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -23,17 +27,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
 
+private const val TAG = "VrmAvatarViewport"
+
 private class VrmWebViewStateHolder {
-    var webView: WebView? = null
-    var isPageLoaded: Boolean = false
-    var loadedModelKey: String? = null
+    @Volatile
     var latestModelPath: String = ""
+    var webView: WebView? = null
+    var loadedModelKey: String? = null
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -57,7 +65,10 @@ actual fun VrmAvatarViewport(
     val currentOnLoaded by rememberUpdatedState(onModelLoaded)
     val currentOnError by rememberUpdatedState(onModelError)
     val holder = remember { VrmWebViewStateHolder() }
-    var pageReady by remember { mutableStateOf(false) }
+
+    var engineReady by remember { mutableStateOf(false) }
+    var modelFinishedLoading by remember { mutableStateOf(false) }
+    var hasReportedError by remember { mutableStateOf(false) }
 
     holder.latestModelPath = modelFilePath
 
@@ -69,14 +80,28 @@ actual fun VrmAvatarViewport(
     val bridge = remember {
         object {
             @JavascriptInterface
+            fun onEngineReady() {
+                mainHandler.post {
+                    engineReady = true
+                }
+            }
+
+            @JavascriptInterface
             fun onVrmLoaded() {
-                mainHandler.post { currentOnLoaded() }
+                mainHandler.post {
+                    modelFinishedLoading = true
+                    hasReportedError = false
+                    currentOnLoaded()
+                }
             }
 
             @JavascriptInterface
             fun onVrmError(message: String?) {
                 mainHandler.post {
-                    currentOnError(message?.takeIf { it.isNotBlank() } ?: "Gagal memuat model VRM.")
+                    hasReportedError = true
+                    val err = message?.takeIf { it.isNotBlank() } ?: "Gagal memuat model VRM."
+                    Log.e(TAG, "VRM JS error: $err")
+                    currentOnError(err)
                 }
             }
         }
@@ -84,6 +109,11 @@ actual fun VrmAvatarViewport(
 
     val webView = remember {
         WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(Color.TRANSPARENT)
             settings.apply {
                 javaScriptEnabled = true
@@ -91,11 +121,15 @@ actual fun VrmAvatarViewport(
                 allowFileAccess = false
                 allowContentAccess = false
                 cacheMode = WebSettings.LOAD_DEFAULT
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 mediaPlaybackRequiresUserGesture = false
             }
             addJavascriptInterface(bridge, "ShiroVrmBridge")
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    consoleMessage?.let {
+                        Log.d(TAG, "[JS:${it.messageLevel()}] ${it.message()} (${it.lineNumber()})")
+                    }
                     return true
                 }
             }
@@ -106,6 +140,20 @@ actual fun VrmAvatarViewport(
                 ): WebResourceResponse? {
                     val reqUrl = request?.url ?: return super.shouldInterceptRequest(view, request)
                     if (reqUrl.host == "local.vrm.shiro" && reqUrl.path?.startsWith("/models/") == true) {
+                        if (request.method.equals("OPTIONS", ignoreCase = true)) {
+                            return WebResourceResponse(
+                                "text/plain",
+                                "UTF-8",
+                                200,
+                                "OK",
+                                mapOf(
+                                    "Access-Control-Allow-Origin" to "*",
+                                    "Access-Control-Allow-Methods" to "GET, OPTIONS",
+                                    "Access-Control-Allow-Headers" to "*"
+                                ),
+                                ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
                         val file = File(holder.latestModelPath)
                         if (file.exists() && file.isFile) {
                             return runCatching {
@@ -116,6 +164,7 @@ actual fun VrmAvatarViewport(
                                     "OK",
                                     mapOf(
                                         "Access-Control-Allow-Origin" to "*",
+                                        "Content-Length" to file.length().toString(),
                                         "Cache-Control" to "no-store"
                                     ),
                                     FileInputStream(file)
@@ -126,10 +175,16 @@ actual fun VrmAvatarViewport(
                     return super.shouldInterceptRequest(view, request)
                 }
 
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    holder.isPageLoaded = true
-                    pageReady = true
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString() ?: "WebView error"
+                        Log.e(TAG, "WebView main frame error: $desc")
+                    }
                 }
             }
             holder.webView = this
@@ -154,30 +209,58 @@ actual fun VrmAvatarViewport(
         }
     }
 
-    LaunchedEffect(pageReady, modelUrl) {
-        if (pageReady && modelFilePath.isNotBlank() && holder.loadedModelKey != modelUrl) {
+    // Watchdog in case 3D engine CDN scripts fail to download or WebGL hangs
+    LaunchedEffect(modelUrl, engineReady, modelFinishedLoading, hasReportedError) {
+        if (!modelFinishedLoading && !hasReportedError) {
+            delay(20_000L)
+            if (!modelFinishedLoading && !hasReportedError) {
+                val reason = if (!engineReady) {
+                    "Gagal memuat engine 3D (periksa koneksi internet)."
+                } else {
+                    "Waktu muat model VRM habis."
+                }
+                currentOnError(reason)
+            }
+        }
+    }
+
+    LaunchedEffect(engineReady, modelUrl) {
+        if (engineReady && modelFilePath.isNotBlank() && holder.loadedModelKey != modelUrl) {
             holder.loadedModelKey = modelUrl
-            val js = "window.loadVrmModel && window.loadVrmModel(${jsQuote(modelUrl)}, ${jsQuote(framing.jsValue)});"
+            modelFinishedLoading = false
+            hasReportedError = false
+            val js = "window.loadVrmModel(${jsQuote(modelUrl)}, ${jsQuote(framing.jsValue)});"
             webView.evaluateJavascript(js, null)
         }
     }
 
-    LaunchedEffect(pageReady, framing) {
-        if (pageReady) {
-            webView.evaluateJavascript("window.setCameraFraming && window.setCameraFraming(${jsQuote(framing.jsValue)});", null)
+    LaunchedEffect(engineReady, framing) {
+        if (engineReady) {
+            webView.evaluateJavascript("window.setCameraFraming(${jsQuote(framing.jsValue)});", null)
         }
     }
 
-    LaunchedEffect(pageReady, audioVolume, isSpeaking, isListening, emotion, mood, isCallLive) {
-        if (pageReady) {
+    LaunchedEffect(engineReady, audioVolume, isSpeaking, isListening, emotion, mood, isCallLive) {
+        if (engineReady) {
             val volStr = String.format(Locale.US, "%.4f", audioVolume.coerceIn(0f, 1f))
-            val js = "window.updateAvatarState && window.updateAvatarState($volStr, $isSpeaking, $isListening, ${jsQuote(emotion)}, $mood, $isCallLive);"
+            val js = "window.updateAvatarState($volStr, $isSpeaking, $isListening, ${jsQuote(emotion)}, $mood, $isCallLive);"
             webView.evaluateJavascript(js, null)
         }
     }
 
     AndroidView(
         factory = { webView },
+        update = { view ->
+            if (view.layoutParams == null ||
+                view.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                view.layoutParams.height != ViewGroup.LayoutParams.MATCH_PARENT
+            ) {
+                view.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        },
         modifier = modifier
     )
 }
@@ -213,6 +296,49 @@ private val VRM_VIEWER_HTML = """
       height: 100%;
     }
   </style>
+  <script>
+    window.__pendingVrmLoad = null;
+    window.__pendingFraming = null;
+    window.__pendingAvatarState = null;
+
+    window.loadVrmModel = function(url, framing) {
+      window.__pendingVrmLoad = { url: url, framing: framing };
+      if (window.__realLoadVrmModel) {
+        window.__realLoadVrmModel(url, framing);
+      }
+    };
+
+    window.setCameraFraming = function(framing) {
+      window.__pendingFraming = framing;
+      if (window.__realSetCameraFraming) {
+        window.__realSetCameraFraming(framing);
+      }
+    };
+
+    window.updateAvatarState = function(volume, isSpeaking, isListening, emotion, mood, isCallLive) {
+      window.__pendingAvatarState = {
+        volume: volume,
+        isSpeaking: isSpeaking,
+        isListening: isListening,
+        emotion: emotion,
+        mood: mood,
+        isCallLive: isCallLive
+      };
+      if (window.__realUpdateAvatarState) {
+        window.__realUpdateAvatarState(volume, isSpeaking, isListening, emotion, mood, isCallLive);
+      }
+    };
+
+    window.addEventListener('error', function(e) {
+      if (window.ShiroVrmBridge && !window.__reportedFatal) {
+        var msg = e && e.message ? e.message : 'Script error';
+        if (msg.indexOf('module') !== -1 || msg.indexOf('import') !== -1 || msg.indexOf('WebGL') !== -1) {
+          window.__reportedFatal = true;
+          window.ShiroVrmBridge.onVrmError(msg);
+        }
+      }
+    });
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -229,21 +355,39 @@ private val VRM_VIEWER_HTML = """
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    function safeWidth() {
+      return Math.max(window.innerWidth || document.documentElement.clientWidth || 360, 1);
+    }
+
+    function safeHeight() {
+      return Math.max(window.innerHeight || document.documentElement.clientHeight || 380, 1);
+    }
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      if (window.ShiroVrmBridge) {
+        window.ShiroVrmBridge.onVrmError('WebGL tidak tersedia di perangkat ini.');
+      }
+      throw e;
+    }
+
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(safeWidth(), safeHeight(), false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 30.0);
-    camera.position.set(0, 1.35, 1.5);
+    const camera = new THREE.PerspectiveCamera(28, safeWidth() / safeHeight(), 0.05, 50.0);
+    camera.position.set(0, 1.35, 1.6);
 
-    const hemiLight = new THREE.HemisphereLight(0xfff8f2, 0xbec7d6, 1.35);
+    const hemiLight = new THREE.HemisphereLight(0xfff8f2, 0xbec7d6, 1.4);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.55);
-    dirLight.position.set(0.8, 1.8, 1.6);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(0.8, 1.8, 1.8);
     scene.add(dirLight);
 
     const rimLight = new THREE.DirectionalLight(0xdce8ff, 0.55);
@@ -254,7 +398,7 @@ private val VRM_VIEWER_HTML = """
     loader.register((parser) => new VRMLoaderPlugin(parser));
 
     let currentVrm = null;
-    let currentFraming = 'waist';
+    let currentFraming = window.__pendingFraming || 'waist';
     let targetCameraPos = new THREE.Vector3(0, 1.25, 1.6);
     let targetLookAt = new THREE.Vector3(0, 1.15, 0);
     let currentLookAt = new THREE.Vector3(0, 1.15, 0);
@@ -291,11 +435,16 @@ private val VRM_VIEWER_HTML = """
     }
 
     function computeBoneWorldY(vrm, boneName, fallbackY) {
-      const node = vrm.humanoid?.getNormalizedBoneNode(boneName);
-      if (!node) return fallbackY;
-      const v = new THREE.Vector3();
-      node.getWorldPosition(v);
-      return v.y;
+      try {
+        const node = vrm.humanoid?.getNormalizedBoneNode(boneName) || vrm.humanoid?.getRawBoneNode(boneName);
+        if (!node) return fallbackY;
+        const v = new THREE.Vector3();
+        node.getWorldPosition(v);
+        if (!Number.isFinite(v.y)) return fallbackY;
+        return v.y;
+      } catch (_) {
+        return fallbackY;
+      }
     }
 
     function applyCameraFraming(framing, immediate = false) {
@@ -304,33 +453,44 @@ private val VRM_VIEWER_HTML = """
 
       currentVrm.scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(currentVrm.scene);
-      const height = Math.max(box.max.y - box.min.y, 1.0);
+      if (box.isEmpty()) {
+        box.set(new THREE.Vector3(-0.4, 0, -0.3), new THREE.Vector3(0.4, 1.6, 0.3));
+      }
+
+      const centerX = Number.isFinite(box.min.x + box.max.x) ? (box.min.x + box.max.x) * 0.5 : 0;
+      const centerZ = Number.isFinite(box.min.z + box.max.z) ? (box.min.z + box.max.z) * 0.5 : 0;
+      const height = Math.max(box.max.y - box.min.y, 0.5);
       const headY = computeBoneWorldY(currentVrm, 'head', box.min.y + height * 0.88);
-      const chestY = computeBoneWorldY(currentVrm, 'upperChest', computeBoneWorldY(currentVrm, 'chest', box.min.y + height * 0.72));
+      const chestY = computeBoneWorldY(
+        currentVrm,
+        'upperChest',
+        computeBoneWorldY(currentVrm, 'chest', box.min.y + height * 0.72)
+      );
       const hipsY = computeBoneWorldY(currentVrm, 'hips', box.min.y + height * 0.52);
 
       const fovRad = THREE.MathUtils.degToRad(camera.fov);
-      const aspect = Math.max(window.innerWidth / Math.max(window.innerHeight, 1), 0.5);
+      const w = safeWidth();
+      const h = safeHeight();
+      const aspect = Math.max(w / h, 0.5);
       const aspectAdjust = aspect < 0.85 ? (0.85 / aspect) * 0.15 + 1.0 : 1.0;
 
       if (currentFraming === 'bust') {
         const focusY = (headY * 0.65 + chestY * 0.35) + 0.02;
-        const span = Math.max((headY - chestY) * 2.5, 0.44);
+        const span = Math.max((headY - chestY) * 2.5, height * 0.28);
         const dist = (span / (2 * Math.tan(fovRad / 2))) * aspectAdjust;
-        targetLookAt.set(0, focusY, 0);
-        targetCameraPos.set(0, focusY + 0.03, Math.max(dist, 0.85));
+        targetLookAt.set(centerX, focusY, centerZ);
+        targetCameraPos.set(centerX, focusY + 0.03, centerZ + Math.max(dist, 0.75));
       } else if (currentFraming === 'full') {
         const centerY = (box.min.y + box.max.y) * 0.5 + 0.03;
-        const dist = ((height * 1.16) / (2 * Math.tan(fovRad / 2))) * aspectAdjust;
-        targetLookAt.set(0, centerY, 0);
-        targetCameraPos.set(0, centerY + 0.05, Math.max(dist, 2.5));
+        const dist = ((height * 1.18) / (2 * Math.tan(fovRad / 2))) * aspectAdjust;
+        targetLookAt.set(centerX, centerY, centerZ);
+        targetCameraPos.set(centerX, centerY + 0.04, centerZ + Math.max(dist, 2.2));
       } else {
-        // waist ("Pundak-Perut" / waist-up)
         const focusY = (headY * 0.45 + hipsY * 0.55) + 0.10;
-        const span = Math.max((headY - hipsY) * 1.55, 0.85);
+        const span = Math.max((headY - hipsY) * 1.55, height * 0.55);
         const dist = (span / (2 * Math.tan(fovRad / 2))) * aspectAdjust;
-        targetLookAt.set(0, focusY, 0);
-        targetCameraPos.set(0, focusY + 0.04, Math.max(dist, 1.45));
+        targetLookAt.set(centerX, focusY, centerZ);
+        targetCameraPos.set(centerX, focusY + 0.04, centerZ + Math.max(dist, 1.3));
       }
 
       if (immediate) {
@@ -343,11 +503,28 @@ private val VRM_VIEWER_HTML = """
     function disposeCurrentVrm() {
       if (!currentVrm) return;
       scene.remove(currentVrm.scene);
-      VRMUtils.deepDispose(currentVrm.scene);
+      try {
+        VRMUtils.deepDispose(currentVrm.scene);
+      } catch (_) {}
       currentVrm = null;
     }
 
-    window.loadVrmModel = function(url, framing) {
+    function handleResize() {
+      const w = safeWidth();
+      const h = safeHeight();
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      applyCameraFraming(currentFraming, false);
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => handleResize());
+      ro.observe(document.body);
+    }
+    window.addEventListener('resize', handleResize);
+
+    window.__realLoadVrmModel = function(url, framing) {
       currentFraming = framing || currentFraming;
       loader.load(
         url,
@@ -361,8 +538,6 @@ private val VRM_VIEWER_HTML = """
             if (vrm.meta?.metaVersion === '0') {
               VRMUtils.rotateVRM0(vrm);
             }
-            VRMUtils.removeUnnecessaryVertices(gltf.scene);
-            VRMUtils.removeUnnecessaryJoints(gltf.scene);
 
             vrm.scene.traverse((obj) => {
               obj.frustumCulled = false;
@@ -370,7 +545,10 @@ private val VRM_VIEWER_HTML = """
 
             currentVrm = vrm;
             scene.add(vrm.scene);
+            vrm.update(0);
+            handleResize();
             applyCameraFraming(currentFraming, true);
+
             if (window.ShiroVrmBridge) {
               window.ShiroVrmBridge.onVrmLoaded();
             }
@@ -389,11 +567,11 @@ private val VRM_VIEWER_HTML = """
       );
     };
 
-    window.setCameraFraming = function(framing) {
+    window.__realSetCameraFraming = function(framing) {
       applyCameraFraming(framing, false);
     };
 
-    window.updateAvatarState = function(volume, isSpeaking, isListening, emotion, mood, isCallLive) {
+    window.__realUpdateAvatarState = function(volume, isSpeaking, isListening, emotion, mood, isCallLive) {
       avatarState.volume = Number(volume) || 0;
       avatarState.isSpeaking = Boolean(isSpeaking);
       avatarState.isListening = Boolean(isListening);
@@ -402,14 +580,16 @@ private val VRM_VIEWER_HTML = """
       avatarState.isCallLive = Boolean(isCallLive);
     };
 
-    window.addEventListener('resize', () => {
-      const w = Math.max(window.innerWidth, 1);
-      const h = Math.max(window.innerHeight, 1);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      applyCameraFraming(currentFraming, false);
-    });
+    if (window.__pendingAvatarState) {
+      const s = window.__pendingAvatarState;
+      window.__realUpdateAvatarState(s.volume, s.isSpeaking, s.isListening, s.emotion, s.mood, s.isCallLive);
+    }
+    if (window.__pendingVrmLoad) {
+      window.__realLoadVrmModel(window.__pendingVrmLoad.url, window.__pendingVrmLoad.framing);
+    }
+    if (window.ShiroVrmBridge) {
+      window.ShiroVrmBridge.onEngineReady();
+    }
 
     function animate() {
       requestAnimationFrame(animate);
@@ -450,7 +630,7 @@ private val VRM_VIEWER_HTML = """
         safeSetExpr('aa', smoothExpr.aa);
         safeSetExpr('oh', smoothExpr.oh);
 
-        // 3. Emotion + Mood expression mapping (never breaks blink or lip sync)
+        // 3. Emotion + Mood expression mapping
         let tgtHappy = Math.max(0, moodNorm * 0.22);
         let tgtRelaxed = Math.max(0, moodNorm * 0.15) + (avatarState.isCallLive ? 0.08 : 0.05);
         let tgtSad = moodNorm < -0.35 ? Math.abs(moodNorm) * 0.25 : 0;
@@ -474,7 +654,7 @@ private val VRM_VIEWER_HTML = """
         }
 
         if (avatarState.isSpeaking && tgtHappy > 0.45) {
-          tgtHappy = 0.45; // keep mouth clear for aa lip sync
+          tgtHappy = 0.45;
         }
 
         const exprSpeed = Math.min(1, delta * 6.0);
@@ -513,7 +693,6 @@ private val VRM_VIEWER_HTML = """
           chest.rotation.y = Math.sin(t * 0.6) * 0.025 * livelyMult;
         }
 
-        // Head motion by emotion / speaking / listening
         let headPitch = Math.sin(t * 1.1) * 0.015;
         let headYaw = Math.sin(t * 0.55) * 0.035;
         let headRoll = Math.sin(t * 0.7) * 0.025;
@@ -536,7 +715,6 @@ private val VRM_VIEWER_HTML = """
           headPitch += Math.sin(t * 6.5) * 0.035 * speakEnergy;
           headYaw += Math.sin(t * 2.8) * 0.03 * speakEnergy;
         } else if (avatarState.isListening) {
-          // Attentive slight lean and occasional nod
           headPitch += 0.04 + Math.max(0, Math.sin(t * 2.6)) * 0.035;
           headRoll += 0.03;
         }
@@ -551,7 +729,6 @@ private val VRM_VIEWER_HTML = """
           head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, headRoll, Math.min(1, delta * 6));
         }
 
-        // Relaxed arms with subtle gesture when speaking
         const gesture = avatarState.isSpeaking ? Math.sin(t * 3.2) * 0.045 * (0.3 + avatarState.volume) : 0;
         if (lUpper) {
           lUpper.rotation.z = -1.18 + breath * 0.4 + gesture;

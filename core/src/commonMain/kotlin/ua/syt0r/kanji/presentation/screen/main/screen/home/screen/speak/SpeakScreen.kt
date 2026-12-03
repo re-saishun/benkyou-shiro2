@@ -787,51 +787,51 @@ fun SpeakScreenUI(
                 val modelPath = vrmState.activeFilePath
 
                 if (vrmState.activeStatus == VrmModelStatus.Ready && !modelPath.isNullOrBlank()) {
-                    VrmAvatarViewport(
-                        character = uiState.selectedCharacter,
-                        modelFilePath = modelPath,
-                        framing = uiState.cameraFraming,
-                        audioVolume = uiState.audioVolume,
-                        isSpeaking = uiState.isSpeaking,
-                        isListening = uiState.isListeningHold ||
-                            (uiState.connectionState == SpeakCallConnectionState.Live && !uiState.isSpeaking && !uiState.isMuted),
-                        emotion = uiState.detectedEmotion,
-                        mood = uiState.currentMood,
-                        isCallLive = uiState.connectionState == SpeakCallConnectionState.Live,
-                        onModelLoaded = onVrmRendererReady,
-                        onModelError = onVrmRendererError,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    if (!uiState.isVrmRendererReady && uiState.rendererError == null) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = appColors.accent,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Text(
-                                    text = "Memuat karakter...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = appColors.textMuted
-                                )
-                            }
-                        }
-                    }
-
-                    uiState.rendererError?.let { renderErr ->
+                    if (uiState.rendererError != null) {
                         VrmPlaceholderOverlay(
-                            title = renderErr,
+                            title = uiState.rendererError,
                             buttonLabel = "Muat Ulang",
                             onAction = onRetryActiveVrm,
                             isError = true
                         )
+                    } else {
+                        VrmAvatarViewport(
+                            character = uiState.selectedCharacter,
+                            modelFilePath = modelPath,
+                            framing = uiState.cameraFraming,
+                            audioVolume = uiState.audioVolume,
+                            isSpeaking = uiState.isSpeaking,
+                            isListening = uiState.isListeningHold ||
+                                (uiState.connectionState == SpeakCallConnectionState.Live && !uiState.isSpeaking && !uiState.isMuted),
+                            emotion = uiState.detectedEmotion,
+                            mood = uiState.currentMood,
+                            isCallLive = uiState.connectionState == SpeakCallConnectionState.Live,
+                            onModelLoaded = onVrmRendererReady,
+                            onModelError = onVrmRendererError,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        if (!uiState.isVrmRendererReady) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = appColors.accent,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Text(
+                                        text = "Memuat karakter...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = appColors.textMuted
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else if (vrmState.activeStatus == VrmModelStatus.Downloading ||
                     vrmState.activeStatus == VrmModelStatus.Checking
