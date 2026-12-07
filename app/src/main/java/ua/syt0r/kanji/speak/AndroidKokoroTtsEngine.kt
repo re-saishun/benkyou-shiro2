@@ -150,7 +150,15 @@ class AndroidKokoroTtsEngine(
         if (cleanText.isBlank()) return false
 
         val tts = ensureEngineInitialized() ?: return false
-        val (sid, speed) = mapPresetToKokoroVoice(preset)
+        if (!hasValidNativePtr(tts)) {
+            Log.e(TAG, "OfflineTts native pointer is invalid (0L); resetting engine")
+            offlineTts = null
+            return false
+        }
+
+        val (rawSid, speed) = mapPresetToKokoroVoice(preset)
+        val numSpeakers = runCatching { tts.numSpeakers() }.getOrDefault(0)
+        val sid = if (numSpeakers > 0) rawSid.coerceIn(0, numSpeakers - 1) else 0
 
         activeCancelFlag.set(false)
         return synthMutex.withLock {
@@ -172,11 +180,12 @@ class AndroidKokoroTtsEngine(
                         if (!shouldContinue() || activeCancelFlag.get()) {
                             return@generateWithCallback 0
                         }
-                        if (samples.isNotEmpty()) {
+                        val pcm = floatArrayToPcm16IfValid(samples)
+                        if (pcm != null) {
                             emittedAny = true
                             onChunk(
                                 KokoroAudioChunk(
-                                    pcmBytes = floatArrayToPcm16(samples),
+                                    pcmBytes = pcm,
                                     sampleRate = sampleRate
                                 )
                             )
@@ -190,14 +199,17 @@ class AndroidKokoroTtsEngine(
                         shouldContinue() &&
                         !activeCancelFlag.get()
                     ) {
-                        val sr = generated.sampleRate.takeIf { it in 8_000..48_000 } ?: sampleRate
-                        emittedAny = true
-                        onChunk(
-                            KokoroAudioChunk(
-                                pcmBytes = floatArrayToPcm16(generated.samples),
-                                sampleRate = sr
+                        val pcm = floatArrayToPcm16IfValid(generated.samples)
+                        if (pcm != null) {
+                            val sr = generated.sampleRate.takeIf { it in 8_000..48_000 } ?: sampleRate
+                            emittedAny = true
+                            onChunk(
+                                KokoroAudioChunk(
+                                    pcmBytes = pcm,
+                                    sampleRate = sr
+                                )
                             )
-                        )
+                        }
                     }
                 }.onFailure { err ->
                     Log.e(TAG, "Kokoro synthesis failed", err)
@@ -208,27 +220,47 @@ class AndroidKokoroTtsEngine(
     }
 
     private suspend fun ensureEngineInitialized(): OfflineTts? {
-        offlineTts?.let { return it }
+        offlineTts?.let { existing ->
+            if (hasValidNativePtr(existing)) return existing
+            offlineTts = null
+        }
         if (!hasValidLocalFiles()) return null
 
         return engineMutex.withLock {
-            offlineTts?.let { return@withLock it }
+            offlineTts?.let { existing ->
+                if (hasValidNativePtr(existing)) return@withLock existing
+                offlineTts = null
+            }
             withContext(Dispatchers.IO) {
                 val modelFile = resolveModelFile() ?: return@withContext null
                 val voicesFile = File(modelDir, "voices.bin")
                 val tokensFile = File(modelDir, "tokens.txt")
                 val espeakDir = File(modelDir, "espeak-ng-data")
+                val dictDir = File(modelDir, "dict")
+                val lexiconArg = resolveLexiconFiles().joinToString(",") { it.absolutePath }
 
-                // Try explicit lang="ja" first, then auto/blank if native config rejects explicit tag
-                for (langTag in listOf("ja", "")) {
+                if (!dictDir.exists() || !File(dictDir, "jieba.dict.utf8").exists() || lexiconArg.isBlank()) {
+                    Log.w(TAG, "Kokoro dict or lexicon files missing; skipping OfflineTts init to avoid native crash")
+                    return@withContext null
+                }
+
+                // Only pass lang="ja" if Japanese espeak-ng voice/dict files actually exist;
+                // in sherpa-onnx 1.12.12, rejecting an espeak voice name can abort the native process.
+                val hasJaEspeakVoice = File(espeakDir, "ja_dict").exists() &&
+                    (File(espeakDir, "lang/jpx/ja").exists() || File(espeakDir, "voices/jpx/ja").exists())
+                val langCandidates = if (hasJaEspeakVoice) listOf("ja", "") else listOf("")
+
+                for (langTag in langCandidates) {
                     val initialized = runCatching {
                         val kokoroConfig = OfflineTtsKokoroModelConfig(
                             model = modelFile.absolutePath,
                             voices = voicesFile.absolutePath,
                             tokens = tokensFile.absolutePath,
                             dataDir = espeakDir.absolutePath,
-                            lexicon = "", // Keep empty so Japanese is never misrouted through Chinese lexicon
-                            lang = langTag
+                            lexicon = lexiconArg,
+                            lang = langTag,
+                            dictDir = dictDir.absolutePath,
+                            lengthScale = 1.0f
                         )
                         val modelConfig = OfflineTtsModelConfig(
                             kokoro = kokoroConfig,
@@ -240,7 +272,7 @@ class AndroidKokoroTtsEngine(
                             model = modelConfig,
                             maxNumSentences = 1
                         )
-                        OfflineTts(assetManager = null, config = config)
+                        OfflineTts(assetManager = null, config = config).takeIf { hasValidNativePtr(it) }
                     }.onFailure { err ->
                         Log.w(TAG, "OfflineTts init attempt (lang='$langTag') failed: ${err.message}")
                     }.getOrNull()
@@ -254,6 +286,14 @@ class AndroidKokoroTtsEngine(
                 null
             }
         }
+    }
+
+    private fun hasValidNativePtr(tts: OfflineTts): Boolean {
+        return runCatching {
+            val field = tts.javaClass.getDeclaredField("ptr")
+            field.isAccessible = true
+            field.getLong(tts) != 0L
+        }.getOrDefault(false)
     }
 
     private suspend fun downloadAndExtractLocked(): Boolean {
@@ -419,43 +459,78 @@ class AndroidKokoroTtsEngine(
         return null
     }
 
+    private fun resolveLexiconFiles(): List<File> {
+        val preferred = listOf("lexicon-us-en.txt", "lexicon-zh.txt")
+            .map { File(modelDir, it) }
+            .filter { it.exists() && it.length() > 0L }
+        val others = modelDir.listFiles()
+            ?.filter {
+                it.isFile &&
+                    it.name.startsWith("lexicon") &&
+                    it.name.endsWith(".txt") &&
+                    it.length() > 0L &&
+                    preferred.none { p -> p.name == it.name }
+            }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        return preferred + others
+    }
+
     private fun hasValidLocalFiles(): Boolean {
         if (!modelDir.exists()) return false
         val modelFile = resolveModelFile() ?: return false
         val voices = File(modelDir, "voices.bin")
         val tokens = File(modelDir, "tokens.txt")
         val espeakDir = File(modelDir, "espeak-ng-data")
+        val dictDir = File(modelDir, "dict")
+        val hasEspeakCore = espeakDir.exists() && espeakDir.isDirectory &&
+            File(espeakDir, "phontab").exists() &&
+            File(espeakDir, "phonindex").exists() &&
+            File(espeakDir, "phondata").exists() &&
+            File(espeakDir, "intonations").exists()
+        val hasJiebaDict = dictDir.exists() && dictDir.isDirectory &&
+            File(dictDir, "jieba.dict.utf8").exists()
+        val hasLexicons = resolveLexiconFiles().isNotEmpty()
         return modelFile.exists() &&
             voices.exists() && voices.length() > 100_000L &&
             tokens.exists() && tokens.length() > 100L &&
-            espeakDir.exists() && espeakDir.isDirectory &&
-            (espeakDir.listFiles()?.isNotEmpty() == true)
+            hasEspeakCore &&
+            hasJiebaDict &&
+            hasLexicons
     }
 
     private fun mapPresetToKokoroVoice(preset: CharacterVoicePreset): Pair<Int, Float> {
-        // kokoro-multi-lang-v1_0 Japanese speaker IDs:
-        // 37=jf_alpha, 38=jf_gongitsune, 39=jf_nezumi, 40=jf_tebukuro, 41=jm_kumo
+        // kokoro-multi-lang-v1_0 Japanese speaker IDs (0-indexed in 53-speaker voices.bin):
+        // 38=jf_alpha, 39=jf_gongitsune, 40=jf_nezumi, 41=jf_tebukuro, 42=jm_kumo
         return when (preset) {
-            CharacterVoicePreset.FEMALE_1_GENKI -> 39 to 1.08f
-            CharacterVoicePreset.FEMALE_2_HEROIN -> 37 to 1.00f
-            CharacterVoicePreset.FEMALE_3_ONEESAN -> 38 to 0.93f
-            CharacterVoicePreset.FEMALE_4_TSUNDERE -> 40 to 1.05f
-            CharacterVoicePreset.MALE_1_SHONEN -> 41 to 1.08f
-            CharacterVoicePreset.MALE_2_PASSION -> 41 to 1.12f
-            CharacterVoicePreset.MALE_3_COOL -> 41 to 0.93f
-            CharacterVoicePreset.MALE_4_GENTLEMAN -> 41 to 0.96f
+            CharacterVoicePreset.FEMALE_1_GENKI -> 40 to 1.08f
+            CharacterVoicePreset.FEMALE_2_HEROIN -> 38 to 1.00f
+            CharacterVoicePreset.FEMALE_3_ONEESAN -> 39 to 0.93f
+            CharacterVoicePreset.FEMALE_4_TSUNDERE -> 41 to 1.05f
+            CharacterVoicePreset.MALE_1_SHONEN -> 42 to 1.08f
+            CharacterVoicePreset.MALE_2_PASSION -> 42 to 1.12f
+            CharacterVoicePreset.MALE_3_COOL -> 42 to 0.93f
+            CharacterVoicePreset.MALE_4_GENTLEMAN -> 42 to 0.96f
         }
     }
 
-    private fun floatArrayToPcm16(samples: FloatArray): ByteArray {
+    private fun floatArrayToPcm16IfValid(samples: FloatArray): ByteArray? {
+        if (samples.isEmpty()) return null
         val out = ByteArray(samples.size * 2)
+        var hasFinite = false
         for (i in samples.indices) {
-            val clamped = samples[i].coerceIn(-1f, 1f)
+            val raw = samples[i]
+            val clamped = if (raw.isFinite()) {
+                hasFinite = true
+                raw.coerceIn(-1f, 1f)
+            } else {
+                0f
+            }
             val s = (clamped * 32767f).toInt().coerceIn(-32767, 32767)
             out[i * 2] = (s and 0xFF).toByte()
             out[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
         }
-        return out
+        return if (hasFinite) out else null
     }
 
     private fun computeDirSize(dir: File): Long {

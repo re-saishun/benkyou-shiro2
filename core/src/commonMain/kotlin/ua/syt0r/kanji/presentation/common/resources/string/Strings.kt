@@ -748,6 +748,13 @@ interface VocabPracticeStrings {
     val readingMeaningConfigurationTitle: String
     val readingMeaningConfigurationMessage: String
 
+    val questionModeConfigurationTitle: String
+    val flashcardQuestionModeConfigurationMessage: String
+    val readingPickerQuestionModeConfigurationMessage: String
+    val questionModeKana: String
+    val questionModeRomaji: String
+    val questionModeMeaning: String
+
     val translationInFrontConfigurationTitle: String
     val translationInFrontConfigurationMessage: String
 
@@ -760,6 +767,9 @@ interface VocabPracticeStrings {
     val writingKanjiInfoTitle: String
     val writingCharacterDetailsButton: String
 
+    val meaningAndExplanationLabel: String
+    val exampleSentenceLabel: String
+    val readingLabel: String
     val detailsButton: String
 
 }

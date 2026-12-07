@@ -721,6 +721,14 @@ object IndonesianVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationTitle: String = "Selalu Tampilkan Arti"
     override val readingMeaningConfigurationMessage: String =
         "Pilih visibilitas arti saat jawaban belum dipilih"
+    override val questionModeConfigurationTitle: String = "Tipe Soal"
+    override val flashcardQuestionModeConfigurationMessage: String =
+        "Pilih tampilan soal di sisi depan kartu hafalan"
+    override val readingPickerQuestionModeConfigurationMessage: String =
+        "Pilih format soal yang ditampilkan sebelum memilih jawaban"
+    override val questionModeKana: String = "Kana"
+    override val questionModeRomaji: String = "Romaji"
+    override val questionModeMeaning: String = "Arti"
     override val translationInFrontConfigurationTitle: String = "Arti di Sisi Depan"
     override val translationInFrontConfigurationMessage: String =
         "Tampilkan terjemahan arti alih-alih kata saat kartu hafalan tertutup"
@@ -736,6 +744,9 @@ object IndonesianVocabPracticeStrings : VocabPracticeStrings {
         "Sembunyikan arti kata saat latihan menulis"
     override val writingKanjiInfoTitle: String = "Informasi Kanji"
     override val writingCharacterDetailsButton: String = "Detail Karakter"
+    override val meaningAndExplanationLabel: String = "Arti & Penjelasan"
+    override val exampleSentenceLabel: String = "Contoh Kalimat"
+    override val readingLabel: String = "Bacaan"
     override val detailsButton: String = "Detail"
 }
 

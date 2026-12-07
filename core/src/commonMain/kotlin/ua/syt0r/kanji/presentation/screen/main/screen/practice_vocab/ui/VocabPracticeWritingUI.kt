@@ -71,13 +71,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import ua.syt0r.kanji.core.app_data.data.CharacterRadical
 import ua.syt0r.kanji.core.app_data.data.JapaneseWord
+import ua.syt0r.kanji.core.japanese.isHiragana
 import ua.syt0r.kanji.presentation.common.AppListItemDefaults
 import ua.syt0r.kanji.presentation.common.AutopaddedScrollableColumn
 import ua.syt0r.kanji.presentation.common.copyCentered
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.Dimens
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
-import ua.syt0r.kanji.presentation.common.ui.CenteredBoxWithSide
 import ua.syt0r.kanji.presentation.common.ui.LocalOrientation
 import ua.syt0r.kanji.presentation.common.ui.Orientation
 import ua.syt0r.kanji.presentation.common.ui.kanji.Kanji
@@ -96,6 +96,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui.LetterP
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterDetails
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterWritingData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabReviewState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.sanitizeHiraganaHints
 
 @Composable
 fun VocabPracticeWritingUI(
@@ -321,47 +322,56 @@ private fun Progress(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
 
-        val showMeaning = !reviewState.noTranslationsLayout || reviewState.isStudyMode.value || revealAnswer.value
+        val isRevealedOrStudy = reviewState.isStudyMode.value || revealAnswer.value
+        val showMeaning = !reviewState.noTranslationsLayout || isRevealedOrStudy
 
-        CenteredBoxWithSide(
-            modifier = Modifier,
-            placeSideContentAtStart = false,
-            centerContent = {
-                Text(
-                    text = if (showMeaning) {
-                        reviewState.meaning
-                    } else {
-                        resolveString { letterPractice.noKanjiTranslationsLabel }
-                    },
-                    style = MaterialTheme.typography.displaySmall,
-                    color = if (showMeaning) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center
-                )
-            },
-            sideContent = {
-                IconButton(
-                    enabled = revealAnswer.value,
-                    onClick = onInfoClick,
-                    modifier = Modifier.testTag("vocab_writing_vocab_info_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowOutward,
-                        contentDescription = resolveString { vocabPractice.detailsButton }
-                    )
-                }
-            },
+        val displayedMeaningText = when {
+            !showMeaning -> resolveString { letterPractice.noKanjiTranslationsLabel }
+            isRevealedOrStudy -> reviewState.meaning
+            else -> sanitizeHiraganaHints(reviewState.meaning)
+        }
+
+        VocabMeaningCard(
+            meaning = displayedMeaningText,
+            romaji = if (showMeaning) reviewState.romaji else null,
+            showHeaderLabel = true,
+            showInfoButton = true,
+            infoEnabled = revealAnswer.value,
+            onInfoClick = onInfoClick,
+            infoButtonTestTag = "vocab_writing_vocab_info_button",
+            compact = true,
+            mutedText = !showMeaning
         )
 
         if (reviewState.showKanaReading) {
-            Text(
-                text = reviewState.kanaReading,
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center
-            )
+            val hasUncompletedHiragana = !isRevealedOrStudy &&
+                    reviewState.charactersData.any { charData ->
+                        val isHiraganaChar = charData.character.firstOrNull()?.isHiragana() == true
+                        val notCompleted = (charData as? VocabCharacterWritingData.WithStrokes)
+                            ?.writerState?.value?.progress?.value !is CharacterWritingProgress.Completed
+                        isHiraganaChar && notCompleted
+                    }
+
+            val readingHintText = if (hasUncompletedHiragana) {
+                reviewState.romaji
+            } else {
+                reviewState.kanaReading
+            }
+
+            if (readingHintText.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                ) {
+                    Text(
+                        text = readingHintText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
 
         val lazyListState = rememberLazyListState()

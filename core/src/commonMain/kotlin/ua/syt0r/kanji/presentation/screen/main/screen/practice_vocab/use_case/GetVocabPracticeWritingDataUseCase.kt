@@ -18,6 +18,8 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.Charac
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterDetails
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeQueueItemDescriptor
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 
 interface GetVocabPracticeWritingDataUseCase {
     suspend operator fun invoke(
@@ -128,7 +130,8 @@ class DefaultGetVocabPracticeWritingDataUseCase(
             writerData = writerData,
             vocabReference = card.toInfoScreenData(),
             showKanaReading = descriptor.showKanaReading,
-            kanaReading = card.kanaReading,
+            kanaReading = card.effectiveKanaReading(),
+            romaji = card.effectiveRomaji(),
             shouldStudy = descriptor.shouldStudy,
             noTranslationsLayout = descriptor.noTranslationsLayout,
             leftHandedMode = descriptor.leftHandedMode,

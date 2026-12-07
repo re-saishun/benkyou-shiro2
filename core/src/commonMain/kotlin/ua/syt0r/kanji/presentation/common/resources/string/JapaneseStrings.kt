@@ -677,6 +677,14 @@ object JapaneseVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationTitle: String = "常に意味の表示"
     override val readingMeaningConfigurationMessage: String =
         "回答が選択されていない場合の意味の表示を選択してください"
+    override val questionModeConfigurationTitle: String = "出題形式"
+    override val flashcardQuestionModeConfigurationMessage: String =
+        "フラッシュカードの表面に表示する内容を選択します"
+    override val readingPickerQuestionModeConfigurationMessage: String =
+        "選択肢を選ぶ前に表示する問題の種類を選択します"
+    override val questionModeKana: String = "かな"
+    override val questionModeRomaji: String = "ローマ字"
+    override val questionModeMeaning: String = "意味"
     override val translationInFrontConfigurationTitle: String = "表に翻訳を置く"
     override val translationInFrontConfigurationMessage: String =
         "フラッシュカードが隠れているときに単語の代わりに翻訳を表示する"
@@ -690,6 +698,9 @@ object JapaneseVocabPracticeStrings : VocabPracticeStrings {
     override val writingNoTranslationLayoutMessage: String = "書く練習で単語の意味を隠す"
     override val writingKanjiInfoTitle: String = "漢字情報"
     override val writingCharacterDetailsButton: String = "文字の詳細"
+    override val meaningAndExplanationLabel: String = "意味・解説"
+    override val exampleSentenceLabel: String = "例文"
+    override val readingLabel: String = "読み方"
     override val detailsButton: String = "詳細"
 }
 

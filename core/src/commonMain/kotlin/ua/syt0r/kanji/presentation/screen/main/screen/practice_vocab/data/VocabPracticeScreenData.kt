@@ -11,9 +11,12 @@ import ua.syt0r.kanji.core.app_data.data.FuriganaString
 import ua.syt0r.kanji.core.japanese.CharacterClassification
 import ua.syt0r.kanji.core.japanese.KanaReading
 import ua.syt0r.kanji.core.srs.SrsCardKey
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesVocabQuestionMode
 import ua.syt0r.kanji.presentation.common.ScreenVocabPracticeType
+import ua.syt0r.kanji.presentation.common.resources.string.StringResolveScope
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.CharacterWriterState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.DisplayableEnum
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswers
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationCard
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeQueueProgress
@@ -21,6 +24,20 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeSu
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
 import kotlin.time.Duration
+
+enum class VocabQuestionMode(
+    override val titleResolver: StringResolveScope<String>,
+    val prefType: PreferencesVocabQuestionMode
+) : DisplayableEnum {
+    Kana({ vocabPractice.questionModeKana }, PreferencesVocabQuestionMode.Kana),
+    Romaji({ vocabPractice.questionModeRomaji }, PreferencesVocabQuestionMode.Romaji),
+    Meaning({ vocabPractice.questionModeMeaning }, PreferencesVocabQuestionMode.Meaning);
+
+    companion object {
+        fun from(prefType: PreferencesVocabQuestionMode): VocabQuestionMode =
+            entries.first { it.prefType == prefType }
+    }
+}
 
 @Serializable
 data class VocabPracticeScreenConfiguration(
@@ -46,10 +63,11 @@ data class VocabPracticeCardConfigurationData(
 sealed interface VocabPracticeConfiguration {
 
     data class Flashcard(
-        val translationInFront: MutableState<Boolean>
+        val questionMode: MutableState<VocabQuestionMode>
     ) : VocabPracticeConfiguration
 
     data class ReadingPicker(
+        val questionMode: MutableState<VocabQuestionMode>,
         val showMeaning: MutableState<Boolean>
     ) : VocabPracticeConfiguration
 
@@ -73,13 +91,17 @@ sealed interface VocabReviewState {
     interface Flashcard : VocabReviewState {
         val reading: FuriganaString
         val noFuriganaReading: FuriganaString
+        val romaji: String
         val exampleSentence: VocabExampleSentence?
-        val showMeaningInFront: Boolean
+        val questionMode: VocabQuestionMode
         val showAnswer: State<Boolean>
     }
 
     interface Reading : VocabReviewState {
         val questionCharacter: String
+        val romaji: String
+        val questionMode: VocabQuestionMode
+        val isMeaningOptions: Boolean
         val showMeaning: Boolean
         val displayReading: State<FuriganaString>
         val answers: List<String>
@@ -91,6 +113,7 @@ sealed interface VocabReviewState {
         val charactersData: List<VocabCharacterWritingData>
         val selected: MutableState<VocabCharacterWritingData>
         val kanaReading: String
+        val romaji: String
         val showKanaReading: Boolean
         val noTranslationsLayout: Boolean
         val leftHandedMode: Boolean

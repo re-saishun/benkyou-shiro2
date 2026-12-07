@@ -78,10 +78,22 @@ class PracticePreferences(
         initialValue = { false }
     )
 
+    override val vocabFlashcardQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_flashcard_question_mode",
+        initialValue = { PreferencesVocabQuestionMode.Kana }
+    )
+
     override val vocabReadingPickerShowMeaning: SuspendedProperty<Boolean> = createProperty(
         type = BooleanSuspendedPropertyType,
         key = "vocab_show_meaning",
         initialValue = { true }
+    )
+
+    override val vocabReadingPickerQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_reading_picker_question_mode",
+        initialValue = { PreferencesVocabQuestionMode.Kana }
     )
 
     override val letterReadingPickerShowMeaning: SuspendedProperty<Boolean> = createProperty(

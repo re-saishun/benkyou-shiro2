@@ -37,6 +37,7 @@ import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,7 +107,10 @@ class SupabaseLiveVoiceCallBridge(
     override val isSupported: Boolean = true
 
     private val lifecycleMutex = Mutex()
-    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bridgeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught coroutine exception in Speak bridge", throwable)
+    }
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + bridgeExceptionHandler)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _status = MutableStateFlow(SpeakVoiceCallStatus())

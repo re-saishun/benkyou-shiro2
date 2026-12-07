@@ -1,0 +1,410 @@
+package ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowOutward
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ua.syt0r.kanji.core.app_data.data.FuriganaString
+import ua.syt0r.kanji.core.app_data.data.withoutAnnotations
+import ua.syt0r.kanji.presentation.common.resources.string.resolveString
+import ua.syt0r.kanji.presentation.common.ui.FuriganaText
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.isLeadingRomajiLine
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.parseMeaningLines
+
+@Composable
+fun VocabQuestionModeSelector(
+    title: String,
+    subtitle: String,
+    selected: VocabQuestionMode,
+    onSelected: (VocabQuestionMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(text = title)
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            VocabQuestionMode.entries.forEach { mode ->
+                val isSelected = mode == selected
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelected(mode) },
+                    label = {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = resolveString(mode.titleResolver),
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vocab_question_mode_${mode.name.lowercase()}")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun VocabPromptCard(
+    badge: String? = null,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!badge.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            content()
+
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun VocabAdaptiveFuriganaText(
+    furiganaString: FuriganaString,
+    modifier: Modifier = Modifier
+) {
+    val charLength = furiganaString.withoutAnnotations().length
+    val textStyle = when {
+        charLength <= 4 -> MaterialTheme.typography.displayLarge.copy(
+            fontSize = 46.sp,
+            lineHeight = 56.sp,
+            textAlign = TextAlign.Center
+        )
+
+        charLength <= 7 -> MaterialTheme.typography.displayMedium.copy(
+            fontSize = 36.sp,
+            lineHeight = 46.sp,
+            textAlign = TextAlign.Center
+        )
+
+        charLength <= 11 -> MaterialTheme.typography.displaySmall.copy(
+            fontSize = 28.sp,
+            lineHeight = 38.sp,
+            textAlign = TextAlign.Center
+        )
+
+        else -> MaterialTheme.typography.headlineMedium.copy(
+            fontSize = 24.sp,
+            lineHeight = 32.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+
+    FuriganaText(
+        furiganaString = furiganaString,
+        textStyle = textStyle,
+        annotationTextStyle = MaterialTheme.typography.bodyMedium,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun VocabAdaptiveRomajiText(
+    romaji: String,
+    modifier: Modifier = Modifier
+) {
+    val textStyle = when {
+        romaji.length <= 12 -> MaterialTheme.typography.displaySmall.copy(
+            fontSize = 32.sp,
+            lineHeight = 40.sp
+        )
+
+        romaji.length <= 22 -> MaterialTheme.typography.headlineMedium.copy(
+            fontSize = 26.sp,
+            lineHeight = 34.sp
+        )
+
+        else -> MaterialTheme.typography.titleLarge.copy(
+            lineHeight = 30.sp
+        )
+    }
+
+    Text(
+        text = romaji,
+        style = textStyle,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun VocabMeaningCard(
+    meaning: String,
+    modifier: Modifier = Modifier,
+    romaji: String? = null,
+    showHeaderLabel: Boolean = true,
+    showInfoButton: Boolean = true,
+    infoEnabled: Boolean = true,
+    onInfoClick: () -> Unit = {},
+    infoButtonTestTag: String? = null,
+    compact: Boolean = false,
+    mutedText: Boolean = false
+) {
+    val lines = parseMeaningLines(meaning)
+    val horizontalPadding = if (compact) 14.dp else 18.dp
+    val verticalPadding = if (compact) 12.dp else 16.dp
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
+        ) {
+            if (showHeaderLabel || showInfoButton) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (showHeaderLabel) {
+                        Text(
+                            text = resolveString { vocabPractice.meaningAndExplanationLabel },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    if (showInfoButton) {
+                        IconButton(
+                            enabled = infoEnabled,
+                            onClick = onInfoClick,
+                            modifier = Modifier
+                                .size(if (compact) 36.dp else 44.dp)
+                                .then(
+                                    if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
+                                    else Modifier
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowOutward,
+                                contentDescription = resolveString { vocabPractice.detailsButton }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (lines.size <= 1) {
+                val singleLine = lines.firstOrNull() ?: meaning
+                val singleStyle = when {
+                    mutedText -> MaterialTheme.typography.titleMedium
+                    compact -> MaterialTheme.typography.titleMedium
+                    singleLine.length <= 40 -> MaterialTheme.typography.headlineSmall
+                    else -> MaterialTheme.typography.titleLarge
+                }
+                Text(
+                    text = singleLine,
+                    style = singleStyle,
+                    color = if (mutedText) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                val hasLeadingRomaji = isLeadingRomajiLine(lines.first(), romaji)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+                ) {
+                    lines.forEachIndexed { index, line ->
+                        when {
+                            hasLeadingRomaji && index == 0 -> {
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            (hasLeadingRomaji && index == 1) || (!hasLeadingRomaji && index == 0) -> {
+                                Text(
+                                    text = line,
+                                    style = if (compact) {
+                                        MaterialTheme.typography.titleMedium
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (index < lines.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                Text(
+                                    text = line,
+                                    style = if (compact) {
+                                        MaterialTheme.typography.bodyMedium
+                                    } else {
+                                        MaterialTheme.typography.bodyLarge
+                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = if (compact) 20.sp else 23.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VocabExampleSentenceCard(
+    text: String,
+    furigana: FuriganaString,
+    translation: String,
+    showTranslation: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = resolveString { vocabPractice.exampleSentenceLabel },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            SelectionContainer {
+                if (showTranslation) {
+                    FuriganaText(
+                        furiganaString = furigana,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            if (showTranslation && translation.isNotBlank()) {
+                SelectionContainer {
+                    Text(
+                        text = translation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}

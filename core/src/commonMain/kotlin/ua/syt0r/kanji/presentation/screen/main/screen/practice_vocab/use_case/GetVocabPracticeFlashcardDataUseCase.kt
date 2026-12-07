@@ -9,6 +9,7 @@ import ua.syt0r.kanji.core.toInfoScreenData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabExampleSentence
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeQueueItemDescriptor
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 
 interface GetVocabPracticeFlashcardDataUseCase {
     suspend operator fun invoke(
@@ -40,6 +41,7 @@ class DefaultGetVocabPracticeFlashcardDataUseCase(
         return VocabPracticeItemData.Flashcard(
             reading = revealedReading,
             hiddenReading = hiddenReading,
+            romaji = card.effectiveRomaji(),
             meaning = card.meaning,
             exampleSentence = sentence?.let {
                 VocabExampleSentence(
@@ -48,7 +50,7 @@ class DefaultGetVocabPracticeFlashcardDataUseCase(
                     translation = it.translation
                 )
             },
-            showMeaningInFront = descriptor.translationInFont,
+            questionMode = descriptor.questionMode,
             vocabReference = card.toInfoScreenData()
         )
     }

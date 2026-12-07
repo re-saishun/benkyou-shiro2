@@ -1,22 +1,28 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowOutward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,12 +33,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.app_data.data.JapaneseWord
+import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
-import ua.syt0r.kanji.presentation.common.ui.CenteredBoxWithSide
-import ua.syt0r.kanji.presentation.common.ui.FuriganaText
 import ua.syt0r.kanji.presentation.common.ui.LocalOrientation
 import ua.syt0r.kanji.presentation.common.ui.Orientation
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ExpandablePracticeAnswerButtonsRow
@@ -40,7 +44,9 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.Expandable
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswers
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.SelectedReadingAnswer
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabReviewState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.sanitizePickerMeaningPrompt
 
 @Composable
 fun VocabPracticeReadingPickerUI(
@@ -51,45 +57,62 @@ fun VocabPracticeReadingPickerUI(
     onNextClick: (PracticeAnswer) -> Unit,
     onFeedbackClick: (JapaneseWord) -> Unit
 ) {
+    val selectedAnswer by reviewState.selectedAnswer
+    val isAnswered = selectedAnswer != null
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxSize()
     ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            val badgeLabel = resolveString(reviewState.questionMode.titleResolver)
 
-        val selectedAnswer by reviewState.selectedAnswer
-
-        FuriganaText(
-            furiganaString = reviewState.displayReading.value,
-            textStyle = MaterialTheme.typography.displayLarge,
-            annotationTextStyle = MaterialTheme.typography.bodyLarge,
-        )
-
-        if (selectedAnswer != null || reviewState.showMeaning) {
-            CenteredBoxWithSide(
-                modifier = Modifier.widthIn(max = 400.dp),
-                placeSideContentAtStart = false,
-                centerContent = {
-                    Text(
-                        text = reviewState.meaning,
-                        style = MaterialTheme.typography.displaySmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                sideContent = {
-                    IconButton(
-                        enabled = selectedAnswer != null,
-                        onClick = onInfoClick
-                    ) {
-                        Icon(Icons.Default.ArrowOutward, null)
+            if (!isAnswered && reviewState.questionMode == VocabQuestionMode.Meaning) {
+                VocabMeaningCard(
+                    meaning = reviewState.questionCharacter,
+                    showHeaderLabel = true,
+                    showInfoButton = false
+                )
+            } else {
+                VocabPromptCard(
+                    badge = if (isAnswered) resolveString { vocabPractice.readingLabel } else badgeLabel,
+                    subtitle = if (isAnswered) reviewState.romaji else null
+                ) {
+                    if (!isAnswered && reviewState.questionMode == VocabQuestionMode.Romaji) {
+                        VocabAdaptiveRomajiText(romaji = reviewState.questionCharacter)
+                    } else {
+                        VocabAdaptiveFuriganaText(furiganaString = reviewState.displayReading.value)
                     }
                 }
-            )
-        }
 
-        Spacer(modifier = Modifier.weight(1f))
+                AnimatedVisibility(
+                    visible = isAnswered || reviewState.showMeaning,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    val displayedMeaning = if (isAnswered) {
+                        reviewState.meaning
+                    } else {
+                        sanitizePickerMeaningPrompt(reviewState.meaning, reviewState.romaji)
+                    }
+                    VocabMeaningCard(
+                        meaning = displayedMeaning,
+                        romaji = reviewState.romaji,
+                        showInfoButton = true,
+                        infoEnabled = isAnswered,
+                        onInfoClick = onInfoClick
+                    )
+                }
+            }
+        }
 
         val maxItemsInEachRow = when (LocalOrientation.current) {
             Orientation.Portrait -> 2
@@ -98,30 +121,37 @@ fun VocabPracticeReadingPickerUI(
         val answerRows = reviewState.answers.chunked(maxItemsInEachRow)
 
         Column(
-            modifier = Modifier.width(IntrinsicSize.Max)
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             answerRows.forEach { rowAnswers ->
-
                 Row(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-
                     rowAnswers.forEach { answer ->
                         ReadingAnswerButton(
                             answer = answer,
+                            isMeaningOption = reviewState.isMeaningOptions,
                             selectedAnswer = selectedAnswer,
-                            enabled = selectedAnswer == null,
+                            enabled = !isAnswered,
                             onClick = { onAnswerSelected(answer) },
-                            modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
 
                     val missingSpots = maxItemsInEachRow - rowAnswers.size
-                    if (missingSpots != 0)
+                    if (missingSpots != 0) {
                         Spacer(Modifier.weight(missingSpots.toFloat()))
-
+                    }
                 }
-
             }
         }
 
@@ -148,34 +178,48 @@ fun VocabPracticeReadingPickerUI(
     }
 }
 
-
 @Composable
 private fun ReadingAnswerButton(
     answer: String,
+    isMeaningOption: Boolean,
     selectedAnswer: SelectedReadingAnswer?,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-
-    val (textColor, containerColor) = MaterialTheme.run {
+    val (textColor, containerColor, borderColor) = MaterialTheme.run {
         when {
             answer == selectedAnswer?.correct -> {
-                colorScheme.surface to extraColorScheme.success
+                Triple(
+                    colorScheme.surface,
+                    extraColorScheme.success,
+                    extraColorScheme.success
+                )
             }
 
             answer == selectedAnswer?.selected && !selectedAnswer.isCorrect -> {
-                colorScheme.surface to colorScheme.error
+                Triple(
+                    colorScheme.surface,
+                    colorScheme.error,
+                    colorScheme.error
+                )
             }
 
             else -> {
-                colorScheme.onSurface to colorScheme.surface
+                Triple(
+                    colorScheme.onSurface,
+                    colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
             }
         }
     }
 
     Button(
         onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, borderColor),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(
             contentColor = textColor,
             disabledContentColor = textColor,
@@ -183,8 +227,16 @@ private fun ReadingAnswerButton(
             disabledContainerColor = containerColor
         ),
         enabled = enabled,
-        modifier = modifier
+        modifier = modifier.heightIn(min = 52.dp)
     ) {
-        Text(text = answer, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = answer,
+            style = if (isMeaningOption) {
+                MaterialTheme.typography.bodyMedium
+            } else {
+                MaterialTheme.typography.titleMedium
+            },
+            textAlign = TextAlign.Center
+        )
     }
 }

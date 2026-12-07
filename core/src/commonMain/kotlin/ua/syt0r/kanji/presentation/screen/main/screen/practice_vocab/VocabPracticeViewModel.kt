@@ -26,6 +26,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabP
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeQueueState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeScreenConfiguration
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.use_case.GetVocabPracticeQueueDataUseCase
 import kotlin.math.roundToInt
 
@@ -83,15 +84,30 @@ class VocabPracticeViewModel(
                 }
             }
 
+            val savedFlashcardMode = VocabQuestionMode.from(
+                practicePreferences.vocabFlashcardQuestionMode.get()
+            )
+            val flashcardQuestionMode = if (
+                savedFlashcardMode == VocabQuestionMode.Kana &&
+                practicePreferences.vocabFlashcardMeaningInFront.get()
+            ) {
+                VocabQuestionMode.Meaning
+            } else {
+                savedFlashcardMode
+            }
+
             _state.value = ScreenState.Configuration(
                 practiceType = configuration.practiceType,
                 cardsSelectorState = selectorState,
                 flashcard = VocabPracticeConfiguration.Flashcard(
-                    translationInFront = mutableStateOf(
-                        practicePreferences.vocabFlashcardMeaningInFront.get()
-                    )
+                    questionMode = mutableStateOf(flashcardQuestionMode)
                 ),
                 readingPicker = VocabPracticeConfiguration.ReadingPicker(
+                    questionMode = mutableStateOf(
+                        VocabQuestionMode.from(
+                            practicePreferences.vocabReadingPickerQuestionMode.get()
+                        )
+                    ),
                     showMeaning = mutableStateOf(
                         practicePreferences.vocabReadingPickerShowMeaning.get()
                     )
@@ -130,7 +146,11 @@ class VocabPracticeViewModel(
                 shuffle.set(configurationState.cardsSelectorState.shuffle.value)
                 newCardsOrder.set(configurationState.cardsSelectorState.newCardsOrder.value)
                 vocabReadingPickerShowMeaning.set(configurationState.readingPicker.showMeaning.value)
-                vocabFlashcardMeaningInFront.set(configurationState.flashcard.translationInFront.value)
+                vocabReadingPickerQuestionMode.set(configurationState.readingPicker.questionMode.value.prefType)
+                vocabFlashcardQuestionMode.set(configurationState.flashcard.questionMode.value.prefType)
+                vocabFlashcardMeaningInFront.set(
+                    configurationState.flashcard.questionMode.value == VocabQuestionMode.Meaning
+                )
                 vocabWritingShowKanaReading.set(configurationState.writing.showKanaReading.value)
                 vocabWritingHintMode.set(configurationState.writing.hintMode.value.toPrefType())
                 writingInputMethod.set(configurationState.writing.inputMode.value.repoType)

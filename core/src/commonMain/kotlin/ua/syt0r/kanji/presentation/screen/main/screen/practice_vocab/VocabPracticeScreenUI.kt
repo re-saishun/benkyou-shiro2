@@ -58,11 +58,13 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeTo
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.VocabPracticeScreenContract.ScreenState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabSummaryItem
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeFlashcardUI
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeReadingPickerUI
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeWritingUI
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabQuestionModeSelector
 
 @Composable
 fun VocabPracticeScreenUI(
@@ -193,23 +195,34 @@ private fun ScreenConfiguration(
 
         when (screenState.practiceType) {
             ScreenVocabPracticeType.Flashcard -> {
-                var translationInFront by screenState.flashcard.translationInFront
-                PracticeConfigurationOption(
-                    title = resolveString { vocabPractice.translationInFrontConfigurationTitle },
-                    subtitle = resolveString { vocabPractice.translationInFrontConfigurationMessage },
-                    checked = translationInFront,
-                    onChange = { translationInFront = it }
+                var questionMode by screenState.flashcard.questionMode
+                VocabQuestionModeSelector(
+                    title = resolveString { vocabPractice.questionModeConfigurationTitle },
+                    subtitle = resolveString { vocabPractice.flashcardQuestionModeConfigurationMessage },
+                    selected = questionMode,
+                    onSelected = { questionMode = it }
                 )
             }
 
             ScreenVocabPracticeType.ReadingPicker -> {
+                var questionMode by screenState.readingPicker.questionMode
                 var showMeaning by screenState.readingPicker.showMeaning
-                PracticeConfigurationOption(
-                    title = resolveString { vocabPractice.readingMeaningConfigurationTitle },
-                    subtitle = resolveString { vocabPractice.readingMeaningConfigurationMessage },
-                    checked = showMeaning,
-                    onChange = { showMeaning = it }
+
+                VocabQuestionModeSelector(
+                    title = resolveString { vocabPractice.questionModeConfigurationTitle },
+                    subtitle = resolveString { vocabPractice.readingPickerQuestionModeConfigurationMessage },
+                    selected = questionMode,
+                    onSelected = { questionMode = it }
                 )
+
+                if (questionMode == VocabQuestionMode.Romaji) {
+                    PracticeConfigurationOption(
+                        title = resolveString { vocabPractice.readingMeaningConfigurationTitle },
+                        subtitle = resolveString { vocabPractice.readingMeaningConfigurationMessage },
+                        checked = showMeaning,
+                        onChange = { showMeaning = it }
+                    )
+                }
             }
 
             ScreenVocabPracticeType.Writing -> {

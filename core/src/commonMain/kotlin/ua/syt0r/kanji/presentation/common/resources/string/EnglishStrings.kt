@@ -722,6 +722,14 @@ object EnglishVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationTitle: String = "Always Show Meanings"
     override val readingMeaningConfigurationMessage: String =
         "Choose meaning visibility when answer is not selected"
+    override val questionModeConfigurationTitle: String = "Question Prompt"
+    override val flashcardQuestionModeConfigurationMessage: String =
+        "Choose what to show on the front of the flashcard"
+    override val readingPickerQuestionModeConfigurationMessage: String =
+        "Choose what the question shows before picking an answer"
+    override val questionModeKana: String = "Kana"
+    override val questionModeRomaji: String = "Romaji"
+    override val questionModeMeaning: String = "Meaning"
     override val translationInFrontConfigurationTitle: String = "Translation In Front"
     override val translationInFrontConfigurationMessage: String =
         "Show translation instead of word when flashcard is hidden"
@@ -737,6 +745,9 @@ object EnglishVocabPracticeStrings : VocabPracticeStrings {
         "Hides word translations during writing practice"
     override val writingKanjiInfoTitle: String = "Kanji Info"
     override val writingCharacterDetailsButton: String = "Character Details"
+    override val meaningAndExplanationLabel: String = "Meaning & Notes"
+    override val exampleSentenceLabel: String = "Example"
+    override val readingLabel: String = "Reading"
     override val detailsButton: String = "Details"
 }
 

@@ -32,6 +32,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -809,17 +810,21 @@ class HybridGroqVoiceRunner(
             var activeRate = 24_000
             var totalFramesWritten = 0L
             var smoothVol = 0f
-
-            isAiSpeaking = true
-            statusFlow.value = statusFlow.value.copy(
-                isSpeaking = true,
-                statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
-            )
+            var hasStartedPlayback = false
 
             try {
                 for (chunk in chunkChannel) {
                     if (!isActive || isStopped || turnGeneration.get() != turnToken) break
                     if (chunk.pcmBytes.isEmpty()) continue
+
+                    if (!hasStartedPlayback) {
+                        hasStartedPlayback = true
+                        isAiSpeaking = true
+                        statusFlow.value = statusFlow.value.copy(
+                            isSpeaking = true,
+                            statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
+                        )
+                    }
 
                     if (track == null || activeRate != chunk.sampleRate) {
                         track?.let {
@@ -852,9 +857,11 @@ class HybridGroqVoiceRunner(
                     while (isActive && !isStopped && turnGeneration.get() == turnToken && offset < chunk.pcmBytes.size) {
                         val len = minOf(sliceBytes, chunk.pcmBytes.size - offset)
                         val boosted = boostPcm16(chunk.pcmBytes, offset, len, gain = 2.6f)
-                        val written = activeTrack.write(boosted, 0, boosted.size)
-                        if (written > 0) {
-                            totalFramesWritten += written / 2L
+                        if (boosted.isNotEmpty()) {
+                            val written = activeTrack.write(boosted, 0, boosted.size)
+                            if (written > 0) {
+                                totalFramesWritten += written / 2L
+                            }
                         }
                         smoothVol = computeAndPublishRms(chunk.pcmBytes, offset, len, smoothVol)
                         offset += len
@@ -866,6 +873,10 @@ class HybridGroqVoiceRunner(
                 if (finalTrack != null && !isStopped && turnGeneration.get() == turnToken) {
                     waitForAudioTrackDrain(finalTrack, totalFramesWritten, activeRate, turnToken)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e(TAG, "Kokoro audio playback failed", e)
             } finally {
                 val myJob = coroutineContext[Job]
                 if (activeAudioTrack === track) {
@@ -881,9 +892,15 @@ class HybridGroqVoiceRunner(
                         }
                     }
                 }
-                if (pcmPlaybackJob === myJob && !isStopped && turnGeneration.get() == turnToken) {
+                if (hasStartedPlayback &&
+                    pcmPlaybackJob === myJob &&
+                    !isStopped &&
+                    turnGeneration.get() == turnToken
+                ) {
                     pcmPlaybackJob = null
                     onTtsFinished()
+                } else if (pcmPlaybackJob === myJob) {
+                    pcmPlaybackJob = null
                 }
             }
         }
@@ -900,7 +917,7 @@ class HybridGroqVoiceRunner(
         chunkChannel.close()
 
         if (!genSuccess && !synthSucceeded) {
-            playbackJob.cancel()
+            playbackJob.cancelAndJoin()
             if (pcmPlaybackJob === playbackJob) {
                 pcmPlaybackJob = null
             }
@@ -1029,50 +1046,65 @@ class HybridGroqVoiceRunner(
                 isSpeaking = true,
                 statusLabel = if (isMuted) "Berbicara (Mic Mute)" else "Berbicara..."
             )
-            val (track, enhancer) = createAndStartMediaAudioTrack(
-                sampleRate = sampleRate,
-                channelCount = channelCount
-            )
-            activeAudioTrack = track
-            activeLoudnessEnhancer = enhancer
+            var track: AudioTrack? = null
+            var enhancer: LoudnessEnhancer? = null
 
             val bytesPerFrame = 2 * channelCount.coerceAtLeast(1)
             var totalFramesWritten = 0L
 
             try {
+                val (createdTrack, createdEnhancer) = createAndStartMediaAudioTrack(
+                    sampleRate = sampleRate,
+                    channelCount = channelCount
+                )
+                track = createdTrack
+                enhancer = createdEnhancer
+                activeAudioTrack = createdTrack
+                activeLoudnessEnhancer = createdEnhancer
+
                 val chunkBytes = 2048
                 var offset = 0
                 var smoothVol = 0f
                 while (isActive && !isStopped && turnGeneration.get() == turnToken && offset < pcmBytes.size) {
                     val len = minOf(chunkBytes, pcmBytes.size - offset)
                     val boostedChunk = boostPcm16(pcmBytes, offset, len, gain = 2.6f)
-                    val written = track.write(boostedChunk, 0, boostedChunk.size)
-                    if (written > 0) {
-                        totalFramesWritten += written.toLong() / bytesPerFrame
+                    if (boostedChunk.isNotEmpty()) {
+                        val written = createdTrack.write(boostedChunk, 0, boostedChunk.size)
+                        if (written > 0) {
+                            totalFramesWritten += written.toLong() / bytesPerFrame
+                        }
                     }
                     smoothVol = computeAndPublishRms(pcmBytes, offset, len, smoothVol)
                     offset += len
                 }
 
                 if (!isStopped && turnGeneration.get() == turnToken) {
-                    waitForAudioTrackDrain(track, totalFramesWritten, sampleRate, turnToken)
+                    waitForAudioTrackDrain(createdTrack, totalFramesWritten, sampleRate, turnToken)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e(TAG, "PCM audio playback failed", e)
             } finally {
                 val myJob = coroutineContext[Job]
-                if (activeAudioTrack === track) {
+                if (track != null && activeAudioTrack === track) {
                     releaseAudioTrackImmediate()
                 } else {
                     runCatching { enhancer?.release() }
                     runCatching {
-                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                            track.pause(); track.flush(); track.stop()
+                        track?.apply {
+                            if (playState == AudioTrack.PLAYSTATE_PLAYING) {
+                                pause(); flush(); stop()
+                            }
+                            release()
                         }
-                        track.release()
                     }
                 }
                 if (pcmPlaybackJob === myJob && !isStopped && turnGeneration.get() == turnToken) {
                     pcmPlaybackJob = null
                     onTtsFinished()
+                } else if (pcmPlaybackJob === myJob) {
+                    pcmPlaybackJob = null
                 }
             }
         }
@@ -1115,7 +1147,8 @@ class HybridGroqVoiceRunner(
         len: Int,
         prevSmooth: Float
     ): Float {
-        val sampleCount = len / 2
+        val safeLen = minOf(len, pcmBytes.size - offset).coerceAtLeast(0)
+        val sampleCount = safeLen / 2
         if (sampleCount <= 0) return prevSmooth
         var sumSq = 0.0
         for (i in 0 until sampleCount) {
@@ -1140,7 +1173,8 @@ class HybridGroqVoiceRunner(
         length: Int,
         gain: Float
     ): ByteArray {
-        val sampleCount = length / 2
+        val safeLen = minOf(length, src.size - offset).coerceAtLeast(0)
+        val sampleCount = safeLen / 2
         if (sampleCount <= 0) return ByteArray(0)
         val out = ByteArray(sampleCount * 2)
         val threshold = 0.72f
@@ -1197,6 +1231,11 @@ class HybridGroqVoiceRunner(
             .setBufferSizeInBytes(maxOf(minBuf * 4, sampleRate))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            throw IllegalStateException("AudioTrack failed to initialize (rate=$sampleRate, ch=$channelCount)")
+        }
 
         runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
         val enhancer = runCatching {
@@ -1343,7 +1382,11 @@ class HybridGroqVoiceRunner(
         if (isStopped) return
         mainHandler.post {
             val engine = tts
-            if (isStopped || engine == null) return@post
+            if (isStopped) return@post
+            if (engine == null) {
+                onTtsFinished()
+                return@post
+            }
 
             engine.setPitch(activePreset.ttsPitch)
             engine.setSpeechRate(activePreset.ttsRate)

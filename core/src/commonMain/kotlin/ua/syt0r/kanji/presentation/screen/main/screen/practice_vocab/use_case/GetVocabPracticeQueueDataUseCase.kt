@@ -73,7 +73,7 @@ class DefaultGetVocabPracticeQueueDataUseCase(
                         VocabPracticeQueueItemDescriptor.Flashcard(
                             cardId = card.cardId,
                             deckId = card.deckId,
-                            translationInFont = configuratedState.flashcard.translationInFront.value
+                            questionMode = configuratedState.flashcard.questionMode.value
                         )
                     }
 
@@ -81,6 +81,7 @@ class DefaultGetVocabPracticeQueueDataUseCase(
                         VocabPracticeQueueItemDescriptor.ReadingPicker(
                             cardId = card.cardId,
                             deckId = card.deckId,
+                            questionMode = configuratedState.readingPicker.questionMode.value,
                             showMeaning = configuratedState.readingPicker.showMeaning.value
                         )
                     }
