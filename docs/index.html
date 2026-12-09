@@ -597,7 +597,6 @@
   <script>
     // =========================================================================
     // Embedded Supabase Configuration (Hidden from UI)
-    // Set your Supabase Project URL and Publishable/Anon Key before publishing.
     // =========================================================================
     const DEFAULT_SUPABASE_CONFIG = {
       url: "https://ngklhzsuzxehmqfopmoy.supabase.co",
@@ -704,7 +703,7 @@
         if (data) {
           const serverMs = new Date(data).getTime();
           if (Number.isFinite(serverMs)) {
-            app.clockOffsetMs = (Date.now() - rtt / 2) - serverMs;
+            app.clockOffsetMs = Math.round((Date.now() - rtt / 2) - serverMs);
           }
         }
       } catch (_e) {
@@ -729,21 +728,16 @@
       const rawElapsedMs = Date.now() - startedMs;
       const limitMs = (room.timer_seconds || 0) * 1000;
 
-      // Fallback when get_live_server_now() isn't deployed yet:
-      // 1) If we were already watching the room right before this question began,
-      //    any large positive (>3.5s) or negative (<-2s) elapsed offset indicates device clock skew.
-      // 2) If joining mid-question and raw device clock says time already expired or is negative,
-      //    calibrate offset so guest isn't soft-locked on Q start.
       if (app.clockOffsetMs === null) {
         if (wasObservingRoom && (rawElapsedMs > 3500 || rawElapsedMs < -2000)) {
-          app.clockOffsetMs = rawElapsedMs;
+          app.clockOffsetMs = Math.round(rawElapsedMs);
         } else if (rawElapsedMs < -2000 || (limitMs > 0 && rawElapsedMs >= limitMs)) {
-          app.clockOffsetMs = rawElapsedMs;
+          app.clockOffsetMs = Math.round(rawElapsedMs);
         }
       } else {
         const adjustedElapsed = effectiveNowMs() - startedMs;
         if (adjustedElapsed < -2000) {
-          app.clockOffsetMs += adjustedElapsed;
+          app.clockOffsetMs = Math.round(app.clockOffsetMs + adjustedElapsed);
         }
       }
     }
@@ -1093,7 +1087,8 @@
     function computeResponseMs() {
       if (!app.room?.question_started_at) return 0;
       const started = new Date(app.room.question_started_at).getTime();
-      return Math.max(0, effectiveNowMs() - started);
+      if (!Number.isFinite(started)) return 0;
+      return Math.max(0, Math.round(effectiveNowMs() - started));
     }
 
     function applyRoomUpdate(nextRoom) {
@@ -1134,6 +1129,7 @@
           sb.from("live_participants").select("*").eq("room_id", roomId).order("score", { ascending: false }).order("joined_at", { ascending: true }),
           sb.from("live_answers").select("*").eq("room_id", roomId)
         ]);
+        if (!app.room || app.room.id !== roomId) return;
         if (rRes.data) applyRoomUpdate(rRes.data);
         if (pRes.data) {
           app.participants = pRes.data;
