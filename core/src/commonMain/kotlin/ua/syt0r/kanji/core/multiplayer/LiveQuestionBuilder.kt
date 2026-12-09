@@ -20,6 +20,8 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.saniti
 interface LiveQuestionBuilder {
     suspend fun getLetterDeckOptions(): List<LiveDeckOption>
     suspend fun getVocabDeckOptions(): List<LiveDeckOption>
+    suspend fun getLetterPreviewCharacters(deckIds: List<Long>): List<String>
+    suspend fun getVocabPreviewWords(deckIds: List<Long>): List<String>
     suspend fun buildQuestions(config: LiveTestSetupConfig): List<LiveQuestion>
 }
 
@@ -44,6 +46,21 @@ class DefaultLiveQuestionBuilder(
         }
     }
 
+    override suspend fun getLetterPreviewCharacters(deckIds: List<Long>): List<String> {
+        return deckIds.flatMap { letterPracticeRepository.getDeckCharacters(it) }.distinct()
+    }
+
+    override suspend fun getVocabPreviewWords(deckIds: List<Long>): List<String> {
+        return deckIds.flatMap { vocabPracticeRepository.getCardIdList(it) }
+            .distinct()
+            .mapNotNull { cardId ->
+                runCatching {
+                    val card = vocabCardResolver.resolveUserCard(cardId)
+                    card.kanjiReading?.takeIf { it.isNotBlank() } ?: card.effectiveKanaReading()
+                }.getOrNull()
+            }
+    }
+
     override suspend fun buildQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
         return when (config.category) {
             LiveCategory.Letters -> buildLetterQuestions(config)
@@ -52,10 +69,10 @@ class DefaultLiveQuestionBuilder(
     }
 
     private suspend fun buildLetterQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
-        val rawChars = config.deckIds
+        val baseChars = config.deckIds
             .flatMap { letterPracticeRepository.getDeckCharacters(it) }
             .distinct()
-            .shuffled()
+        val rawChars = if (config.shuffle) baseChars.shuffled() else baseChars
 
         if (rawChars.isEmpty()) return emptyList()
 
@@ -84,7 +101,7 @@ class DefaultLiveQuestionBuilder(
                             LiveQuestion(
                                 index = questions.size,
                                 prompt = romaji,
-                                secondaryPrompt = kanaLabel,
+                                secondaryPrompt = if (config.noTranslationsLayout) null else kanaLabel,
                                 reading = character,
                                 romaji = romaji,
                                 meaning = kanaLabel,
@@ -114,7 +131,7 @@ class DefaultLiveQuestionBuilder(
                             LiveQuestion(
                                 index = questions.size,
                                 prompt = character,
-                                secondaryPrompt = kanaLabel,
+                                secondaryPrompt = if (config.showMeaning) kanaLabel else null,
                                 reading = romaji,
                                 romaji = romaji,
                                 meaning = kanaLabel,
@@ -151,10 +168,21 @@ class DefaultLiveQuestionBuilder(
                     ?: cleanedOn.firstOrNull()
                     ?: readings.keys.firstOrNull()
                     ?: character
-                val primaryMeaning = meanings.take(3).joinToString(", ").ifBlank { primaryReading }
+                val primaryReadingDisplay = if (config.useRomajiForKanaWords) {
+                    primaryReading.kanaToRomaji()
+                } else {
+                    primaryReading
+                }
+                val primaryMeaning = meanings.take(3).joinToString(", ").ifBlank { primaryReadingDisplay }
                 val joinedReadings = buildList {
-                    if (kun.isNotEmpty()) add("Kun: ${kun.take(2).joinToString(", ")}")
-                    if (on.isNotEmpty()) add("On: ${on.take(2).joinToString(", ")}")
+                    if (kun.isNotEmpty()) {
+                        val vals = kun.take(2).map { if (config.useRomajiForKanaWords) it.kanaToRomaji() else it }
+                        add("Kun: ${vals.joinToString(", ")}")
+                    }
+                    if (on.isNotEmpty()) {
+                        val vals = on.take(2).map { if (config.useRomajiForKanaWords) it.kanaToRomaji() else it }
+                        add("On: ${vals.joinToString(", ")}")
+                    }
                 }.joinToString("  |  ")
 
                 when (config.subMode) {
@@ -162,9 +190,17 @@ class DefaultLiveQuestionBuilder(
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = primaryMeaning,
-                                secondaryPrompt = joinedReadings.ifBlank { primaryReading },
-                                reading = joinedReadings.ifBlank { primaryReading },
+                                prompt = if (config.noTranslationsLayout) {
+                                    joinedReadings.ifBlank { primaryReadingDisplay }
+                                } else {
+                                    primaryMeaning
+                                },
+                                secondaryPrompt = if (config.noTranslationsLayout) {
+                                    null
+                                } else {
+                                    joinedReadings.ifBlank { primaryReadingDisplay }
+                                },
+                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
                                 romaji = primaryReading.kanaToRomaji(),
                                 meaning = primaryMeaning,
                                 correctAnswer = character,
@@ -195,29 +231,34 @@ class DefaultLiveQuestionBuilder(
                         val distractors = rawDistractors
                             .asSequence()
                             .map { candidate ->
-                                if (!preferKun) {
+                                val adjusted = if (!preferKun) {
                                     candidate.map { ch ->
                                         if (ch.isHiragana()) hiraganaToKatakana(ch) else ch
                                     }.joinToString("")
                                 } else candidate
+                                if (config.useRomajiForKanaWords) adjusted.kanaToRomaji() else adjusted
                             }
                             .distinct()
-                            .filterNot { it in allValid || it == primaryReading }
+                            .filterNot { it in allValid || it == primaryReading || it == primaryReadingDisplay }
                             .shuffled()
                             .take(CHOICE_COUNT - 1)
                             .toList()
-                        val options = (listOf(primaryReading) + distractors).shuffled()
+                        val options = (listOf(primaryReadingDisplay) + distractors).shuffled()
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
                                 prompt = character,
-                                secondaryPrompt = if (config.subMode == LiveSubMode.Picker) null else primaryMeaning,
-                                reading = joinedReadings.ifBlank { primaryReading },
+                                secondaryPrompt = if (config.showMeaning || config.subMode == LiveSubMode.Reading) {
+                                    primaryMeaning
+                                } else {
+                                    null
+                                },
+                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
                                 romaji = primaryReading.kanaToRomaji(),
                                 meaning = primaryMeaning,
                                 options = options,
-                                correctAnswer = primaryReading,
-                                correctIndex = options.indexOf(primaryReading)
+                                correctAnswer = primaryReadingDisplay,
+                                correctIndex = options.indexOf(primaryReadingDisplay)
                             )
                         )
                     }
@@ -228,10 +269,10 @@ class DefaultLiveQuestionBuilder(
                                 index = questions.size,
                                 prompt = character,
                                 secondaryPrompt = "Kanji",
-                                reading = joinedReadings.ifBlank { primaryReading },
+                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
                                 romaji = primaryReading.kanaToRomaji(),
                                 meaning = primaryMeaning,
-                                correctAnswer = primaryReading
+                                correctAnswer = primaryReadingDisplay
                             )
                         )
                     }
@@ -242,10 +283,10 @@ class DefaultLiveQuestionBuilder(
     }
 
     private suspend fun buildVocabQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
-        val cardIds = config.deckIds
+        val baseCardIds = config.deckIds
             .flatMap { vocabPracticeRepository.getCardIdList(it) }
             .distinct()
-            .shuffled()
+        val cardIds = if (config.shuffle) baseCardIds.shuffled() else baseCardIds
 
         if (cardIds.isEmpty()) return emptyList()
 
@@ -288,11 +329,22 @@ class DefaultLiveQuestionBuilder(
                     }
                     if (writingChars.isEmpty()) continue
                     val totalStrokes = writingChars.sumOf { it.strokeCount }
+                    val isPureKanaTarget = targetLetters.all { it.isKana() }
+                    val promptText = if (config.noTranslationsLayout) {
+                        if (config.showKanaReading && !isPureKanaTarget) kana else romaji
+                    } else {
+                        cleanPromptMeaning
+                    }
+                    val secondaryText = if (config.noTranslationsLayout) {
+                        null
+                    } else {
+                        if (config.showKanaReading && !isPureKanaTarget) "$kana  ($romaji)" else romaji
+                    }
                     questions.add(
                         LiveQuestion(
                             index = questions.size,
-                            prompt = cleanPromptMeaning,
-                            secondaryPrompt = romaji,
+                            prompt = promptText,
+                            secondaryPrompt = secondaryText,
                             reading = kana,
                             romaji = romaji,
                             meaning = card.meaning,
@@ -326,23 +378,27 @@ class DefaultLiveQuestionBuilder(
                     val prompt: String
                     val correct: String
                     val distractors: List<String>
+                    val secondary: String?
                     when (config.vocabPromptMode) {
                         LiveVocabPromptMode.Kana -> {
                             prompt = kana
                             correct = shortMeaning
                             distractors = buildMeaningDistractors(correct, poolMeanings)
+                            secondary = null
                         }
 
                         LiveVocabPromptMode.Romaji -> {
                             prompt = romaji
                             correct = kana
                             distractors = buildKanaDistractors(correct, poolKana)
+                            secondary = if (config.showMeaning) cleanPromptMeaning else null
                         }
 
                         LiveVocabPromptMode.Meaning -> {
                             prompt = cleanPromptMeaning
                             correct = kana
                             distractors = buildKanaDistractors(correct, poolKana)
+                            secondary = null
                         }
                     }
                     val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
@@ -350,7 +406,7 @@ class DefaultLiveQuestionBuilder(
                         LiveQuestion(
                             index = questions.size,
                             prompt = prompt,
-                            secondaryPrompt = null,
+                            secondaryPrompt = secondary,
                             reading = "$displayWord ($kana)",
                             romaji = romaji,
                             meaning = card.meaning,

@@ -40,6 +40,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.Month
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import ua.syt0r.kanji.core.NetworkClients
 import ua.syt0r.kanji.core.security.SecureStorage
 import ua.syt0r.kanji.core.supabase.SupabaseRuntimeConfig
@@ -197,6 +203,10 @@ class DefaultLiveMultiplayerRepository(
             put("p_questions", json.encodeToJsonElement(questions))
             put("p_settings", buildJsonObject {
                 put("vocabPromptMode", config.vocabPromptMode.apiValue)
+                put("shuffle", config.shuffle)
+                put("showMeaning", config.showMeaning)
+                put("showKanaReading", config.showKanaReading)
+                put("useRomajiForKanaWords", config.useRomajiForKanaWords)
             })
         }
         return callRpc("create_live_room", payload)
@@ -340,12 +350,19 @@ class DefaultLiveMultiplayerRepository(
         val answers = json.decodeFromString<List<LiveAnswer>>(ansBody)
 
         val myParticipant = participants.firstOrNull { it.clientId == clientId }
+        val serverNow = parseHttpDateHeader(roomResp.headers[HttpHeaders.Date])
+        val offsetMs = if (serverNow != null) {
+            (Clock.System.now() - serverNow).inWholeMilliseconds
+        } else {
+            0L
+        }
 
         LiveRoomBundle(
             room = room,
             participants = participants,
             answers = answers,
-            myParticipant = myParticipant
+            myParticipant = myParticipant,
+            serverClockOffsetMs = offsetMs
         )
     }
 
@@ -483,9 +500,45 @@ class DefaultLiveMultiplayerRepository(
             ?: "Request failed (HTTP ${response.status.value})"
     }
 
+    private fun parseHttpDateHeader(header: String?): Instant? {
+        if (header.isNullOrBlank()) return null
+        return runCatching {
+            // Format: "Wed, 09 Dec 2026 13:10:00 GMT"
+            val parts = header.substringAfter(',').trim().split(' ').filter { it.isNotBlank() }
+            if (parts.size < 4) return null
+            val day = parts[0].toInt()
+            val month = when (parts[1].lowercase()) {
+                "jan" -> Month.JANUARY
+                "feb" -> Month.FEBRUARY
+                "mar" -> Month.MARCH
+                "apr" -> Month.APRIL
+                "may" -> Month.MAY
+                "jun" -> Month.JUNE
+                "jul" -> Month.JULY
+                "aug" -> Month.AUGUST
+                "sep" -> Month.SEPTEMBER
+                "oct" -> Month.OCTOBER
+                "nov" -> Month.NOVEMBER
+                "dec" -> Month.DECEMBER
+                else -> return null
+            }
+            val year = parts[2].toInt()
+            val timeParts = parts[3].split(':')
+            if (timeParts.size < 3) return null
+            LocalDateTime(
+                year = year,
+                month = month,
+                dayOfMonth = day,
+                hour = timeParts[0].toInt(),
+                minute = timeParts[1].toInt(),
+                second = timeParts[2].toInt()
+            ).toInstant(TimeZone.UTC)
+        }.getOrNull()
+    }
+
     companion object {
         private const val CLIENT_ID_KEY = "live_multiplayer_client_id"
-        private const val WEB_GUEST_BASE_URL = "https://re-saishun.github.io/benkyou/"
+        private const val WEB_GUEST_BASE_URL = "https://re-saishun.github.io/benkyou-shiro2/"
     }
 
 }

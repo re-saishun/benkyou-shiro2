@@ -81,7 +81,7 @@ fun MemorizeScreen(
 
     var mode by rememberSaveable { mutableStateOf(MemorizeMode.Menu) }
 
-    if (mode != MemorizeMode.Menu) {
+    if (mode == MemorizeMode.Letters || mode == MemorizeMode.Vocab) {
         MultiplatformBackHandler(onBack = { mode = MemorizeMode.Menu })
     }
 
@@ -112,12 +112,10 @@ fun MemorizeScreen(
                 VocabDashboardScreen(mainNavigationState = mainNavigationState)
             }
 
-            MemorizeMode.Test -> MemorizeSubScreen(
-                title = resolveString { liveTest.setupTitle },
-                onBack = { mode = MemorizeMode.Menu }
-            ) {
-                LiveTestSetupScreen(mainNavigationState = mainNavigationState)
-            }
+            MemorizeMode.Test -> LiveTestSetupScreen(
+                mainNavigationState = mainNavigationState,
+                onExitTestSetup = { mode = MemorizeMode.Menu }
+            )
         }
 
     }

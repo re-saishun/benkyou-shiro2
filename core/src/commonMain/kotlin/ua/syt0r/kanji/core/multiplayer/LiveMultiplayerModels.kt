@@ -179,7 +179,8 @@ data class LiveRoomBundle(
     val room: LiveRoom,
     val participants: List<LiveParticipant>,
     val answers: List<LiveAnswer>,
-    val myParticipant: LiveParticipant?
+    val myParticipant: LiveParticipant?,
+    val serverClockOffsetMs: Long = 0L
 )
 
 data class LiveDeckOption(
@@ -195,5 +196,10 @@ data class LiveTestSetupConfig(
     val subMode: LiveSubMode,
     val questionCount: Int,
     val timerSeconds: Int,
-    val vocabPromptMode: LiveVocabPromptMode
+    val vocabPromptMode: LiveVocabPromptMode,
+    val shuffle: Boolean = true,
+    val useRomajiForKanaWords: Boolean = false,
+    val showMeaning: Boolean = false,
+    val showKanaReading: Boolean = true,
+    val noTranslationsLayout: Boolean = false
 )

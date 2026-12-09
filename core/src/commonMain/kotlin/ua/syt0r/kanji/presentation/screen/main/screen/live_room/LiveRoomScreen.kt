@@ -65,7 +65,11 @@ fun LiveRoomScreen(
         onDismissLeave = { showLeaveDialog = false },
         onConfirmLeave = {
             showLeaveDialog = false
-            mainNavigationState.popUpToHome()
+            if (activeRoomState?.isHost == true && !isFinished) {
+                viewModel.finishSessionAndLeave { mainNavigationState.popUpToHome() }
+            } else {
+                mainNavigationState.popUpToHome()
+            }
         },
         onBackHome = { mainNavigationState.popUpToHome() },
         onCopyCode = { roomCode ->

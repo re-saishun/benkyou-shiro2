@@ -1,8 +1,19 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.live_room
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,9 +71,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -1365,6 +1384,23 @@ private fun StandingsContent(
 ) {
     val appColors = MaterialTheme.appColors
     val sortedParticipants = state.participants.sortedByDescending { it.score }
+    val maxScore = (sortedParticipants.firstOrNull()?.score ?: 0).coerceAtLeast(1)
+
+    var revealed by remember(state.room.id, isFinal, state.room.currentIndex) { mutableStateOf(false) }
+    LaunchedEffect(state.room.id, isFinal, state.room.currentIndex) {
+        revealed = true
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "leaderboard_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
 
     Column(
         modifier = Modifier
@@ -1375,64 +1411,152 @@ private fun StandingsContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = if (isFinal) strings.finalStandingsTitle else strings.leaderboardTitle,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = appColors.textPrimary
-        )
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = appColors.card,
-            border = appCardBorder(),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                sortedParticipants.forEachIndexed { rankIdx, p ->
-                    if (rankIdx > 0) HorizontalDivider(color = appColors.progressTrack)
-                    val isMe = p.id == state.myParticipant?.id
-                    Row(
+            Text(
+                text = if (isFinal) strings.finalStandingsTitle else strings.leaderboardTitle,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = appColors.textPrimary
+            )
+            if (!isFinal) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "#${rankIdx + 1}",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = if (rankIdx == 0) appColors.accent else appColors.textMuted
+                            .size(8.dp)
+                            .alpha(pulseAlpha)
+                            .clip(CircleShape)
+                            .background(appColors.accent)
+                    )
+                    Text(
+                        text = if (state.isHost) {
+                            "${state.room.currentIndex + 1}/${state.room.questions.size}"
+                        } else {
+                            strings.waitingForHostMessage.substringBefore('.')
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = appColors.textMuted
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            sortedParticipants.forEachIndexed { rankIdx, p ->
+                key(p.id) {
+                    val isMe = p.id == state.myParticipant?.id
+                    val animatedScore by animateIntAsState(
+                        targetValue = if (revealed) p.score else 0,
+                        animationSpec = tween(
+                            durationMillis = 720,
+                            delayMillis = (rankIdx * 65).coerceAtMost(350),
+                            easing = FastOutSlowInEasing
+                        ),
+                        label = "lb_score_${p.id}"
+                    )
+                    val targetFraction = if (p.score <= 0) 0f else (p.score.toFloat() / maxScore.toFloat()).coerceIn(0.06f, 1f)
+                    val animatedBarFraction by animateFloatAsState(
+                        targetValue = if (revealed) targetFraction else 0f,
+                        animationSpec = tween(
+                            durationMillis = 780,
+                            delayMillis = (rankIdx * 65).coerceAtMost(350),
+                            easing = FastOutSlowInEasing
+                        ),
+                        label = "lb_bar_${p.id}"
+                    )
+
+                    AnimatedVisibility(
+                        visible = revealed,
+                        enter = fadeIn(
+                            tween(durationMillis = 320, delayMillis = (rankIdx * 55).coerceAtMost(320))
+                        ) + slideInVertically(
+                            initialOffsetY = { it / 3 },
+                            animationSpec = tween(durationMillis = 360, delayMillis = (rankIdx * 55).coerceAtMost(320))
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isMe) "${p.nickname} (You)" else p.nickname,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
-                                color = appColors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (p.streak > 1) {
-                                Text(
-                                    text = strings.streakLabel(p.streak),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = appColors.accent
-                                )
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isMe) appColors.accent.copy(alpha = 0.08f) else appColors.card,
+                            border = if (isMe || rankIdx == 0) {
+                                BorderStroke(1.dp, appColors.accent.copy(alpha = if (isMe) 0.55f else 0.35f))
+                            } else {
+                                appCardBorder()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "#${rankIdx + 1}",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (rankIdx == 0) appColors.accent else appColors.textMuted
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isMe) "${p.nickname} (You)" else p.nickname,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = appColors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (p.streak > 1) {
+                                            Text(
+                                                text = strings.streakLabel(p.streak),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = appColors.accent
+                                            )
+                                        }
+                                    }
+                                    PlatformBadge(p.platform)
+                                    Text(
+                                        text = strings.pointsLabel(animatedScore),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = appColors.accent
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(appColors.progressTrack)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(animatedBarFraction)
+                                            .height(5.dp)
+                                            .clip(CircleShape)
+                                            .background(appColors.accent)
+                                    )
+                                }
                             }
                         }
-                        PlatformBadge(p.platform)
-                        Text(
-                            text = strings.pointsLabel(p.score),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = appColors.textPrimary
-                        )
                     }
                 }
             }

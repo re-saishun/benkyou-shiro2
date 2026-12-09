@@ -1,10 +1,15 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.memorize
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -17,26 +22,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,508 +62,847 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.multiplayer.LiveCategory
 import ua.syt0r.kanji.core.multiplayer.LiveSubMode
-import ua.syt0r.kanji.core.multiplayer.LiveVocabPromptMode
+import ua.syt0r.kanji.presentation.common.AppDropdownMenu
+import ua.syt0r.kanji.presentation.common.AppDropdownMenuItem
+import ua.syt0r.kanji.presentation.common.MultiplatformBackHandler
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
+import ua.syt0r.kanji.presentation.common.ScreenLetterPracticeType
+import ua.syt0r.kanji.presentation.common.ScreenVocabPracticeType
+import ua.syt0r.kanji.presentation.common.rememberExtraListSpacerState
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
-import ua.syt0r.kanji.presentation.common.theme.appCardBorder
-import ua.syt0r.kanji.presentation.common.theme.appColors
+import ua.syt0r.kanji.presentation.common.theme.snapToBiggerContainerCrossfadeTransitionSpec
 import ua.syt0r.kanji.presentation.common.ui.FancyLoading
 import ua.syt0r.kanji.presentation.getMultiplatformViewModel
 import ua.syt0r.kanji.presentation.screen.main.MainDestination
 import ua.syt0r.kanji.presentation.screen.main.MainNavigationState
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DeckDashboardLoadedStateContainer
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationCharactersPreview
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationContainer
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationEnumSelector
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationItemsSelector
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationOption
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabQuestionModeSelector
+import kotlin.math.max
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LiveTestSetupScreen(
     mainNavigationState: MainNavigationState,
+    onExitTestSetup: () -> Unit = {},
     viewModel: LiveTestSetupViewModel = getMultiplatformViewModel()
 ) {
     val uiState by viewModel.state.collectAsState()
     val strings = resolveString { liveTest }
-    val appColors = MaterialTheme.appColors
+    val commonPractice = resolveString { commonPractice }
 
-    var showCreateDialog by remember { mutableStateOf(false) }
-
-    if (uiState.isLoadingDecks) {
-        FancyLoading(Modifier.fillMaxSize())
-        return
+    val handleBack = {
+        when (uiState.stage) {
+            LiveTestSetupStage.Configuration -> viewModel.backToDeckSelection()
+            LiveTestSetupStage.DeckSelection -> onExitTestSetup()
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .wrapContentWidth()
-            .widthIn(max = 560.dp)
-    ) {
-        Column(
+    MultiplatformBackHandler(onBack = handleBack)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Native top toolbar matching MemorizeSubScreen (Stage 1) and PracticeToolbar (Stage 2)
+        Row(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Category Selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.categoryLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = appColors.textPrimary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CategoryOptionPill(
-                        label = strings.categoryLetters,
-                        selected = uiState.category == LiveCategory.Letters,
-                        onClick = { viewModel.selectCategory(LiveCategory.Letters) },
-                        testTag = "live_setup_category_letters",
-                        modifier = Modifier.weight(1f)
-                    )
-                    CategoryOptionPill(
-                        label = strings.categoryVocab,
-                        selected = uiState.category == LiveCategory.Vocab,
-                        onClick = { viewModel.selectCategory(LiveCategory.Vocab) },
-                        testTag = "live_setup_category_vocab",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // 2. Source Decks
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.selectDecksLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = { viewModel.selectAllDecks() },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("live_setup_select_all_decks")
-                    ) {
-                        Text(strings.selectAllButton, color = appColors.accent)
-                    }
-                    TextButton(
-                        onClick = { viewModel.clearAllDecks() },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("live_setup_clear_decks")
-                    ) {
-                        Text(strings.clearAllButton, color = appColors.textMuted)
-                    }
-                }
-
-                if (uiState.activeDecks.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = appColors.card,
-                        border = appCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = strings.noDecksAvailable,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = appColors.textMuted,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = appColors.card,
-                        border = appCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            uiState.activeDecks.forEachIndexed { idx, deck ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = appColors.progressTrack)
-                                }
-                                val selected = deck.id in uiState.selectedDeckIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clickable { viewModel.toggleDeck(deck.id) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                        .testTag("live_setup_deck_${deck.id}"),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = selected,
-                                        onCheckedChange = { viewModel.toggleDeck(deck.id) },
-                                        colors = CheckboxDefaults.colors(
-                                            checkedColor = appColors.accent,
-                                            checkmarkColor = appColors.onAccent
-                                        )
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = deck.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = appColors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = deck.itemCount.toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = appColors.textMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Practice Sub-Mode
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.practiceModeLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = appColors.textPrimary
-                )
-                val modes = listOf(
-                    Triple(LiveSubMode.Writing, strings.modeWriting, strings.modeWritingDesc),
-                    Triple(LiveSubMode.Reading, strings.modeReading, strings.modeReadingDesc),
-                    Triple(LiveSubMode.Picker, strings.modePicker, strings.modePickerDesc),
-                    Triple(LiveSubMode.Flashcard, strings.modeFlashcard, strings.modeFlashcardDesc)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modes.forEach { (subMode, title, desc) ->
-                        val selected = uiState.subMode == subMode
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) appColors.accent.copy(alpha = 0.10f) else appColors.card,
-                            border = if (selected) BorderStroke(1.5.dp, appColors.accent) else appCardBorder(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { viewModel.selectSubMode(subMode) }
-                                .testTag("live_setup_mode_${subMode.apiValue}")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) appColors.accent else appColors.textPrimary
-                                    )
-                                    Text(
-                                        text = desc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = appColors.textMuted
-                                    )
-                                }
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = title,
-                                        tint = appColors.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Vocab Prompt Type (when relevant)
-            if (uiState.category == LiveCategory.Vocab &&
-                (uiState.subMode == LiveSubMode.Picker || uiState.subMode == LiveSubMode.Flashcard)
+            IconButton(
+                onClick = handleBack,
+                modifier = Modifier.testTag("memorize_back_button")
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.promptTypeLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.textPrimary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val promptModes = listOf(
-                            LiveVocabPromptMode.Kana to strings.promptKana,
-                            LiveVocabPromptMode.Romaji to strings.promptRomaji,
-                            LiveVocabPromptMode.Meaning to strings.promptMeaning
-                        )
-                        promptModes.forEach { (promptMode, label) ->
-                            CategoryOptionPill(
-                                label = label,
-                                selected = uiState.vocabPromptMode == promptMode,
-                                onClick = { viewModel.selectVocabPromptMode(promptMode) },
-                                testTag = "live_setup_prompt_${promptMode.apiValue}",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5. Question Count
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.questionCountLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = appColors.textPrimary
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = strings.setupTitle
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(5, 10, 15, 20, 30).forEach { count ->
-                        SelectableChipPill(
-                            label = count.toString(),
-                            selected = uiState.questionCount == count,
-                            onClick = { viewModel.selectQuestionCount(count) },
-                            testTag = "live_setup_count_$count"
-                        )
-                    }
-                }
             }
-
-            // 6. Admin Question Timer
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.timerLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = appColors.textPrimary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(15, 20, 30, 45, 60, 0).forEach { sec ->
-                        val label = if (sec == 0) strings.timerOff else "${sec}s"
-                        SelectableChipPill(
-                            label = label,
-                            selected = uiState.timerSeconds == sec,
-                            onClick = { viewModel.selectTimerSeconds(sec) },
-                            testTag = "live_setup_timer_$sec"
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
+            Text(
+                text = when (uiState.stage) {
+                    LiveTestSetupStage.DeckSelection -> strings.setupTitle
+                    LiveTestSetupStage.Configuration -> commonPractice.configurationTitle
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        // Bottom Start Action
-        Surface(
-            color = appColors.card,
-            border = appCardBorder(),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Button(
-                    onClick = { showCreateDialog = true },
-                    enabled = uiState.canStartSetup,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = appColors.accent,
-                        contentColor = appColors.onAccent
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("live_test_start_button")
-                ) {
-                    Text(
-                        text = strings.startSetupButton,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+        AnimatedContent(
+            targetState = uiState.stage,
+            transitionSpec = snapToBiggerContainerCrossfadeTransitionSpec(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { stage ->
+            when (stage) {
+                LiveTestSetupStage.DeckSelection -> {
+                    TestDeckSelectionStage(
+                        uiState = uiState,
+                        onSelectCategory = viewModel::selectCategory,
+                        onToggleDeck = viewModel::toggleDeck,
+                        onSelectAllDecks = viewModel::selectAllDecks,
+                        onClearAllDecks = viewModel::clearAllDecks,
+                        onSelectSubMode = viewModel::selectSubMode,
+                        onProceedToConfig = viewModel::enterConfiguration
+                    )
+                }
+
+                LiveTestSetupStage.Configuration -> {
+                    TestPracticeConfigurationStage(
+                        uiState = uiState,
+                        onStartClick = viewModel::openMultiplayerDialog
                     )
                 }
             }
         }
     }
 
-    if (showCreateDialog) {
-        MultiplatformDialog(
-            onDismissRequest = { if (!uiState.isCreating) showCreateDialog = false },
-            title = { Text(strings.createDialogTitle) },
-            contentVerticalArrangement = Arrangement.spacedBy(12.dp),
-            content = {
-                OutlinedTextField(
-                    value = uiState.roomNameDraft,
-                    onValueChange = { viewModel.updateRoomName(it) },
-                    label = { Text(strings.roomNameLabel) },
-                    placeholder = { Text(strings.roomNameHint) },
-                    singleLine = true,
-                    enabled = !uiState.isCreating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("live_create_room_name_input")
-                )
-
-                val modeLabel = when (uiState.subMode) {
-                    LiveSubMode.Writing -> strings.modeWriting
-                    LiveSubMode.Reading -> strings.modeReading
-                    LiveSubMode.Picker -> strings.modePicker
-                    LiveSubMode.Flashcard -> strings.modeFlashcard
-                }
-                val timerText = if (uiState.timerSeconds == 0) strings.timerOff else "${uiState.timerSeconds}s"
-                Text(
-                    text = "$modeLabel  |  ${uiState.questionCount} Q  |  $timerText",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColors.textMuted
-                )
-
-                if (uiState.isCreating) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = appColors.accent
+    if (uiState.showMultiplayerDialog) {
+        MultiplayerSettingsDialog(
+            uiState = uiState,
+            onDismissRequest = viewModel::dismissMultiplayerDialog,
+            onRoomNameChange = viewModel::updateRoomName,
+            onHostNicknameChange = viewModel::updateHostNickname,
+            onTimerChange = viewModel::selectTimerSeconds,
+            onConfirmCreate = {
+                viewModel.createRoom { roomId, code, participantId ->
+                    mainNavigationState.navigate(
+                        MainDestination.LiveRoom(
+                            roomId = roomId,
+                            code = code,
+                            participantId = participantId,
+                            isHost = true
                         )
-                        Text(
-                            text = strings.creatingRoomMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = appColors.textMuted
-                        )
-                    }
-                }
-
-                uiState.errorMessage?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
                     )
-                }
-            },
-            buttons = {
-                TextButton(
-                    onClick = { showCreateDialog = false },
-                    enabled = !uiState.isCreating,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Text(strings.cancelButton)
-                }
-                Button(
-                    onClick = {
-                        viewModel.createRoom { roomId, code, participantId ->
-                            showCreateDialog = false
-                            mainNavigationState.navigate(
-                                MainDestination.LiveRoom(
-                                    roomId = roomId,
-                                    code = code,
-                                    participantId = participantId,
-                                    isHost = true
-                                )
-                            )
-                        }
-                    },
-                    enabled = !uiState.isCreating,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = appColors.accent,
-                        contentColor = appColors.onAccent
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("live_create_room_confirm_button")
-                ) {
-                    Text(strings.createRoomButton)
                 }
             }
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryOptionPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
+private fun TestDeckSelectionStage(
+    uiState: LiveTestSetupUiState,
+    onSelectCategory: (LiveCategory) -> Unit,
+    onToggleDeck: (Long) -> Unit,
+    onSelectAllDecks: () -> Unit,
+    onClearAllDecks: () -> Unit,
+    onSelectSubMode: (LiveSubMode) -> Unit,
+    onProceedToConfig: () -> Unit
 ) {
-    val appColors = MaterialTheme.appColors
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) appColors.accent else appColors.card,
-        border = if (selected) null else appCardBorder(),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) appColors.onAccent else appColors.textPrimary
+    val strings = resolveString { liveTest }
+    val extraListSpacerState = rememberExtraListSpacerState()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Letters / Vocab Category Switcher
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val selectedTabIndex = if (uiState.category == LiveCategory.Letters) 0 else 1
+            PrimaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                modifier = Modifier.widthIn(max = 400.dp)
+            ) {
+                Tab(
+                    selected = uiState.category == LiveCategory.Letters,
+                    onClick = { onSelectCategory(LiveCategory.Letters) },
+                    text = { Text(strings.categoryLetters) },
+                    modifier = Modifier.testTag("live_setup_category_letters")
+                )
+                Tab(
+                    selected = uiState.category == LiveCategory.Vocab,
+                    onClick = { onSelectCategory(LiveCategory.Vocab) },
+                    text = { Text(strings.categoryVocab) },
+                    modifier = Modifier.testTag("live_setup_category_vocab")
+                )
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (uiState.isLoadingDecks) {
+                FancyLoading(Modifier.fillMaxSize().wrapContentSize())
+            } else if (uiState.activeDecks.isEmpty()) {
+                Text(
+                    text = strings.noDecksAvailable,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .wrapContentSize()
+                        .widthIn(max = 400.dp)
+                        .padding(horizontal = 20.dp)
+                )
+            } else {
+                DeckDashboardLoadedStateContainer(extraListSpacerState) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = strings.selectDecksLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = strings.selectedDecksCountTemplate(
+                                        uiState.selectedDeckIds.size,
+                                        uiState.selectedCountLabel
+                                    ),
+                                    fontWeight = FontWeight.Light,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onSelectAllDecks,
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier.testTag("live_setup_select_all_decks")
+                                ) {
+                                    Text(strings.selectAllButton)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                TextButton(
+                                    onClick = onClearAllDecks,
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier.testTag("live_setup_clear_decks")
+                                ) {
+                                    Text(strings.clearAllButton)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    items(
+                        items = uiState.activeDecks,
+                        key = { "${uiState.category.apiValue}_${it.id}" }
+                    ) { deck ->
+                        val isSelected = deck.id in uiState.selectedDeckIds
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp)
+                                .clip(MaterialTheme.shapes.large)
+                                .clickable { onToggleDeck(deck.id) }
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(start = 16.dp, end = 8.dp)
+                                .testTag("live_setup_deck_${deck.id}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                Text(
+                                    text = deck.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${deck.itemCount} items",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { onToggleDeck(deck.id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Native DeckDashboardBottomBar-matching footer with Practice Mode dropdown + Next FAB
+            TestDashboardBottomBar(
+                category = uiState.category,
+                availableModes = uiState.availableSubModes,
+                selectedSubMode = uiState.subMode,
+                canProceed = uiState.canProceedToConfig,
+                onSelectSubMode = onSelectSubMode,
+                onNextClick = onProceedToConfig,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onGloballyPositioned { extraListSpacerState.updateOverlay(it) }
             )
         }
     }
 }
 
 @Composable
-private fun SelectableChipPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String
+private fun TestDashboardBottomBar(
+    category: LiveCategory,
+    availableModes: List<LiveSubMode>,
+    selectedSubMode: LiveSubMode,
+    canProceed: Boolean,
+    onSelectSubMode: (LiveSubMode) -> Unit,
+    onNextClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val appColors = MaterialTheme.appColors
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) appColors.accent else appColors.card,
-        border = if (selected) null else appCardBorder(),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Box(modifier = Modifier.padding(vertical = 4.dp)) {
+                var dropdownExpanded by remember { mutableStateOf(false) }
+                val modeLabel = resolveLiveSubModeLabel(category, selectedSubMode)
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(onClick = { dropdownExpanded = true })
+                            .padding(ButtonDefaults.TextButtonContentPadding)
+                            .testTag("live_setup_practice_dropdown"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = resolveString {
+                                commonDashboard.selectedPracticeTypeTemplate(modeLabel)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Light
+                        )
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+
+                    AppDropdownMenu(
+                        expanded = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false }
+                    ) {
+                        availableModes.forEach { mode ->
+                            val itemLabel = resolveLiveSubModeLabel(category, mode)
+                            AppDropdownMenuItem(
+                                onClick = {
+                                    onSelectSubMode(mode)
+                                    dropdownExpanded = false
+                                },
+                                content = {
+                                    Text(
+                                        text = itemLabel,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            FloatingActionButton(
+                onClick = { if (canProceed) onNextClick() },
+                containerColor = if (canProceed) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                contentColor = if (canProceed) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                },
+                elevation = if (canProceed) FloatingActionButtonDefaults.elevation() else FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                modifier = Modifier.testTag("live_setup_next_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                    contentDescription = resolveString { liveTest.nextStageButton }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable(false) {}
+            ) {
+                HorizontalDivider(
+                    Modifier
+                        .width(380.dp)
+                        .align(Alignment.TopCenter)
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val fabPadding = 20.dp.roundToPx()
+        val indicatorPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
+        val fabPlaceable = measurables[1].measure(constraints.copy(minWidth = 0))
+        val backgroundPlaceable = measurables[2].measure(
+            constraints.copy(maxHeight = indicatorPlaceable.height)
+        )
+
+        val availableWidth = constraints.maxWidth
+        val minWidthIfSingleLine = availableWidth / 2 + indicatorPlaceable.width / 2 +
+                fabPlaceable.width + fabPadding * 2
+        val fitsSingleLine = availableWidth > minWidthIfSingleLine
+
+        val height = if (fitsSingleLine) {
+            max(indicatorPlaceable.height, fabPlaceable.height + fabPadding)
+        } else {
+            indicatorPlaceable.height + fabPadding + fabPlaceable.height
+        }
+        val indicatorY = height - indicatorPlaceable.height
+
+        layout(width = availableWidth, height = height) {
+            backgroundPlaceable.place(x = 0, y = indicatorY)
+            fabPlaceable.place(x = constraints.maxWidth - fabPlaceable.width - fabPadding, y = 0)
+            indicatorPlaceable.place(x = availableWidth / 2 - indicatorPlaceable.width / 2, y = indicatorY)
+        }
+    }
+}
+
+@Composable
+private fun TestPracticeConfigurationStage(
+    uiState: LiveTestSetupUiState,
+    onStartClick: () -> Unit
+) {
+    val selectorState = uiState.selectorState
+    if (uiState.isLoadingConfig || selectorState == null) {
+        FancyLoading(Modifier.fillMaxSize().wrapContentSize())
+        return
+    }
+
+    val practiceTypeTitle = resolveLiveSubModeLabel(uiState.category, uiState.subMode)
+    val configurationHeader = when (uiState.category) {
+        LiveCategory.Letters -> resolveString { letterPractice.configurationTitle(practiceTypeTitle) }
+        LiveCategory.Vocab -> resolveString { vocabPractice.configurationTitle(practiceTypeTitle) }
+    }
+
+    PracticeConfigurationContainer(
+        onClick = onStartClick,
+        practiceTypeMessage = configurationHeader
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        PracticeConfigurationItemsSelector(state = selectorState)
+
+        when (uiState.category) {
+            LiveCategory.Letters -> {
+                val letterStrings = resolveString { letterPractice }
+                val vocabStrings = resolveString { vocabPractice }
+
+                PracticeConfigurationCharactersPreview(
+                    characters = uiState.previewItems,
+                    selectedCharactersCount = selectorState.selectedCountIntState
+                )
+
+                when (uiState.subMode) {
+                    LiveSubMode.Writing -> {
+                        var selectedHintMode by uiState.hintMode
+                        var selectedInputMode by uiState.inputMode
+                        var kanaRomaji by uiState.useRomajiForKanaWords
+                        var noTranslationLayout by uiState.noTranslationsLayout
+                        var leftHandedMode by uiState.leftHandedMode
+                        var altStrokeEvaluatorEnabled by uiState.altStrokeEvaluatorEnabled
+
+                        PracticeConfigurationEnumSelector(
+                            title = letterStrings.hintStrokesTitle,
+                            subtitle = letterStrings.hintStrokesMessage,
+                            values = WritingPracticeHintMode.entries,
+                            selected = selectedHintMode,
+                            onSelected = { selectedHintMode = it }
+                        )
+                        PracticeConfigurationEnumSelector(
+                            title = letterStrings.inputModeTitle,
+                            subtitle = letterStrings.inputModeMessage,
+                            values = WritingPracticeInputMode.entries,
+                            selected = selectedInputMode,
+                            onSelected = { selectedInputMode = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.kanaRomajiTitle,
+                            subtitle = letterStrings.kanaRomajiMessage,
+                            checked = kanaRomaji,
+                            onChange = { kanaRomaji = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.noTranslationLayoutTitle,
+                            subtitle = letterStrings.noTranslationLayoutMessage,
+                            checked = noTranslationLayout,
+                            onChange = { noTranslationLayout = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.leftHandedModeTitle,
+                            subtitle = letterStrings.leftHandedModeMessage,
+                            checked = leftHandedMode,
+                            onChange = { leftHandedMode = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.altStrokeEvaluatorTitle,
+                            subtitle = letterStrings.altStrokeEvaluatorMessage,
+                            checked = altStrokeEvaluatorEnabled,
+                            onChange = { altStrokeEvaluatorEnabled = it }
+                        )
+                    }
+
+                    LiveSubMode.Reading -> {
+                        var kanaRomaji by uiState.useRomajiForKanaWords
+                        PracticeConfigurationOption(
+                            title = letterStrings.kanaRomajiTitle,
+                            subtitle = letterStrings.kanaRomajiMessage,
+                            checked = kanaRomaji,
+                            onChange = { kanaRomaji = it }
+                        )
+                    }
+
+                    LiveSubMode.Picker -> {
+                        var showMeaning by uiState.showMeaning
+                        var kanaRomaji by uiState.useRomajiForKanaWords
+
+                        PracticeConfigurationOption(
+                            title = vocabStrings.readingMeaningConfigurationTitle,
+                            subtitle = vocabStrings.readingMeaningConfigurationMessage,
+                            checked = showMeaning,
+                            onChange = { showMeaning = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.kanaRomajiTitle,
+                            subtitle = letterStrings.kanaRomajiMessage,
+                            checked = kanaRomaji,
+                            onChange = { kanaRomaji = it }
+                        )
+                    }
+
+                    LiveSubMode.Flashcard -> {
+                        var kanaRomaji by uiState.useRomajiForKanaWords
+                        PracticeConfigurationOption(
+                            title = letterStrings.kanaRomajiTitle,
+                            subtitle = letterStrings.kanaRomajiMessage,
+                            checked = kanaRomaji,
+                            onChange = { kanaRomaji = it }
+                        )
+                    }
+                }
+            }
+
+            LiveCategory.Vocab -> {
+                val letterStrings = resolveString { letterPractice }
+                val vocabStrings = resolveString { vocabPractice }
+
+                when (uiState.subMode) {
+                    LiveSubMode.Flashcard -> {
+                        var questionMode by uiState.vocabQuestionMode
+                        VocabWordsPreview(
+                            words = uiState.previewItems,
+                            selectedCount = selectorState.selectedCountIntState
+                        )
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.questionModeConfigurationTitle,
+                            subtitle = vocabStrings.flashcardQuestionModeConfigurationMessage,
+                            selected = questionMode,
+                            onSelected = { questionMode = it }
+                        )
+                    }
+
+                    LiveSubMode.Reading,
+                    LiveSubMode.Picker -> {
+                        var questionMode by uiState.vocabQuestionMode
+                        var showMeaning by uiState.showMeaning
+
+                        VocabWordsPreview(
+                            words = uiState.previewItems,
+                            selectedCount = selectorState.selectedCountIntState
+                        )
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.questionModeConfigurationTitle,
+                            subtitle = vocabStrings.readingPickerQuestionModeConfigurationMessage,
+                            selected = questionMode,
+                            onSelected = { questionMode = it }
+                        )
+                        if (questionMode == VocabQuestionMode.Romaji) {
+                            PracticeConfigurationOption(
+                                title = vocabStrings.readingMeaningConfigurationTitle,
+                                subtitle = vocabStrings.readingMeaningConfigurationMessage,
+                                checked = showMeaning,
+                                onChange = { showMeaning = it }
+                            )
+                        }
+                    }
+
+                    LiveSubMode.Writing -> {
+                        var selectedHintMode by uiState.hintMode
+                        var selectedInputMode by uiState.inputMode
+                        var showKanaReading by uiState.showKanaReading
+                        var noTranslationLayout by uiState.noTranslationsLayout
+                        var leftHandedMode by uiState.leftHandedMode
+                        var altStrokeEvaluatorEnabled by uiState.altStrokeEvaluatorEnabled
+
+                        VocabWordsPreview(
+                            words = uiState.previewItems,
+                            selectedCount = selectorState.selectedCountIntState
+                        )
+                        PracticeConfigurationEnumSelector(
+                            title = letterStrings.hintStrokesTitle,
+                            subtitle = vocabStrings.writingHintStrokesMessage,
+                            values = WritingPracticeHintMode.entries,
+                            selected = selectedHintMode,
+                            onSelected = { selectedHintMode = it }
+                        )
+                        PracticeConfigurationEnumSelector(
+                            title = letterStrings.inputModeTitle,
+                            subtitle = vocabStrings.writingInputModeMessage,
+                            values = WritingPracticeInputMode.entries,
+                            selected = selectedInputMode,
+                            onSelected = { selectedInputMode = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = vocabStrings.writingKanaReadingConfigurationTitle,
+                            subtitle = vocabStrings.writingKanaReadingConfigurationMessage,
+                            checked = showKanaReading,
+                            onChange = { showKanaReading = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.noTranslationLayoutTitle,
+                            subtitle = vocabStrings.writingNoTranslationLayoutMessage,
+                            checked = noTranslationLayout,
+                            onChange = { noTranslationLayout = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.leftHandedModeTitle,
+                            subtitle = letterStrings.leftHandedModeMessage,
+                            checked = leftHandedMode,
+                            onChange = { leftHandedMode = it }
+                        )
+                        PracticeConfigurationOption(
+                            title = letterStrings.altStrokeEvaluatorTitle,
+                            subtitle = letterStrings.altStrokeEvaluatorMessage,
+                            checked = altStrokeEvaluatorEnabled,
+                            onChange = { altStrokeEvaluatorEnabled = it }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.VocabWordsPreview(
+    words: List<String>,
+    selectedCount: State<Int>
+) {
+    var previewExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = { previewExpanded = !previewExpanded })
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .padding(start = 20.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = resolveString { vocabPractice.writingWordsPreviewTitle },
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = { previewExpanded = !previewExpanded }) {
+            val icon = if (previewExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown
+            Icon(imageVector = icon, contentDescription = null)
+        }
+    }
+
+    if (previewExpanded) {
+        val count = selectedCount.value
+        Text(
+            text = buildAnnotatedString {
+                words.forEachIndexed { index, word ->
+                    if (index > 0) append("・")
+                    if (index < count) {
+                        append(word)
+                    } else {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.surfaceVariant)) {
+                            append(word)
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp),
+            style = MaterialTheme.typography.titleMedium
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MultiplayerSettingsDialog(
+    uiState: LiveTestSetupUiState,
+    onDismissRequest: () -> Unit,
+    onRoomNameChange: (String) -> Unit,
+    onHostNicknameChange: (String) -> Unit,
+    onTimerChange: (Int) -> Unit,
+    onConfirmCreate: () -> Unit
+) {
+    val strings = resolveString { liveTest }
+    val selectedCount = uiState.selectorState?.selectedCountIntState?.value ?: uiState.selectedCountLabel
+    val categoryLabel = if (uiState.category == LiveCategory.Letters) strings.categoryLetters else strings.categoryVocab
+    val modeLabel = resolveLiveSubModeLabel(uiState.category, uiState.subMode)
+    val timerText = if (uiState.timerSeconds == 0) strings.timerOff else "${uiState.timerSeconds}s"
+
+    MultiplatformDialog(
+        onDismissRequest = onDismissRequest,
+        title = {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) appColors.onAccent else appColors.textPrimary
+                text = strings.createDialogTitle,
+                style = MaterialTheme.typography.headlineSmall
             )
+        },
+        contentVerticalArrangement = Arrangement.spacedBy(12.dp),
+        content = {
+            OutlinedTextField(
+                value = uiState.roomNameDraft,
+                onValueChange = onRoomNameChange,
+                label = { Text(strings.roomNameLabel) },
+                placeholder = { Text(strings.roomNameHint) },
+                singleLine = true,
+                enabled = !uiState.isCreating,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_create_room_name_input")
+            )
+
+            OutlinedTextField(
+                value = uiState.hostNicknameDraft,
+                onValueChange = onHostNicknameChange,
+                label = { Text(strings.hostNicknameLabel) },
+                placeholder = { Text(strings.nicknameHint) },
+                singleLine = true,
+                enabled = !uiState.isCreating,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_create_host_nickname_input")
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = strings.timerLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(15, 20, 30, 45, 60, 0).forEach { sec ->
+                        val label = if (sec == 0) strings.timerOff else "${sec}s"
+                        FilterChip(
+                            selected = uiState.timerSeconds == sec,
+                            onClick = { if (!uiState.isCreating) onTimerChange(sec) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.testTag("live_setup_timer_$sec")
+                        )
+                    }
+                }
+                if (uiState.subMode == LiveSubMode.Flashcard) {
+                    Text(
+                        text = strings.flashcardTimerHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = "$categoryLabel  ·  $modeLabel  ·  $selectedCount Q  ·  $timerText",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (uiState.isCreating) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = strings.creatingRoomMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            uiState.errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        buttons = {
+            TextButton(
+                onClick = onDismissRequest,
+                enabled = !uiState.isCreating,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                Text(strings.cancelButton)
+            }
+            Button(
+                onClick = onConfirmCreate,
+                enabled = !uiState.isCreating,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("live_create_room_confirm_button")
+            ) {
+                Text(strings.createRoomButton)
+            }
+        }
+    )
+}
+
+@Composable
+private fun resolveLiveSubModeLabel(category: LiveCategory, subMode: LiveSubMode): String {
+    return when (category) {
+        LiveCategory.Letters -> when (subMode) {
+            LiveSubMode.Writing -> resolveString(ScreenLetterPracticeType.Writing.titleResolver)
+            LiveSubMode.Reading -> resolveString(ScreenLetterPracticeType.Reading.titleResolver)
+            LiveSubMode.Picker -> resolveString(ScreenLetterPracticeType.ReadingPicker.titleResolver)
+            LiveSubMode.Flashcard -> resolveString { liveTest.modeFlashcard }
+        }
+        LiveCategory.Vocab -> when (subMode) {
+            LiveSubMode.Flashcard -> resolveString(ScreenVocabPracticeType.Flashcard.titleResolver)
+            LiveSubMode.Picker -> resolveString(ScreenVocabPracticeType.ReadingPicker.titleResolver)
+            LiveSubMode.Writing -> resolveString(ScreenVocabPracticeType.Writing.titleResolver)
+            LiveSubMode.Reading -> resolveString(ScreenVocabPracticeType.ReadingPicker.titleResolver)
         }
     }
 }

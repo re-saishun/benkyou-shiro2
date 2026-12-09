@@ -832,6 +832,8 @@ interface LiveTestStrings {
     val selectAllButton: String
     val clearAllButton: String
     val noDecksAvailable: String
+    val selectedDecksCountTemplate: (Int, Int) -> String
+    val nextStageButton: String
     val practiceModeLabel: String
     val modeWriting: String
     val modeWritingDesc: String
@@ -848,11 +850,13 @@ interface LiveTestStrings {
     val promptMeaning: String
     val timerLabel: String
     val timerOff: String
+    val flashcardTimerHint: String
     val startSetupButton: String
 
     val createDialogTitle: String
     val roomNameLabel: String
     val roomNameHint: String
+    val hostNicknameLabel: String
     val createRoomButton: String
     val creatingRoomMessage: String
 

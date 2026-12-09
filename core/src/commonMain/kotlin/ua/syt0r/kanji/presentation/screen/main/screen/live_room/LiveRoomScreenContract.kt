@@ -63,6 +63,7 @@ interface LiveRoomScreenContract {
         fun advanceToLeaderboard()
         fun advanceToNextQuestion()
         fun finishSession()
+        fun finishSessionAndLeave(onDone: () -> Unit)
         fun dismissActionError()
     }
 

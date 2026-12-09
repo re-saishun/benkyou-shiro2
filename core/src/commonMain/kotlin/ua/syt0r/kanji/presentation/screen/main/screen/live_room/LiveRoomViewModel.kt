@@ -44,6 +44,9 @@ class LiveRoomViewModel(
     private var latestBundle: LiveRoomBundle? = null
     private var hostParticipatesDraft: Boolean = false
     private var hostNicknameDraft: String = "Host"
+    private var hostNicknameDirty: Boolean = false
+    private var hostNicknameUpdateJob: Job? = null
+    private var isTogglingHostParticipation: Boolean = false
     private var actionError: String? = null
     private var isBusy: Boolean = false
 
@@ -60,8 +63,9 @@ class LiveRoomViewModel(
 
         viewModelScope.launch {
             val savedName = repository.getSavedDisplayName()
-            if (savedName.isNotBlank()) {
+            if (savedName.isNotBlank() && !hostNicknameDirty) {
                 hostNicknameDraft = savedName
+                publishActiveState()
             }
         }
 
@@ -71,8 +75,17 @@ class LiveRoomViewModel(
                 repository.observeRoomBundle(roomId).collect { bundle ->
                     latestBundle = bundle
                     if (isHostFlag) {
-                        hostParticipatesDraft = bundle.room.hostPlays
-                        bundle.myParticipant?.nickname?.let { hostNicknameDraft = it }
+                        if (!isTogglingHostParticipation) {
+                            hostParticipatesDraft = bundle.room.hostPlays
+                        }
+                        val remoteNick = bundle.myParticipant?.nickname
+                        if (!remoteNick.isNullOrBlank()) {
+                            if (!hostNicknameDirty) {
+                                hostNicknameDraft = remoteNick
+                            } else if (remoteNick == hostNicknameDraft.trim()) {
+                                hostNicknameDirty = false
+                            }
+                        }
                     }
                     resetQuestionInputsIfAdvanced(bundle)
                     publishActiveState()
@@ -162,6 +175,11 @@ class LiveRoomViewModel(
         )
     }
 
+    private fun effectiveNow(): Instant {
+        val offsetMs = latestBundle?.serverClockOffsetMs ?: 0L
+        return Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds() - offsetMs)
+    }
+
     private fun computeTimer(
         timerSeconds: Int,
         startedAtIso: String?,
@@ -171,7 +189,7 @@ class LiveRoomViewModel(
             return null to false
         }
         val started = runCatching { Instant.parse(startedAtIso) }.getOrNull() ?: return timerSeconds to false
-        val elapsedSec = (Clock.System.now() - started).inWholeSeconds.toInt().coerceAtLeast(0)
+        val elapsedSec = (effectiveNow() - started).inWholeSeconds.toInt().coerceAtLeast(0)
         val remaining = (timerSeconds - elapsedSec).coerceAtLeast(0)
         return remaining to (remaining <= 0)
     }
@@ -180,22 +198,32 @@ class LiveRoomViewModel(
         val room = latestBundle?.room ?: return 0
         val started = room.questionStartedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
             ?: return 0
-        return (Clock.System.now() - started).inWholeMilliseconds.toInt().coerceAtLeast(0)
+        return (effectiveNow() - started).inWholeMilliseconds.toInt().coerceAtLeast(0)
     }
 
     override fun updateHostNicknameDraft(nickname: String) {
-        hostNicknameDraft = nickname.take(24)
+        val clean = nickname.take(24)
+        hostNicknameDirty = true
+        hostNicknameDraft = clean
         publishActiveState()
-        if (hostParticipatesDraft) {
-            val roomId = latestBundle?.room?.id ?: return
-            viewModelScope.launch {
-                repository.setHostParticipation(roomId, true, hostNicknameDraft)
+
+        hostNicknameUpdateJob?.cancel()
+        hostNicknameUpdateJob = viewModelScope.launch {
+            delay(550L)
+            val trimmed = clean.trim()
+            if (trimmed.isNotEmpty()) {
+                repository.saveDisplayName(trimmed)
+                if (hostParticipatesDraft) {
+                    val roomId = latestBundle?.room?.id ?: return@launch
+                    repository.setHostParticipation(roomId, true, trimmed)
+                }
             }
         }
     }
 
     override fun toggleHostParticipation(participates: Boolean) {
         val roomId = latestBundle?.room?.id ?: return
+        isTogglingHostParticipation = true
         hostParticipatesDraft = participates
         actionError = null
         isBusy = true
@@ -207,6 +235,7 @@ class LiveRoomViewModel(
                     hostParticipatesDraft = !participates
                     actionError = it.message
                 }
+            isTogglingHostParticipation = false
             isBusy = false
             publishActiveState()
         }
@@ -445,6 +474,21 @@ class LiveRoomViewModel(
                 .onFailure { actionError = it.message }
             isBusy = false
             publishActiveState()
+        }
+    }
+
+    override fun finishSessionAndLeave(onDone: () -> Unit) {
+        val room = latestBundle?.room
+        if (room == null) {
+            onDone()
+            return
+        }
+        isBusy = true
+        publishActiveState()
+        viewModelScope.launch {
+            repository.advanceRoom(room.id, LiveRoomStatus.Finished, room.currentIndex)
+            isBusy = false
+            onDone()
         }
     }
 
