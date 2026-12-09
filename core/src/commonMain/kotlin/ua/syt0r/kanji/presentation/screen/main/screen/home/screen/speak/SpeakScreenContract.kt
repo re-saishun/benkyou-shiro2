@@ -5,22 +5,19 @@ import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
-import ua.syt0r.kanji.core.speak.GroqModelOption
-import ua.syt0r.kanji.core.speak.KokoroModelState
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
-import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.SpeakSettingsData
 import ua.syt0r.kanji.core.speak.SpeakTranscriptMessage
 import ua.syt0r.kanji.core.speak.VrmManagerState
 
 enum class SpeakLevel(val label: String, val levelName: String) {
-    N5("N5", "Pemula"),
-    N4("N4", "Dasar"),
-    N3("N3", "Menengah"),
-    N2("N2", "Mahir"),
-    N1("N1", "Fasih")
+    N5("N5", "Beginner"),
+    N4("N4", "Elementary"),
+    N3("N3", "Intermediate"),
+    N2("N2", "Upper-Int"),
+    N1("N1", "Advanced")
 }
 
 data class SpeakUiState(
@@ -34,7 +31,6 @@ data class SpeakUiState(
     val cameraFraming: SpeakCameraFraming = SpeakCameraFraming.WaistUp,
     val elapsedSeconds: Int = 0,
     val vrmManagerState: VrmManagerState = VrmManagerState(),
-    val kokoroModelState: KokoroModelState = KokoroModelState(),
     val isVrmRendererReady: Boolean = false,
     val rendererError: String? = null,
     val speakSettings: SpeakSettingsData = SpeakSettingsData(),
@@ -53,13 +49,10 @@ interface SpeakScreenContract {
         fun selectLevel(level: SpeakLevel)
         fun selectCharacter(character: SpeakCharacter)
         fun selectCameraFraming(framing: SpeakCameraFraming)
-        fun selectConversationMode(mode: SpeakConversationMode)
         fun checkVrmModels()
         fun downloadMissingVrmModels()
         fun retryActiveVrmModel()
         fun deleteDownloadedModels()
-        fun downloadKokoroModel()
-        fun deleteKokoroModel()
         fun onVrmRendererReady()
         fun onVrmRendererError(message: String)
         fun startCall()
@@ -83,9 +76,8 @@ interface SpeakScreenContract {
         fun deleteMemoryFact(id: String)
         fun clearAllMemories()
 
-        // Custom API & Groq settings
+        // Custom API settings
         fun updateCustomApi(url: String, key: String)
-        fun updateGroqSettings(apiKey: String, model: GroqModelOption)
     }
 
 }

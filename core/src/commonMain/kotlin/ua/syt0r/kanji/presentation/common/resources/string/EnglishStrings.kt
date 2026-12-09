@@ -72,6 +72,7 @@ object EnglishStrings : Strings {
     override val info: InfoScreenStrings = EnglishInfoScreenStrings
     override val speak: SpeakStrings = EnglishSpeakStrings
     override val dailyStreak: DailyStreakStrings = EnglishDailyStreakStrings
+    override val liveTest: LiveTestStrings = EnglishLiveTestStrings
 
     override val urlPickerMessage: String = "Open With"
     override val urlPickerErrorMessage: String = "Web browser not found"
@@ -100,6 +101,8 @@ object EnglishMemorizeStrings : MemorizeStrings {
     override val lettersSubtitle: String = "Kana & Kanji writing, flashcards, reading picker"
     override val vocabTitle: String = "Vocab"
     override val vocabSubtitle: String = "Words, flashcards, writing, reading picker"
+    override val testTitle: String = "Test"
+    override val testSubtitle: String = "Host a live multiplayer session across Android and Web"
     override val decksCountLabel: (Int) -> String = { "$it decks" }
     override val dueCountLabel: (Int) -> String = { "Due: $it" }
     override val newCountLabel: (Int) -> String = { "New: $it" }
@@ -447,6 +450,21 @@ object EnglishDeckPickerStrings : DeckPickerStrings {
     override val title: String = "Select Deck"
 
     override val customDeckButton: String = "Create Empty"
+    override val packsButton: String = "Packs"
+    override val packsDialogTitle: String = "Study Packs"
+    override val packsRefreshDescription: String = "Refresh packs catalog"
+    override val packsLoading: String = "Loading packs..."
+    override val packsRetry: String = "Retry"
+    override val packsDownloadButton: String = "Download"
+    override val packsUpdateButton: String = "Update"
+    override val packsStatusDownloaded: String = "Downloaded"
+    override val packsStatusUpdateAvailable: String = "Update Available"
+    override val packsStatusNotDownloaded: String = "Not Downloaded"
+    override val packsItemCount: (Int) -> String = { "$it items" }
+    override val packsOtherCategory: String = "Other"
+    override val packsEmptyMessage: String = "No packs found in this catalog"
+    override val packsCloseButton: String = "Close"
+
     override val kanaTitle: String = "Kana"
 
     override val kanaDescription = { urlColor: Color ->
@@ -980,4 +998,98 @@ object EnglishSyncSnackbarStrings : SyncSnackbarStrings {
     override val errorMessageTemplate = "Sync Error: %s"
     override val errorMessageNoReason = "Sync Error"
     override val actionButton = "Details"
+}
+
+object EnglishLiveTestStrings : LiveTestStrings {
+    override val joinCardTitle = "Join Live Room"
+    override val joinCardSubtitle = "Enter a 6-character room code to join a live test"
+    override val joinDialogTitle = "Join Live Room"
+    override val roomCodeLabel = "Room Code"
+    override val roomCodeHint = "6-character code"
+    override val nicknameLabel = "Nickname"
+    override val nicknameHint = "Display name"
+    override val joinButton = "Join"
+    override val cancelButton = "Cancel"
+
+    override val setupTitle = "Live Test Setup"
+    override val categoryLabel = "Category"
+    override val categoryLetters = "Letters"
+    override val categoryVocab = "Vocab"
+    override val selectDecksLabel = "Source Decks"
+    override val selectAllButton = "Select All"
+    override val clearAllButton = "Clear"
+    override val noDecksAvailable = "No decks available in this category."
+    override val practiceModeLabel = "Practice Mode"
+    override val modeWriting = "Writing"
+    override val modeWritingDesc = "Timed single-attempt stroke input; auto-submits on final stroke"
+    override val modeReading = "Reading"
+    override val modeReadingDesc = "Timed single-attempt reading recognition"
+    override val modePicker = "Reading Picker"
+    override val modePickerDesc = "Timed single-attempt multiple choice"
+    override val modeFlashcard = "Flashcard Versus"
+    override val modeFlashcardDesc = "Random Guesser & Evaluator turns with Again / Hard / Easy"
+    override val questionCountLabel = "Questions"
+    override val promptTypeLabel = "Question Prompt"
+    override val promptKana = "Kana"
+    override val promptRomaji = "Romaji"
+    override val promptMeaning = "Meaning"
+    override val timerLabel = "Timer per Question"
+    override val timerOff = "Off"
+    override val startSetupButton = "Start"
+
+    override val createDialogTitle = "Create Live Room"
+    override val roomNameLabel = "Room Name"
+    override val roomNameHint = "e.g., JLPT N5 Review"
+    override val createRoomButton = "Create"
+    override val creatingRoomMessage = "Creating live room..."
+
+    override val lobbyTitle = "Live Room Lobby"
+    override val roomCodeTitle = "Room Code"
+    override val copyCodeButton = "Copy Code"
+    override val codeCopiedMessage = "Room code copied"
+    override val shareLinkButton = "Share Web Link"
+    override val linkCopiedMessage = "Web link copied"
+    override val hostParticipateToggle = "Participate as player"
+    override val hostParticipateSubtitle = "Include yourself in turns and leaderboard"
+    override val playersSectionTitle: (Int) -> String = { "Participants ($it)" }
+    override val waitingForPlayersMessage = "Waiting for participants to join..."
+    override val versusNeedTwoPlayersHint = "Flashcard Versus requires at least 2 participants."
+    override val startGameButton = "Start Game"
+    override val waitingForHostMessage = "Waiting for the host to start the session..."
+
+    override val questionCounter: (Int, Int) -> String = { current, total -> "Question $current of $total" }
+    override val timeRemainingSeconds: (Int) -> String = { "${it}s" }
+    override val unlimitedTimerLabel = "No limit"
+    override val strokeCounter: (Int, Int) -> String = { drawn, expected -> "Strokes: $drawn / $expected" }
+    override val undoButton = "Undo"
+    override val answerSubmittedTitle = "Answer Locked"
+    override val answerCorrectMessage: (Int) -> String = { "Correct (+$it pts)" }
+    override val answerIncorrectMessage = "Incorrect (+0 pts)"
+    override val timeUpMessage = "Time expired"
+    override val answeredProgress: (Int, Int) -> String = { answered, total -> "$answered/$total answered" }
+    override val nextButton = "Next"
+    override val leaderboardButton = "Leaderboard"
+    override val finishButton = "Finish"
+    override val endSessionButton = "End"
+
+    override val versusRoundBadge: (Int) -> String = { "Round $it" }
+    override val versusGuesserLabel = "Guesser"
+    override val versusEvaluatorLabel = "Evaluator"
+    override val versusYourTurnGuess = "Your turn to answer aloud or in person."
+    override val versusYourTurnEvaluate = "Tap View once the guesser responds, then rate."
+    override val versusSpectatingTurn = "Watch the current turn."
+    override val versusViewButton = "View"
+    override val versusRateAgain = "Again"
+    override val versusRateHard = "Hard"
+    override val versusRateEasy = "Easy"
+
+    override val leaderboardTitle = "Leaderboard"
+    override val finalStandingsTitle = "Final Standings"
+    override val pointsLabel: (Int) -> String = { "$it pts" }
+    override val streakLabel: (Int) -> String = { "${it} streak" }
+    override val backToHomeButton = "Back to Home"
+    override val leaveRoomTitle = "Leave Live Room?"
+    override val leaveRoomHostMessage = "Leaving will disconnect from host controls."
+    override val leaveRoomGuestMessage = "Leave this active multiplayer room?"
+    override val leaveConfirmButton = "Leave"
 }

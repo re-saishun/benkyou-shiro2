@@ -14,7 +14,8 @@ val deckPickerScreenModule = module {
     multiplatformViewModel<DeckPickerScreenContract.ViewModel> {
         DeckPickerViewModel(
             viewModelScope = it.component1(),
-            getDeckPickerCategoriesUseCase = get()
+            getDeckPickerCategoriesUseCase = get(),
+            studyPacksService = get()
         )
     }
 

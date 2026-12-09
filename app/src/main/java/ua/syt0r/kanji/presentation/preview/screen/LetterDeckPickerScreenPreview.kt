@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.tooling.preview.Preview
 import ua.syt0r.kanji.presentation.common.theme.AppTheme
+import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract.PacksCatalogState
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract.ScreenState
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenUI
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerLetterCategories
@@ -27,11 +28,15 @@ private fun ScreenPreview(
     AppTheme {
         DeckPickerScreenUI(
             state = rememberUpdatedState(screenState),
+            packsCatalogState = rememberUpdatedState(PacksCatalogState.Idle),
             onUpButtonClick = {},
             createEmpty = {},
             onLetterDeckClick = { _, _ -> },
             onVocabDeckClick = { _, _ -> },
-            onLinkClick = {}
+            onLinkClick = {},
+            onPacksCatalogOpened = {},
+            onPacksCatalogRefresh = {},
+            onDownloadPack = {}
         )
     }
 }

@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import ua.syt0r.kanji.presentation.common.AutopaddedScrollableColumn
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.FlashcardPracticeAnswerButtonsRow
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
@@ -29,27 +30,16 @@ fun VocabPracticeFlashcardUI(
     onNextClick: (PracticeAnswer) -> Unit,
     onInfoClick: () -> Unit
 ) {
-    AutopaddedScrollableColumn(
-        modifier = Modifier.fillMaxSize(),
-        bottomOverlayContent = {
-            FlashcardPracticeAnswerButtonsRow(
-                answers = answers,
-                showAnswer = reviewState.showAnswer,
-                onRevealAnswerClick = onRevealAnswerClick,
-                onAnswerClick = { answer ->
-                    val updatedAnswer = answer.copy(
-                        mistakes = if (answer == answers.again) 1 else 0
-                    )
-                    onNextClick(updatedAnswer)
-                }
-            )
-        }
+    Column(
+        modifier = Modifier.fillMaxSize()
     ) {
         val isAnswerShown = reviewState.showAnswer.value
 
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -187,5 +177,17 @@ fun VocabPracticeFlashcardUI(
                 }
             }
         }
+
+        FlashcardPracticeAnswerButtonsRow(
+            answers = answers,
+            showAnswer = reviewState.showAnswer,
+            onRevealAnswerClick = onRevealAnswerClick,
+            onAnswerClick = { answer ->
+                val updatedAnswer = answer.copy(
+                    mistakes = if (answer == answers.again) 1 else 0
+                )
+                onNextClick(updatedAnswer)
+            }
+        )
     }
 }

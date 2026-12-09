@@ -19,6 +19,10 @@ import ua.syt0r.kanji.core.feedback.FeedbackManager
 import ua.syt0r.kanji.core.feedback.FeedbackUserDataProvider
 import ua.syt0r.kanji.core.japanese.CharacterClassifier
 import ua.syt0r.kanji.core.japanese.DefaultCharacterClassifier
+import ua.syt0r.kanji.core.multiplayer.DefaultLiveMultiplayerRepository
+import ua.syt0r.kanji.core.multiplayer.DefaultLiveQuestionBuilder
+import ua.syt0r.kanji.core.multiplayer.LiveMultiplayerRepository
+import ua.syt0r.kanji.core.multiplayer.LiveQuestionBuilder
 import ua.syt0r.kanji.core.srs.applySrsDefinitions
 import ua.syt0r.kanji.core.streak.DailyStreakTracker
 import ua.syt0r.kanji.core.streak.DefaultDailyStreakTracker
@@ -152,6 +156,25 @@ val coreModule = module {
             platformFileHandler = get(),
             applyRemoteSyncDataUseCase = get(),
             timeUtils = get()
+        )
+    }
+
+    factory<LiveQuestionBuilder> {
+        DefaultLiveQuestionBuilder(
+            letterPracticeRepository = get(),
+            vocabPracticeRepository = get(),
+            vocabCardResolver = get(),
+            appDataRepository = get()
+        )
+    }
+
+    single<LiveMultiplayerRepository> {
+        DefaultLiveMultiplayerRepository(
+            supabaseService = get(),
+            networkClients = get(),
+            httpClientEngineFactory = get(),
+            secureStorage = get(),
+            appPreferences = get()
         )
     }
 

@@ -32,6 +32,7 @@ fun GeneralDashboardScreen(
         navigateToLetterPractice = { mainNavigationState.navigate(it) },
         navigateToVocabPractice = { mainNavigationState.navigate(it) },
         navigateToGrammarPractice = { mainNavigationState.navigate(it) },
+        navigateToLiveRoom = { mainNavigationState.navigate(it) },
         textAnalysisClick = { mainNavigationState.navigate(MainDestination.TextAnalysis) }
     )
 

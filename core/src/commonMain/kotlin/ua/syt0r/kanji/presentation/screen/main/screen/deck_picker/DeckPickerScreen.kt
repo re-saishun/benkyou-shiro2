@@ -26,6 +26,7 @@ fun DeckPickerScreen(
 
     DeckPickerScreenUI(
         state = viewModel.state.collectAsState(),
+        packsCatalogState = viewModel.packsCatalogState.collectAsState(),
         onUpButtonClick = { mainNavigationState.navigateBack() },
         createEmpty = {
             val deckEditConfiguration = when (configuration) {
@@ -35,6 +36,9 @@ fun DeckPickerScreen(
             val destination = MainDestination.DeckEdit(deckEditConfiguration)
             mainNavigationState.navigate(destination)
         },
+        onPacksCatalogOpened = { viewModel.loadPacksCatalog(forceRefresh = false) },
+        onPacksCatalogRefresh = { viewModel.loadPacksCatalog(forceRefresh = true) },
+        onDownloadPack = { viewModel.downloadPack(it) },
         onLetterDeckClick = { classification, title ->
             val destination = MainDestination.DeckEdit(
                 DeckEditScreenConfiguration.LetterDeck.CreateDerived(

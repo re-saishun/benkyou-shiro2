@@ -6,6 +6,8 @@ import kotlinx.coroutines.IO
 import org.koin.core.module.Module
 import ua.syt0r.kanji.core.grammar.DefaultGrammarCatalogService
 import ua.syt0r.kanji.core.grammar.GrammarCatalogService
+import ua.syt0r.kanji.core.packs.DefaultStudyPacksService
+import ua.syt0r.kanji.core.packs.StudyPacksService
 import ua.syt0r.kanji.core.srs.fsrs.DefaultFsrsScheduler
 import ua.syt0r.kanji.core.srs.fsrs.Fsrs5
 import ua.syt0r.kanji.core.srs.fsrs.FsrsScheduler
@@ -71,6 +73,16 @@ fun Module.applySrsDefinitions() {
         DefaultGrammarCatalogService(
             networkClients = get(),
             repository = get(),
+            supabaseService = get(),
+            secureStorage = get()
+        )
+    }
+
+    single<StudyPacksService> {
+        DefaultStudyPacksService(
+            networkClients = get(),
+            letterPracticeRepository = get(),
+            vocabPracticeRepository = get(),
             supabaseService = get(),
             secureStorage = get()
         )

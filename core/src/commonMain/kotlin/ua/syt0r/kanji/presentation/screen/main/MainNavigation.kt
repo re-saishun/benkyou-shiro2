@@ -24,6 +24,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.HomeScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.SettingsScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenData
+import ua.syt0r.kanji.presentation.screen.main.screen.live_room.LiveRoomScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarPracticeScreenConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.LetterPracticeScreenContract
@@ -353,6 +354,28 @@ interface MainDestination {
 
     }
 
+    @Serializable
+    data class LiveRoom(
+        val roomId: String,
+        val code: String,
+        val participantId: String? = null,
+        val isHost: Boolean = false
+    ) : MainDestination {
+
+        override val analyticsName: String = "live_room"
+
+        @Composable
+        override fun Content(state: MainNavigationState) {
+            LiveRoomScreen(
+                roomId = roomId,
+                code = code,
+                isHost = isHost,
+                mainNavigationState = state
+            )
+        }
+
+    }
+
 }
 
 sealed interface MainDestinationConfiguration<T : MainDestination> {
@@ -418,4 +441,5 @@ val defaultMainDestinations: List<MainDestinationConfiguration<*>> = listOf(
     MainDestination.VocabPractice::class.configuration(),
     MainDestination.GrammarPractice::class.configuration(),
     MainDestination.Account::class.configuration(),
+    MainDestination.LiveRoom::class.configuration(),
 )

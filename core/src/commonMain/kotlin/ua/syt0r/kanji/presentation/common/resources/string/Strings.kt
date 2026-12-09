@@ -88,6 +88,7 @@ interface Strings {
 
     val speak: SpeakStrings
     val dailyStreak: DailyStreakStrings
+    val liveTest: LiveTestStrings
 
     val urlPickerMessage: String
     val urlPickerErrorMessage: String
@@ -265,6 +266,8 @@ interface MemorizeStrings {
     val lettersSubtitle: String
     val vocabTitle: String
     val vocabSubtitle: String
+    val testTitle: String
+    val testSubtitle: String
     val decksCountLabel: (Int) -> String
     val dueCountLabel: (Int) -> String
     val newCountLabel: (Int) -> String
@@ -534,6 +537,21 @@ interface DeckPickerStrings {
     val title: String
 
     val customDeckButton: String
+    val packsButton: String
+    val packsDialogTitle: String
+    val packsRefreshDescription: String
+    val packsLoading: String
+    val packsRetry: String
+    val packsDownloadButton: String
+    val packsUpdateButton: String
+    val packsStatusDownloaded: String
+    val packsStatusUpdateAvailable: String
+    val packsStatusNotDownloaded: String
+    val packsItemCount: (Int) -> String
+    val packsOtherCategory: String
+    val packsEmptyMessage: String
+    val packsCloseButton: String
+
     val kanaTitle: String
     val kanaDescription: (urlColor: Color) -> AnnotatedString
     val hiragana: String
@@ -794,4 +812,99 @@ interface ReminderNotificationStrings {
     val dueOnlyMessage: (Int) -> String
     val message: (Int, Int) -> String
 }
+
+interface LiveTestStrings {
+    val joinCardTitle: String
+    val joinCardSubtitle: String
+    val joinDialogTitle: String
+    val roomCodeLabel: String
+    val roomCodeHint: String
+    val nicknameLabel: String
+    val nicknameHint: String
+    val joinButton: String
+    val cancelButton: String
+
+    val setupTitle: String
+    val categoryLabel: String
+    val categoryLetters: String
+    val categoryVocab: String
+    val selectDecksLabel: String
+    val selectAllButton: String
+    val clearAllButton: String
+    val noDecksAvailable: String
+    val practiceModeLabel: String
+    val modeWriting: String
+    val modeWritingDesc: String
+    val modeReading: String
+    val modeReadingDesc: String
+    val modePicker: String
+    val modePickerDesc: String
+    val modeFlashcard: String
+    val modeFlashcardDesc: String
+    val questionCountLabel: String
+    val promptTypeLabel: String
+    val promptKana: String
+    val promptRomaji: String
+    val promptMeaning: String
+    val timerLabel: String
+    val timerOff: String
+    val startSetupButton: String
+
+    val createDialogTitle: String
+    val roomNameLabel: String
+    val roomNameHint: String
+    val createRoomButton: String
+    val creatingRoomMessage: String
+
+    val lobbyTitle: String
+    val roomCodeTitle: String
+    val copyCodeButton: String
+    val codeCopiedMessage: String
+    val shareLinkButton: String
+    val linkCopiedMessage: String
+    val hostParticipateToggle: String
+    val hostParticipateSubtitle: String
+    val playersSectionTitle: (Int) -> String
+    val waitingForPlayersMessage: String
+    val versusNeedTwoPlayersHint: String
+    val startGameButton: String
+    val waitingForHostMessage: String
+
+    val questionCounter: (Int, Int) -> String
+    val timeRemainingSeconds: (Int) -> String
+    val unlimitedTimerLabel: String
+    val strokeCounter: (Int, Int) -> String
+    val undoButton: String
+    val answerSubmittedTitle: String
+    val answerCorrectMessage: (Int) -> String
+    val answerIncorrectMessage: String
+    val timeUpMessage: String
+    val answeredProgress: (Int, Int) -> String
+    val nextButton: String
+    val leaderboardButton: String
+    val finishButton: String
+    val endSessionButton: String
+
+    val versusRoundBadge: (Int) -> String
+    val versusGuesserLabel: String
+    val versusEvaluatorLabel: String
+    val versusYourTurnGuess: String
+    val versusYourTurnEvaluate: String
+    val versusSpectatingTurn: String
+    val versusViewButton: String
+    val versusRateAgain: String
+    val versusRateHard: String
+    val versusRateEasy: String
+
+    val leaderboardTitle: String
+    val finalStandingsTitle: String
+    val pointsLabel: (Int) -> String
+    val streakLabel: (Int) -> String
+    val backToHomeButton: String
+    val leaveRoomTitle: String
+    val leaveRoomHostMessage: String
+    val leaveRoomGuestMessage: String
+    val leaveConfirmButton: String
+}
+
 

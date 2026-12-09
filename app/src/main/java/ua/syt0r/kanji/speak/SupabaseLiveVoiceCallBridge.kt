@@ -70,10 +70,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import ua.syt0r.kanji.core.NetworkClients
 import ua.syt0r.kanji.core.speak.CharacterVoicePreset
-import ua.syt0r.kanji.core.speak.KokoroModelState
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCharacter
-import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.SpeakTranscriptMessage
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
@@ -100,8 +98,7 @@ class SupabaseLiveVoiceCallBridge(
     private val context: Context,
     private val supabaseService: SupabaseService,
     private val networkClients: NetworkClients,
-    private val engineFactory: HttpClientEngineFactory<*>,
-    private val kokoroEngine: AndroidKokoroTtsEngine
+    private val engineFactory: HttpClientEngineFactory<*>
 ) : SpeakVoiceCallBridge {
 
     override val isSupported: Boolean = true
@@ -116,25 +113,8 @@ class SupabaseLiveVoiceCallBridge(
     private val _status = MutableStateFlow(SpeakVoiceCallStatus())
     override val status: StateFlow<SpeakVoiceCallStatus> = _status
 
-    override val kokoroState: StateFlow<KokoroModelState> = kokoroEngine.state
-
     private val _learnedFacts = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 32)
     override val learnedFacts: Flow<Pair<String, String>> = _learnedFacts
-
-    private val hybridGroqRunner = HybridGroqVoiceRunner(
-        context = context,
-        httpClient = networkClients.unauthenticatedClient,
-        supabaseService = supabaseService,
-        kokoroEngine = kokoroEngine,
-        parentScope = bridgeScope,
-        statusFlow = _status,
-        onFactLearned = { category, value ->
-            _learnedFacts.tryEmit(category to value)
-        }
-    )
-
-    @Volatile
-    private var activeMode: SpeakConversationMode = SpeakConversationMode.LiveGemini
 
     @Volatile
     private var activeMemoryEnabled: Boolean = true
@@ -174,7 +154,6 @@ class SupabaseLiveVoiceCallBridge(
 
     @SuppressLint("MissingPermission")
     override suspend fun startCall(
-        mode: SpeakConversationMode,
         systemPrompt: String,
         voicePreset: CharacterVoicePreset,
         voiceName: String,
@@ -182,9 +161,7 @@ class SupabaseLiveVoiceCallBridge(
         memoryEnabled: Boolean,
         existingFactsSummary: String,
         customApiUrl: String,
-        customApiKey: String,
-        groqApiKey: String,
-        groqModelId: String
+        customApiKey: String
     ) {
         val handshakeSignal = CompletableDeferred<Unit>()
 
@@ -197,14 +174,13 @@ class SupabaseLiveVoiceCallBridge(
             if (!hasMicPermission) {
                 _status.value = SpeakVoiceCallStatus(
                     connectionState = SpeakCallConnectionState.Error,
-                    errorMessage = "Izin mikrofon diperlukan untuk percakapan suara."
+                    errorMessage = "Microphone permission is required for voice chat."
                 )
                 return
             }
 
-            // Always tear down previous mode/resources first so RAM stays clean & mic never conflicts
+            // Always tear down previous session resources first so RAM stays clean & mic never conflicts
             stopExistingCallInternal()
-            activeMode = mode
             activeMemoryEnabled = memoryEnabled
             userRequestedStop = false
             isMutedFlag = false
@@ -212,21 +188,6 @@ class SupabaseLiveVoiceCallBridge(
             currentMood = 0
             liveTranscripts.clear()
             lastTranscriptIsUser = null
-
-            if (mode == SpeakConversationMode.HybridGroq) {
-                hybridGroqRunner.start(
-                    groqApiKey = groqApiKey,
-                    modelId = groqModelId,
-                    character = character,
-                    voicePreset = voicePreset,
-                    tutorContextPrompt = systemPrompt,
-                    memoryEnabled = memoryEnabled,
-                    existingFactsSummary = existingFactsSummary,
-                    geminiApiKey = customApiKey
-                )
-                handshakeSignal.complete(Unit)
-                return
-            }
 
             val hasCustomConfig = customApiKey.isNotBlank() || customApiUrl.isNotBlank()
             if (!hasCustomConfig && supabaseService.state.value !is SupabaseAuthState.SignedIn) {
@@ -277,43 +238,33 @@ class SupabaseLiveVoiceCallBridge(
     override suspend fun toggleMute() {
         val current = _status.value
         if (current.connectionState != SpeakCallConnectionState.Live) return
-        if (activeMode == SpeakConversationMode.HybridGroq) {
-            hybridGroqRunner.toggleMute()
-            return
-        }
         val nextMuted = !current.isMuted
         isMutedFlag = nextMuted
         // Muting ONLY suppresses user mic input so AI cannot hear or be interrupted; AI keeps finishing its speech/turn!
         _status.value = current.copy(
             isMuted = nextMuted,
             statusLabel = when {
-                isListenHoldFlag -> "Mendengarkan penuh..."
-                current.isSpeaking -> if (nextMuted) "Berbicara (Mic Mute)" else "Berbicara..."
-                nextMuted -> "Mic Mute • AI Aktif"
-                else -> "Mendengarkan..."
+                isListenHoldFlag -> "Listening..."
+                current.isSpeaking -> if (nextMuted) "Speaking (Mic Muted)" else "Speaking..."
+                nextMuted -> "Mic Muted • AI Active"
+                else -> "Listening..."
             }
         )
     }
 
     override suspend fun setListenHold(hold: Boolean) {
         if (_status.value.connectionState != SpeakCallConnectionState.Live) return
-        if (activeMode == SpeakConversationMode.HybridGroq) {
-            hybridGroqRunner.setListenHold(hold)
-            return
-        }
         val wasHeld = isListenHoldFlag
         isListenHoldFlag = hold
         if (hold) {
-            // Press-and-hold: smoothly interrupt AI if speaking and open mic fully even if muted
             if (_status.value.isSpeaking) {
                 interruptPlayback()
             }
             _status.value = _status.value.copy(
                 detectedEmotion = "encouraging",
-                statusLabel = "Mendengarkan penuh..."
+                statusLabel = "Listening..."
             )
         } else if (wasHeld) {
-            // If user had Mute enabled, send a brief silence tail so server VAD closes turn promptly after release
             if (isMutedFlag) {
                 val silentB64 = Base64.encodeToString(ByteArray(MIC_PCM_CHUNK_BYTES), Base64.NO_WRAP)
                 repeat(4) {
@@ -324,28 +275,16 @@ class SupabaseLiveVoiceCallBridge(
             _status.value = current.copy(
                 detectedEmotion = "neutral",
                 statusLabel = when {
-                    current.isSpeaking -> if (isMutedFlag) "Berbicara (Mic Mute)" else "Berbicara..."
-                    isMutedFlag -> "Mic Mute • AI Aktif"
-                    else -> "Mendengarkan..."
+                    current.isSpeaking -> if (isMutedFlag) "Speaking (Mic Muted)" else "Speaking..."
+                    isMutedFlag -> "Mic Muted • AI Active"
+                    else -> "Listening..."
                 }
             )
         }
     }
 
     override suspend fun interruptPlayback() {
-        if (activeMode == SpeakConversationMode.HybridGroq) {
-            hybridGroqRunner.interruptPlayback()
-            return
-        }
         gracefulFadeAndFlushLiveTrack()
-    }
-
-    override suspend fun downloadKokoroModel() {
-        kokoroEngine.ensureDownloaded()
-    }
-
-    override suspend fun deleteKokoroModel() {
-        kokoroEngine.deleteModel()
     }
 
     private suspend fun gracefulFadeAndFlushLiveTrack() {
@@ -1174,7 +1113,6 @@ class SupabaseLiveVoiceCallBridge(
     }
 
     private fun stopExistingCallInternal() {
-        hybridGroqRunner.stop()
         activeCallJob?.cancel()
         activeCallJob = null
         activePlaybackChannel?.close()

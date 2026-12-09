@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CheckCircle
@@ -46,8 +44,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,12 +84,9 @@ import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
-import ua.syt0r.kanji.core.speak.GroqModelOption
-import ua.syt0r.kanji.core.speak.KokoroModelStatus
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
-import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.VrmModelStatus
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
@@ -103,7 +96,7 @@ import ua.syt0r.kanji.presentation.getMultiplatformViewModel
 
 enum class SpeakSettingsTab(val label: String) {
     Character("Character"),
-    Memory("Memori"),
+    Memory("Memory"),
     CustomApi("API"),
     VrmModels("Model")
 }
@@ -123,13 +116,10 @@ fun SpeakScreen(
         onSelectLevel = viewModel::selectLevel,
         onSelectCharacter = viewModel::selectCharacter,
         onSelectCameraFraming = viewModel::selectCameraFraming,
-        onSelectConversationMode = viewModel::selectConversationMode,
         onCheckVrmModels = viewModel::checkVrmModels,
         onDownloadMissingModels = viewModel::downloadMissingVrmModels,
         onRetryActiveVrm = viewModel::retryActiveVrmModel,
         onDeleteDownloadedModels = viewModel::deleteDownloadedModels,
-        onDownloadKokoroModel = viewModel::downloadKokoroModel,
-        onDeleteKokoroModel = viewModel::deleteKokoroModel,
         onVrmRendererReady = viewModel::onVrmRendererReady,
         onVrmRendererError = viewModel::onVrmRendererError,
         onStartCall = viewModel::startCall,
@@ -147,8 +137,7 @@ fun SpeakScreen(
         onAddMemoryFact = viewModel::addMemoryFact,
         onDeleteMemoryFact = viewModel::deleteMemoryFact,
         onClearAllMemories = viewModel::clearAllMemories,
-        onUpdateCustomApi = viewModel::updateCustomApi,
-        onUpdateGroqSettings = viewModel::updateGroqSettings
+        onUpdateCustomApi = viewModel::updateCustomApi
     )
 }
 
@@ -161,13 +150,10 @@ fun SpeakScreenUI(
     onSelectLevel: (SpeakLevel) -> Unit,
     onSelectCharacter: (SpeakCharacter) -> Unit,
     onSelectCameraFraming: (SpeakCameraFraming) -> Unit,
-    onSelectConversationMode: (SpeakConversationMode) -> Unit,
     onCheckVrmModels: () -> Unit,
     onDownloadMissingModels: () -> Unit,
     onRetryActiveVrm: () -> Unit,
     onDeleteDownloadedModels: () -> Unit,
-    onDownloadKokoroModel: () -> Unit,
-    onDeleteKokoroModel: () -> Unit,
     onVrmRendererReady: () -> Unit,
     onVrmRendererError: (String) -> Unit,
     onStartCall: () -> Unit,
@@ -185,8 +171,7 @@ fun SpeakScreenUI(
     onAddMemoryFact: (String, String) -> Unit,
     onDeleteMemoryFact: (String) -> Unit,
     onClearAllMemories: () -> Unit,
-    onUpdateCustomApi: (String, String) -> Unit,
-    onUpdateGroqSettings: (String, GroqModelOption) -> Unit
+    onUpdateCustomApi: (String, String) -> Unit
 ) {
     val uiState = state.value
     val appColors = MaterialTheme.appColors
@@ -229,54 +214,6 @@ fun SpeakScreenUI(
                 }
             },
             content = {
-                // Mode Switcher at top of Speak Settings
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = appColors.card,
-                    border = cardBorder,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Mode Percakapan",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = appColors.textPrimary
-                            )
-                            Text(
-                                text = uiState.speakSettings.conversationMode.shortLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = appColors.accent
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SpeakConversationMode.entries.forEach { mode ->
-                                val isModeSelected = uiState.speakSettings.conversationMode == mode
-                                SelectablePill(
-                                    label = mode.displayName,
-                                    selected = isModeSelected,
-                                    enabled = true,
-                                    onClick = { onSelectConversationMode(mode) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("speak_mode_${mode.name.lowercase()}")
-                                )
-                            }
-                        }
-                    }
-                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -338,7 +275,7 @@ fun SpeakScreenUI(
                         OutlinedTextField(
                             value = activeProfile.name,
                             onValueChange = { onUpdateCharacterName(uiState.selectedCharacter, it) },
-                            label = { Text("Nama Tutor") },
+                            label = { Text("Tutor Name") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         )
@@ -350,7 +287,7 @@ fun SpeakScreenUI(
 
                         // 2. 8 Anime Character & Voice Presets
                         Text(
-                            text = "Preset Karakter & Suara",
+                            text = "Character & Voice Preset",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary
@@ -421,9 +358,9 @@ fun SpeakScreenUI(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
 
-                        // 3. Kesulitan
+                        // 3. Difficulty
                         Text(
-                            text = "Kesulitan",
+                            text = "Difficulty",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary
@@ -449,9 +386,9 @@ fun SpeakScreenUI(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
 
-                        // 4. Gaya Bahasa
+                        // 4. Speech Style
                         Text(
-                            text = "Gaya Bahasa",
+                            text = "Speech Style",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary
@@ -472,9 +409,9 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 5. Frekuensi Koreksi
+                        // 5. Correction Frequency
                         Text(
-                            text = "Frekuensi Koreksi",
+                            text = "Correction Frequency",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary,
@@ -496,9 +433,9 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 6. Sifat
+                        // 6. Traits
                         Text(
-                            text = "Sifat",
+                            text = "Traits",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary,
@@ -521,14 +458,14 @@ fun SpeakScreenUI(
                             }
                         }
 
-                        // 7. Aktif
+                        // 7. Talkativeness
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Aktif",
+                                text = "Talkativeness",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = appColors.textPrimary
@@ -566,12 +503,12 @@ fun SpeakScreenUI(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Memori Otomatis",
+                                    text = "Auto Memory",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Model otomatis mengingat info penting saat mengobrol",
+                                    text = "Automatically saves important context from your conversations",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = appColors.textMuted
                                 )
@@ -588,13 +525,13 @@ fun SpeakScreenUI(
                         )
 
                         Text(
-                            text = "Daftar Fakta",
+                            text = "Saved Facts",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
                         if (uiState.speakSettings.facts.isEmpty()) {
                             Text(
-                                text = "Belum ada fakta. Akan terisi otomatis selama percakapan.",
+                                text = "No facts yet. Context will be saved automatically during conversations.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = appColors.textMuted,
                                 modifier = Modifier.padding(vertical = 6.dp)
@@ -631,7 +568,7 @@ fun SpeakScreenUI(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
-                                                contentDescription = "Hapus",
+                                                contentDescription = "Delete",
                                                 tint = MaterialTheme.colorScheme.error,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -669,7 +606,7 @@ fun SpeakScreenUI(
                             OutlinedTextField(
                                 value = newFactValue,
                                 onValueChange = { newFactValue = it },
-                                placeholder = { Text("Tambah manual...") },
+                                placeholder = { Text("Add manually...") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -683,7 +620,7 @@ fun SpeakScreenUI(
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Tambah", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(18.dp))
                             }
                         }
 
@@ -692,7 +629,7 @@ fun SpeakScreenUI(
                                 onClick = onClearAllMemories,
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                             ) {
-                                Text("Hapus Semua", color = MaterialTheme.colorScheme.error)
+                                Text("Clear All", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -704,124 +641,9 @@ fun SpeakScreenUI(
                         var tempKey by remember(uiState.speakSettings.customApiKey) {
                             mutableStateOf(uiState.speakSettings.customApiKey)
                         }
-                        var tempGroqKey by remember(uiState.speakSettings.groqApiKey) {
-                            mutableStateOf(uiState.speakSettings.groqApiKey)
-                        }
-                        var selectedGroqModel by remember(uiState.speakSettings.groqModel) {
-                            mutableStateOf(uiState.speakSettings.groqModel)
-                        }
-                        var groqDropdownExpanded by remember { mutableStateOf(false) }
 
                         Text(
-                            text = "Mode Hybrid Cepat (Groq)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = appColors.accent
-                        )
-                        Spacer(Modifier.height(6.dp))
-
-                        OutlinedTextField(
-                            value = tempGroqKey,
-                            onValueChange = {
-                                tempGroqKey = it
-                                onUpdateGroqSettings(it, selectedGroqModel)
-                            },
-                            label = { Text("Groq API Key (gsk_...)") },
-                            placeholder = { Text("gsk_...") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("speak_groq_api_key_input")
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Text(
-                            text = "Model Groq",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = appColors.textPrimary
-                        )
-                        Spacer(Modifier.height(4.dp))
-
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = appColors.card,
-                                border = cardBorder,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { groqDropdownExpanded = true }
-                                    .testTag("speak_groq_model_dropdown")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = selectedGroqModel.label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = appColors.textPrimary
-                                        )
-                                        Text(
-                                            text = selectedGroqModel.description,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = appColors.textMuted
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = "Pilih Model Groq",
-                                        tint = appColors.textPrimary
-                                    )
-                                }
-                            }
-
-                            DropdownMenu(
-                                expanded = groqDropdownExpanded,
-                                onDismissRequest = { groqDropdownExpanded = false }
-                            ) {
-                                GroqModelOption.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(
-                                                    text = option.label,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (option == selectedGroqModel) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                                Text(
-                                                    text = option.description,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = appColors.textMuted
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            selectedGroqModel = option
-                                            groqDropdownExpanded = false
-                                            onUpdateGroqSettings(tempGroqKey, option)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(
-                            color = appColors.progressTrack,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-
-                        Text(
-                            text = "Mode Live & Gemini TTS (Opsional)",
+                            text = "Gemini Live Endpoint Override (Optional)",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = appColors.textPrimary
@@ -834,7 +656,7 @@ fun SpeakScreenUI(
                                 tempUrl = it
                                 onUpdateCustomApi(it, tempKey)
                             },
-                            label = { Text("Endpoint (Opsional)") },
+                            label = { Text("Endpoint (Optional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("speak_api_endpoint_input")
                         )
@@ -847,7 +669,7 @@ fun SpeakScreenUI(
                                 tempKey = it
                                 onUpdateCustomApi(tempUrl, it)
                             },
-                            label = { Text("API Key (Gemini Opsional)") },
+                            label = { Text("Gemini API Key (Optional)") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("speak_api_key_input")
@@ -897,7 +719,7 @@ fun SpeakScreenUI(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = info?.statusDetail ?: if (isDownloaded) "Siap" else "Belum diunduh",
+                                                text = info?.statusDetail ?: if (isDownloaded) "Ready" else "Not downloaded",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = if (isDownloaded) appColors.accent else appColors.textMuted
                                             )
@@ -960,119 +782,7 @@ fun SpeakScreenUI(
                                         .heightIn(min = 48.dp)
                                         .testTag("speak_vrm_delete_button")
                                 ) {
-                                    Text("Hapus", maxLines = 1)
-                                }
-                            }
-
-                            HorizontalDivider(
-                                color = appColors.progressTrack,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            val kokoroState = uiState.kokoroModelState
-                            val isKokoroReady = kokoroState.status == KokoroModelStatus.Ready
-                            val isKokoroBusy = kokoroState.status == KokoroModelStatus.Downloading ||
-                                kokoroState.status == KokoroModelStatus.Extracting
-
-                            Text(
-                                text = "Suara Hybrid Natural (Kokoro-82M)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = appColors.textPrimary
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = appColors.card,
-                                border = cardBorder,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Sherpa-ONNX Kokoro-82M",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = appColors.textPrimary
-                                            )
-                                            Text(
-                                                text = kokoroState.errorMessage ?: kokoroState.statusDetail,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = when {
-                                                    kokoroState.status == KokoroModelStatus.Error -> MaterialTheme.colorScheme.error
-                                                    isKokoroReady -> appColors.accent
-                                                    else -> appColors.textMuted
-                                                },
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = if (isKokoroReady) {
-                                                Icons.Default.CheckCircle
-                                            } else {
-                                                Icons.Outlined.CloudOff
-                                            },
-                                            contentDescription = null,
-                                            tint = if (isKokoroReady) appColors.accent else appColors.textMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    if (isKokoroBusy) {
-                                        LinearProgressIndicator(
-                                            progress = { kokoroState.progress.coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Button(
-                                            onClick = onDownloadKokoroModel,
-                                            enabled = !isKokoroBusy && !isKokoroReady,
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = appColors.accent,
-                                                contentColor = appColors.onAccent
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("speak_kokoro_download_button")
-                                        ) {
-                                            Text(
-                                                text = if (isKokoroReady) "Terpasang" else if (isKokoroBusy) "Memproses..." else "Download",
-                                                maxLines = 1
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = onDeleteKokoroModel,
-                                            enabled = !isKokoroBusy && isKokoroReady && !isCallActive,
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.error
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("speak_kokoro_delete_button")
-                                        ) {
-                                            Text("Hapus", maxLines = 1)
-                                        }
-                                    }
+                                    Text("Delete", maxLines = 1)
                                 }
                             }
                         }
@@ -1081,7 +791,7 @@ fun SpeakScreenUI(
             },
             buttons = {
                 TextButton(onClick = { showSpeakSettings = false }) {
-                    Text("Tutup")
+                    Text("Close")
                 }
             }
         )
@@ -1107,53 +817,14 @@ fun SpeakScreenUI(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = speakStrings.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = appColors.textPrimary
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = appColors.accent.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                selectedSettingsTab = SpeakSettingsTab.CustomApi
-                                showSpeakSettings = true
-                            }
-                            .testTag("speak_active_mode_badge")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.speakSettings.conversationMode == SpeakConversationMode.HybridGroq) {
-                                    Icons.Default.Bolt
-                                } else {
-                                    Icons.Default.GraphicEq
-                                },
-                                contentDescription = null,
-                                tint = appColors.accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = uiState.speakSettings.conversationMode.shortLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = appColors.accent
-                            )
-                        }
-                    }
-                }
                 Text(
-                    text = "Mari biasakan ngomong bahasa Jepang",
+                    text = speakStrings.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = appColors.textPrimary
+                )
+                Text(
+                    text = "Real-time Japanese conversation practice",
                     style = MaterialTheme.typography.bodySmall,
                     color = appColors.textMuted
                 )
@@ -1202,7 +873,7 @@ fun SpeakScreenUI(
                     if (uiState.rendererError != null) {
                         VrmPlaceholderOverlay(
                             title = uiState.rendererError,
-                            buttonLabel = "Muat Ulang",
+                            buttonLabel = "Reload",
                             onAction = onRetryActiveVrm,
                             isError = true
                         )
@@ -1240,7 +911,7 @@ fun SpeakScreenUI(
                                         modifier = Modifier.size(32.dp)
                                     )
                                     Text(
-                                        text = "Memuat karakter...",
+                                        text = "Loading character...",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = appColors.textMuted
                                     )
@@ -1264,7 +935,7 @@ fun SpeakScreenUI(
                                 modifier = Modifier.size(36.dp)
                             )
                             Text(
-                                text = "Menyiapkan ${uiState.selectedCharacter.japaneseName}...",
+                                text = "Preparing ${uiState.selectedCharacter.japaneseName}...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = appColors.textPrimary
@@ -1279,8 +950,8 @@ fun SpeakScreenUI(
                     }
                 } else {
                     VrmPlaceholderOverlay(
-                        title = vrmState.errorMessage ?: "Model ${uiState.selectedCharacter.japaneseName} belum terunduh.",
-                        buttonLabel = "Download Karakter",
+                        title = vrmState.errorMessage ?: "Model for ${uiState.selectedCharacter.japaneseName} is not downloaded.",
+                        buttonLabel = "Download Model",
                         onAction = onRetryActiveVrm,
                         isError = vrmState.activeStatus == VrmModelStatus.Error
                     )
@@ -1331,7 +1002,7 @@ fun SpeakScreenUI(
                     val liveStatusText = when (uiState.connectionState) {
                         SpeakCallConnectionState.Connecting -> uiState.statusLabel ?: speakStrings.connectingLabel
                         SpeakCallConnectionState.Live -> uiState.statusLabel
-                        SpeakCallConnectionState.Error -> uiState.errorMessage ?: "Koneksi gagal"
+                        SpeakCallConnectionState.Error -> uiState.errorMessage ?: "Connection failed"
                         SpeakCallConnectionState.Idle -> null
                     }
                     if (!liveStatusText.isNullOrBlank()) {
@@ -1459,7 +1130,7 @@ fun SpeakScreenUI(
                                             verticalAlignment = Alignment.Top
                                         ) {
                                             Text(
-                                                text = if (entry.isUser) "Kamu:" else "${activeProfile.name}:",
+                                                text = if (entry.isUser) "You:" else "${activeProfile.name}:",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (entry.isUser) appColors.textPrimary else appColors.accent
@@ -1524,12 +1195,12 @@ fun SpeakScreenUI(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Call,
-                                    contentDescription = "Mulai Percakapan",
+                                    contentDescription = "Start Conversation",
                                     tint = if (isVrmModelReady) appColors.onAccent else appColors.textMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = if (isVrmModelReady) "Mulai" else "Menunggu...",
+                                    text = if (isVrmModelReady) "Start" else "Loading...",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isVrmModelReady) appColors.onAccent else appColors.textMuted
@@ -1565,7 +1236,7 @@ fun SpeakScreenUI(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = if (uiState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                            contentDescription = if (uiState.isMuted) "Unmute Mikrofon" else "Mute Mikrofon",
+                                            contentDescription = if (uiState.isMuted) "Unmute Microphone" else "Mute Microphone",
                                             tint = if (uiState.isMuted) {
                                                 MaterialTheme.colorScheme.onErrorContainer
                                             } else {
@@ -1595,9 +1266,9 @@ fun SpeakScreenUI(
                                         .clip(CircleShape)
                                         .semantics {
                                             contentDescription = if (uiState.isListeningHold) {
-                                                "Sedang mendengarkan penuh, lepas untuk mengirim"
+                                                "Listening uninterrupted, release to send"
                                             } else {
-                                                "Tahan untuk berbicara penuh ke AI"
+                                                "Hold to speak to AI"
                                             }
                                         }
                                         .pointerInput(Unit) {
@@ -1630,7 +1301,7 @@ fun SpeakScreenUI(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = if (uiState.isListeningHold) "Lepas Kirim" else "Tahan Bicara",
+                                            text = if (uiState.isListeningHold) "Release to Send" else "Hold to Speak",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = if (uiState.isListeningHold) {
@@ -1655,7 +1326,7 @@ fun SpeakScreenUI(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.CallEnd,
-                                            contentDescription = "Akhiri Percakapan",
+                                            contentDescription = "End Conversation",
                                             tint = MaterialTheme.colorScheme.onError,
                                             modifier = Modifier.size(20.dp)
                                         )

@@ -1,11 +1,13 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -155,71 +158,77 @@ fun VocabPracticeWritingUI(
 
     val selectedReviewState = rememberUpdatedState(reviewState.selected.value)
 
-    Box(
+    Column(
         modifier = Modifier.fillMaxSize()
     ) {
 
-        when (LocalOrientation.current) {
-            Orientation.Portrait -> {
-                AutopaddedScrollableColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    bottomOverlayContent = {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when (LocalOrientation.current) {
+                Orientation.Portrait -> {
+                    AutopaddedScrollableColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        bottomOverlayContent = {
+                            Input(
+                                state = selectedReviewState,
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .wrapContentSize()
+                                    .widthIn(max = 400.dp)
+                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                            )
+                        }
+                    ) {
+
+                        Progress(
+                            reviewState = reviewState,
+                            revealAnswer = revealAnswer,
+                            onInfoClick = onInfoClick,
+                            onCharacterInfoClick = onCharacterInfoClick,
+                            modifier = Modifier.fillMaxSize().padding(20.dp)
+                        )
+
+                    }
+                }
+
+                Orientation.Landscape -> {
+                    val progressPane: @Composable RowScope.() -> Unit = {
+                        Progress(
+                            reviewState = reviewState,
+                            revealAnswer = revealAnswer,
+                            onInfoClick = onInfoClick,
+                            onCharacterInfoClick = onCharacterInfoClick,
+                            modifier = Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp)
+                        )
+                    }
+                    val inputPane: @Composable RowScope.() -> Unit = {
                         Input(
                             state = selectedReviewState,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
+                                .fillMaxHeight()
                                 .padding(20.dp)
                                 .wrapContentSize()
                                 .widthIn(max = 400.dp)
                                 .aspectRatio(1f, matchHeightConstraintsFirst = true)
                         )
                     }
-                ) {
 
-                    Progress(
-                        reviewState = reviewState,
-                        revealAnswer = revealAnswer,
-                        onInfoClick = onInfoClick,
-                        onCharacterInfoClick = onCharacterInfoClick,
-                        modifier = Modifier.fillMaxSize().padding(20.dp)
-                    )
+                    val (firstPane, secondPane) = if (reviewState.leftHandedMode) {
+                        inputPane to progressPane
+                    } else {
+                        progressPane to inputPane
+                    }
 
-                }
-            }
-
-            Orientation.Landscape -> {
-                val progressPane: @Composable RowScope.() -> Unit = {
-                    Progress(
-                        reviewState = reviewState,
-                        revealAnswer = revealAnswer,
-                        onInfoClick = onInfoClick,
-                        onCharacterInfoClick = onCharacterInfoClick,
-                        modifier = Modifier.weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp)
-                    )
-                }
-                val inputPane: @Composable RowScope.() -> Unit = {
-                    Input(
-                        state = selectedReviewState,
-                        modifier = Modifier.weight(1f)
-                            .fillMaxHeight()
-                            .padding(20.dp)
-                            .wrapContentSize()
-                            .widthIn(max = 400.dp)
-                            .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                    )
-                }
-
-                val (firstPane, secondPane) = if (reviewState.leftHandedMode) {
-                    inputPane to progressPane
-                } else {
-                    progressPane to inputPane
-                }
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    firstPane()
-                    secondPane()
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        firstPane()
+                        secondPane()
+                    }
                 }
             }
         }
@@ -228,7 +237,7 @@ fun VocabPracticeWritingUI(
             buttonsState = buttonsState,
             studyCompleted = onStudyCompleted,
             answerSelected = handleAnswer,
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.fillMaxWidth()
         )
 
     }
@@ -248,60 +257,57 @@ private fun VocabWritingAnswerButtons(
     answerSelected: (PracticeAnswer) -> Unit,
     modifier: Modifier
 ) {
-    val transition = updateTransition(buttonsState.value, label = "VocabWritingAnswerButtons")
-    transition.AnimatedContent(
-        transitionSpec = {
-            slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Up) + fadeIn() togetherWith
-                    slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Down) + fadeOut()
-        },
-        contentKey = { it !is VocabWritingButtonsState.Hidden },
-        modifier = modifier
-    ) { state ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
-        ) {
-            when (state) {
-                VocabWritingButtonsState.Hidden -> {}
+    val current = buttonsState.value
+    val lastVisibleState = remember { mutableStateOf<VocabWritingButtonsState>(VocabWritingButtonsState.Hidden) }
+    if (current !is VocabWritingButtonsState.Hidden) {
+        lastVisibleState.value = current
+    }
 
-                VocabWritingButtonsState.StudyButtons -> {
-                    PracticeAnswerButtonsContainer {
-                        Row(
+    AnimatedVisibility(
+        visible = current !is VocabWritingButtonsState.Hidden,
+        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+        modifier = modifier
+    ) {
+        when (val state = lastVisibleState.value) {
+            VocabWritingButtonsState.Hidden -> Unit
+
+            VocabWritingButtonsState.StudyButtons -> {
+                PracticeAnswerButtonsContainer {
+                    Row(
+                        modifier = Modifier
+                            .padding(AppListItemDefaults.ListItemDefaultPaddings)
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(onClick = studyCompleted)
+                            .width(400.dp)
+                            .padding(Dimens.SpacingBig)
+                            .testTag("vocab_writing_review_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = resolveString { letterPractice.studyFinishedButton },
+                            style = MaterialTheme.typography.bodyLarge.copyCentered(),
+                            textAlign = TextAlign.Center
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Default.NavigateNext,
+                            contentDescription = resolveString { letterPractice.studyFinishedButton },
                             modifier = Modifier
-                                .padding(AppListItemDefaults.ListItemDefaultPaddings)
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable(onClick = studyCompleted)
-                                .width(400.dp)
-                                .padding(Dimens.SpacingBig)
-                                .testTag("vocab_writing_review_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                text = resolveString { letterPractice.studyFinishedButton },
-                                style = MaterialTheme.typography.bodyLarge.copyCentered(),
-                                textAlign = TextAlign.Center
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Default.NavigateNext,
-                                contentDescription = resolveString { letterPractice.studyFinishedButton },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(24.dp, 24.dp)
-                                    .wrapContentSize(Alignment.CenterStart)
-                            )
-                        }
+                                .weight(1f)
+                                .defaultMinSize(24.dp, 24.dp)
+                                .wrapContentSize(Alignment.CenterStart)
+                        )
                     }
                 }
+            }
 
-                is VocabWritingButtonsState.AnswerButtons -> {
-                    PracticeAnswerButtonsRow(
-                        answers = state.answers,
-                        onClick = answerSelected
-                    )
-                }
+            is VocabWritingButtonsState.AnswerButtons -> {
+                PracticeAnswerButtonsRow(
+                    answers = state.answers,
+                    onClick = answerSelected
+                )
             }
         }
     }

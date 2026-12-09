@@ -173,7 +173,7 @@ fun VocabPracticeReadingPickerUI(
                 )
                 onNextClick(updatedAnswer)
             },
-            modifier = Modifier.width(IntrinsicSize.Max)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

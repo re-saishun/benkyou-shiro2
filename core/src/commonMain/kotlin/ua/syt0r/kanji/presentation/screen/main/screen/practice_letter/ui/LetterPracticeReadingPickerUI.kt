@@ -54,9 +54,15 @@ fun LetterPracticeReadingPickerUI(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
 
         Text(
             text = reviewState.itemData.character,
@@ -123,8 +129,7 @@ fun LetterPracticeReadingPickerUI(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.weight(1f))
+        }
 
         val maxItemsInEachRow = when (LocalOrientation.current) {
             Orientation.Portrait -> 2
@@ -189,7 +194,7 @@ fun LetterPracticeReadingPickerUI(
                 )
                 onNextClick(updatedAnswer)
             },
-            modifier = Modifier.width(IntrinsicSize.Max)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

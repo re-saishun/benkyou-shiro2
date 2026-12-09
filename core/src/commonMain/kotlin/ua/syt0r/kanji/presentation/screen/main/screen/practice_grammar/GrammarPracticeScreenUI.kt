@@ -245,10 +245,14 @@ private fun NextButton(onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 500.dp)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp),
             shape = MaterialTheme.shapes.medium
         ) {
-            Text(resolveString { grammar.practiceNextButton })
+            Text(
+                text = resolveString { grammar.practiceNextButton },
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
         }
     }
 }

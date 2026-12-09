@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
@@ -142,12 +143,15 @@ fun GeneralDashboardScreenUI(
     navigateToLetterPractice: (MainDestination.LetterPractice) -> Unit,
     navigateToVocabPractice: (MainDestination.VocabPractice) -> Unit,
     navigateToGrammarPractice: (MainDestination.GrammarPractice) -> Unit,
+    navigateToLiveRoom: (MainDestination.LiveRoom) -> Unit,
     textAnalysisClick: () -> Unit
 ) {
 
     val homeNavigationState = LocalHomeNavigationState.current
     val openGrammarTab = { homeNavigationState?.navigate(HomeScreenTab.GrammarDashboard); Unit }
     val openSpeakTab = { homeNavigationState?.navigate(HomeScreenTab.Speak); Unit }
+
+    var showJoinRoomDialog by rememberSaveable { mutableStateOf(false) }
 
     ScreenLayout(state) { screenState, snackbarHostState ->
 
@@ -170,6 +174,7 @@ fun GeneralDashboardScreenUI(
             navigateToCreateVocabDeck = navigateToCreateVocabDeck,
             navigateToCreateGrammarDeck = openGrammarTab,
             navigateToSpeak = openSpeakTab,
+            navigateToJoinLiveRoom = { showJoinRoomDialog = true },
             navigateToLetterPractice = navigateToLetterPractice,
             navigateToVocabPractice = navigateToVocabPractice,
             navigateToGrammarPractice = navigateToGrammarPractice,
@@ -189,6 +194,23 @@ fun GeneralDashboardScreenUI(
             modifier = Modifier.testTag("home_text_analysis_button")
         )
 
+    }
+
+    if (showJoinRoomDialog) {
+        JoinLiveRoomDialog(
+            onDismissRequest = { showJoinRoomDialog = false },
+            onJoinedRoom = { roomId, code, participantId ->
+                showJoinRoomDialog = false
+                navigateToLiveRoom(
+                    MainDestination.LiveRoom(
+                        roomId = roomId,
+                        code = code,
+                        participantId = participantId,
+                        isHost = false
+                    )
+                )
+            }
+        )
     }
 
 }
@@ -263,6 +285,7 @@ private fun StudyTargets(
     navigateToCreateVocabDeck: () -> Unit,
     navigateToCreateGrammarDeck: () -> Unit,
     navigateToSpeak: () -> Unit,
+    navigateToJoinLiveRoom: () -> Unit,
     navigateToLetterPractice: (MainDestination.LetterPractice) -> Unit,
     navigateToVocabPractice: (MainDestination.VocabPractice) -> Unit,
     navigateToGrammarPractice: (MainDestination.GrammarPractice) -> Unit,
@@ -542,8 +565,89 @@ private fun StudyTargets(
                 .padding(top = 4.dp)
         )
 
+        JoinLiveRoomRowCard(
+            onClick = navigateToJoinLiveRoom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp)
+        )
+
     }
 
+}
+
+@Composable
+private fun JoinLiveRoomRowCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val appColors = MaterialTheme.appColors
+    val liveStrings = resolveString { liveTest }
+    val shape = RoundedCornerShape(12.dp)
+
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag("home_join_live_room_button"),
+        shape = shape,
+        color = appColors.card,
+        contentColor = appColors.textPrimary,
+        border = appCardBorder(),
+        tonalElevation = if (appColors.useCardBorder) 0.dp else 1.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = appColors.progressTrack,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Groups,
+                        contentDescription = liveStrings.joinCardTitle,
+                        tint = appColors.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = liveStrings.joinCardTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = appColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = liveStrings.joinCardSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = liveStrings.joinCardTitle,
+                tint = appColors.textMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
 }
 
 @Composable

@@ -20,6 +20,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.speak.speakScr
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.stats.statsScreenModule
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.vocab_dashboard.vocabDashboardScreenModule
 import ua.syt0r.kanji.presentation.screen.main.screen.info.infoScreenModule
+import ua.syt0r.kanji.presentation.screen.main.screen.live_room.liveRoomScreenModule
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.grammarPracticeScreenModule
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.letterPracticeScreenModule
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.vocabPracticeScreenModule
@@ -46,6 +47,7 @@ private val screenModules = listOf(
     letterPracticeScreenModule,
     grammarPracticeScreenModule,
     vocabPracticeScreenModule,
+    liveRoomScreenModule,
     infoScreenModule,
     syncScreenModule,
     feedbackScreenModule,

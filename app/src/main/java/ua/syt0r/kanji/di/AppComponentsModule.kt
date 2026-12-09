@@ -11,7 +11,6 @@ import ua.syt0r.kanji.core.speak.SpeakVrmManager
 import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
 import ua.syt0r.kanji.presentation.screen.AndroidGetCreditLibrariesUseCase
 import ua.syt0r.kanji.presentation.screen.main.screen.credits.GetCreditLibrariesUseCase
-import ua.syt0r.kanji.speak.AndroidKokoroTtsEngine
 import ua.syt0r.kanji.speak.AndroidSpeakVrmManager
 import ua.syt0r.kanji.speak.SupabaseLiveVoiceCallBridge
 
@@ -24,13 +23,6 @@ val appComponentsModule = module {
     single<GoogleSignInBridge> {
         AndroidGoogleSignInBridge(
             activityTracker = get()
-        )
-    }
-
-    single {
-        AndroidKokoroTtsEngine(
-            context = androidContext(),
-            engineFactory = get()
         )
     }
 
@@ -47,8 +39,7 @@ val appComponentsModule = module {
             context = androidContext(),
             supabaseService = get(),
             networkClients = get(),
-            engineFactory = get(),
-            kokoroEngine = get()
+            engineFactory = get()
         )
     }
 

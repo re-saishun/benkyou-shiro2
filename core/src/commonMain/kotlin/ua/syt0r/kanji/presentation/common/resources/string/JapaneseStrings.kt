@@ -69,6 +69,7 @@ object JapaneseStrings : Strings {
     override val info: InfoScreenStrings = JapaneseInfoScreenStrings
     override val speak: SpeakStrings = JapaneseSpeakStrings
     override val dailyStreak: DailyStreakStrings = JapaneseDailyStreakStrings
+    override val liveTest: LiveTestStrings = EnglishLiveTestStrings
 
     override val urlPickerMessage: String = "開く"
     override val urlPickerErrorMessage: String = "ブラウザーが見つかりません"
@@ -97,6 +98,8 @@ object JapaneseMemorizeStrings : MemorizeStrings {
     override val lettersSubtitle: String = "かな・漢字の書き取り、フラッシュカード、読み取りピッカー"
     override val vocabTitle: String = "単語"
     override val vocabSubtitle: String = "単語のフラッシュカード、書き取り、読み取りピッカー"
+    override val testTitle: String = "テスト"
+    override val testSubtitle: String = "Android・Web対応のライブ対戦テスト"
     override val decksCountLabel: (Int) -> String = { "$it デッキ" }
     override val dueCountLabel: (Int) -> String = { "復習: $it" }
     override val newCountLabel: (Int) -> String = { "未習: $it" }
@@ -397,6 +400,21 @@ object JapaneseDeckPickerStrings : DeckPickerStrings {
     override val title: String = "選択"
 
     override val customDeckButton: String = "空のデッキを作る"
+    override val packsButton: String = "パック"
+    override val packsDialogTitle: String = "学習パック"
+    override val packsRefreshDescription: String = "カタログを更新"
+    override val packsLoading: String = "パックを読み込み中..."
+    override val packsRetry: String = "再試行"
+    override val packsDownloadButton: String = "ダウンロード"
+    override val packsUpdateButton: String = "更新"
+    override val packsStatusDownloaded: String = "ダウンロード済み"
+    override val packsStatusUpdateAvailable: String = "更新あり"
+    override val packsStatusNotDownloaded: String = "未ダウンロード"
+    override val packsItemCount: (Int) -> String = { "${it}件" }
+    override val packsOtherCategory: String = "その他"
+    override val packsEmptyMessage: String = "パックが見つかりませんでした"
+    override val packsCloseButton: String = "閉じる"
+
     override val kanaTitle: String = "かな"
 
     override val kanaDescription = { urlColor: Color ->

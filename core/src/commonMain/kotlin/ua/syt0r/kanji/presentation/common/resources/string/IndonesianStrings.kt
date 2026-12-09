@@ -72,6 +72,7 @@ object IndonesianStrings : Strings {
     override val info: InfoScreenStrings = IndonesianInfoScreenStrings
     override val speak: SpeakStrings = IndonesianSpeakStrings
     override val dailyStreak: DailyStreakStrings = IndonesianDailyStreakStrings
+    override val liveTest: LiveTestStrings = EnglishLiveTestStrings
 
     override val urlPickerMessage: String = "Buka Dengan"
     override val urlPickerErrorMessage: String = "Peramban web tidak ditemukan"
@@ -100,6 +101,8 @@ object IndonesianMemorizeStrings : MemorizeStrings {
     override val lettersSubtitle: String = "Kana & Kanji: menulis, kartu hafalan, pilihan bacaan"
     override val vocabTitle: String = "Kosakata"
     override val vocabSubtitle: String = "Kosakata: kartu hafalan, menulis, pilihan bacaan"
+    override val testTitle: String = "Tes"
+    override val testSubtitle: String = "Sesi multiplayer langsung lintas Android dan Web"
     override val decksCountLabel: (Int) -> String = { "$it dek" }
     override val dueCountLabel: (Int) -> String = { "Perlu Diulang: $it" }
     override val newCountLabel: (Int) -> String = { "Baru: $it" }
@@ -446,6 +449,21 @@ object IndonesianDeckPickerStrings : DeckPickerStrings {
     override val title: String = "Pilih Dek"
 
     override val customDeckButton: String = "Buat Dek Kosong"
+    override val packsButton: String = "Packs"
+    override val packsDialogTitle: String = "Paket Materi"
+    override val packsRefreshDescription: String = "Muat ulang katalog paket"
+    override val packsLoading: String = "Memuat paket..."
+    override val packsRetry: String = "Coba Lagi"
+    override val packsDownloadButton: String = "Unduh"
+    override val packsUpdateButton: String = "Perbarui"
+    override val packsStatusDownloaded: String = "Terunduh"
+    override val packsStatusUpdateAvailable: String = "Pembaruan Tersedia"
+    override val packsStatusNotDownloaded: String = "Belum Diunduh"
+    override val packsItemCount: (Int) -> String = { "$it item" }
+    override val packsOtherCategory: String = "Lainnya"
+    override val packsEmptyMessage: String = "Belum ada paket dalam katalog"
+    override val packsCloseButton: String = "Tutup"
+
     override val kanaTitle: String = "Kana"
 
     override val kanaDescription = { urlColor: Color ->

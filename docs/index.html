@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shiro Live Test — Guest Client</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #121212;
+      --surface: #1b1b1b;
+      --surface-alt: #242424;
+      --border: #2c2c2c;
+      --text: #ededec;
+      --muted: #9c9c9a;
+      --accent: #ff5232;
+      --on-accent: #ffffff;
+      --danger: #ef5350;
+      --success: #4caf50;
+      --radius: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.45;
+      min-height: 100dvh;
+    }
+
+    .app-shell {
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 16px 16px 32px;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 4px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: rgba(255, 82, 50, 0.14);
+      border: 1px solid rgba(255, 82, 50, 0.35);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 1px;
+    }
+
+    .icon-btn {
+      min-width: 48px;
+      min-height: 48px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .icon-btn:hover { background: var(--surface-alt); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-center {
+      align-items: center;
+      text-align: center;
+    }
+
+    .label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    input[type="text"], input[type="url"], input[type="password"] {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    input.code-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      text-align: center;
+    }
+
+    .btn {
+      min-height: 48px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: opacity 0.15s ease, background 0.15s ease;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    .btn-outline {
+      background: var(--surface-alt);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .btn-danger {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pill-accent {
+      background: rgba(255, 82, 50, 0.14);
+      border-color: rgba(255, 82, 50, 0.35);
+      color: var(--accent);
+    }
+
+    .pill-danger {
+      background: rgba(239, 83, 80, 0.15);
+      border-color: rgba(239, 83, 80, 0.35);
+      color: var(--danger);
+    }
+
+    .banner {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+
+    .banner-error {
+      background: rgba(239, 83, 80, 0.14);
+      border-color: rgba(239, 83, 80, 0.35);
+      color: #ff8a80;
+    }
+
+    .banner-success {
+      background: rgba(76, 175, 80, 0.14);
+      border-color: rgba(76, 175, 80, 0.35);
+      color: #81c784;
+    }
+
+    .banner-accent {
+      background: rgba(255, 82, 50, 0.12);
+      border-color: rgba(255, 82, 50, 0.3);
+      color: var(--text);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 4px;
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.2s linear;
+    }
+
+    .choice-btn {
+      width: 100%;
+      min-height: 54px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .choice-btn:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    .choice-btn:disabled {
+      cursor: default;
+    }
+
+    .choice-btn.correct {
+      border-color: var(--accent);
+      background: rgba(255, 82, 50, 0.12);
+    }
+
+    .list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .list-item:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .list-item:first-child {
+      padding-top: 0;
+    }
+
+    .canvas-wrap {
+      width: 100%;
+      max-width: 340px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      position: relative;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    canvas#writeCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .char-dots {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      margin-top: 6px;
+    }
+
+    .char-dot {
+      width: 28px;
+      height: 7px;
+      border-radius: 4px;
+      background: var(--surface-alt);
+    }
+
+    .char-dot.active { background: rgba(255, 82, 50, 0.35); }
+    .char-dot.done { background: var(--accent); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .hidden { display: none !important; }
+    .tnum { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">試</div>
+        <div style="min-width:0">
+          <div id="topTitle" class="brand-title">Shiro Live Test</div>
+          <div id="topSubtitle" class="brand-sub">GUEST CLIENT</div>
+        </div>
+      </div>
+      <div class="row">
+        <span id="scoreBadge" class="pill pill-accent hidden tnum">0 pts</span>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Connection Settings" title="Connection Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="configWarning" class="banner banner-accent hidden">
+      Supabase connection is not configured yet. Open Connection Settings in the top right or edit DEFAULT_SUPABASE_CONFIG in docs/index.html.
+    </div>
+
+    <div id="globalError" class="banner banner-error hidden"></div>
+
+    <!-- VIEW 1: JOIN FORM -->
+    <main id="joinView" class="card">
+      <div>
+        <div style="font-size:20px;font-weight:700;">Join Live Room</div>
+        <div style="font-size:14px;color:var(--muted);margin-top:4px;">Enter the 6-character room code shared by the host.</div>
+      </div>
+
+      <form id="joinForm" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="input-group">
+          <label class="label" for="roomCodeInput">Room Code</label>
+          <input id="roomCodeInput" class="code-input" type="text" maxlength="6" autocomplete="off" placeholder="ABCDEF" required />
+        </div>
+
+        <div class="input-group">
+          <label class="label" for="nicknameInput">Nickname</label>
+          <input id="nicknameInput" type="text" maxlength="24" placeholder="Display name" required />
+        </div>
+
+        <button id="joinSubmitBtn" class="btn btn-primary" type="submit">Join Room</button>
+      </form>
+    </main>
+
+    <!-- VIEW 2: WAITING LOBBY -->
+    <main id="lobbyView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section class="card card-center">
+        <div class="label">Room Code</div>
+        <div id="lobbyCode" style="font-size:34px;font-weight:800;letter-spacing:6px;color:var(--accent);font-family:ui-monospace,Menlo,monospace;">------</div>
+        <div id="lobbyMeta" style="font-size:13px;color:var(--muted);">Waiting for host to start...</div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <div style="font-weight:600;">Participants (<span id="lobbyCount">0</span>)</div>
+          <span class="pill">Live</span>
+        </div>
+        <div id="lobbyParticipants"></div>
+      </section>
+    </main>
+
+    <!-- VIEW 3: ACTIVE GAMEPLAY -->
+    <main id="playView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section style="display:flex;flex-direction:column;gap:6px;">
+        <div class="row-between">
+          <span id="questionCounter" class="label">Question 1 of 10</span>
+          <span id="timerPill" class="pill tnum">20s</span>
+        </div>
+        <div id="timerTrack" class="progress-track">
+          <div id="timerFill" class="progress-fill" style="width:100%"></div>
+        </div>
+      </section>
+
+      <!-- Choice / Reading / Picker -->
+      <section id="choiceSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card card-center">
+          <div id="choicePrompt" style="font-size:30px;font-weight:700;"></div>
+          <div id="choiceSecondary" style="font-size:14px;color:var(--muted);"></div>
+        </div>
+        <div id="choiceFeedback" class="banner hidden"></div>
+        <div id="choiceOptions" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </section>
+
+      <!-- Writing -->
+      <section id="writeSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card card-center">
+          <div id="writePrompt" style="font-size:24px;font-weight:700;"></div>
+          <div id="writeSecondary" style="font-size:14px;color:var(--muted);"></div>
+          <div id="writeCharDots" class="char-dots hidden"></div>
+        </div>
+
+        <div id="writeFeedback" class="banner hidden"></div>
+
+        <div id="writeControls" class="row-between">
+          <span id="strokeCounter" class="pill tnum">Strokes: 0 / 0</span>
+          <button id="undoBtn" class="btn btn-outline" type="button" style="min-height:48px;">Undo</button>
+        </div>
+
+        <div id="writeCanvasWrap" class="canvas-wrap">
+          <canvas id="writeCanvas" width="340" height="340"></canvas>
+        </div>
+      </section>
+
+      <!-- Flashcard Versus -->
+      <section id="versusSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card">
+          <div class="row-between">
+            <span id="versusRoundPill" class="pill pill-accent">Round 1</span>
+            <span id="versusInstruction" style="font-size:13px;color:var(--muted);"></span>
+          </div>
+          <div class="row" style="gap:10px;">
+            <div id="versusGuesserBox" class="card" style="flex:1;padding:10px;background:var(--surface-alt);">
+              <div class="label">Guesser</div>
+              <div id="versusGuesserName" style="font-weight:600;"></div>
+            </div>
+            <div id="versusEvaluatorBox" class="card" style="flex:1;padding:10px;background:var(--surface-alt);">
+              <div class="label">Evaluator</div>
+              <div id="versusEvaluatorName" style="font-weight:600;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-center" style="padding:24px 18px;">
+          <div id="versusFront" style="font-size:34px;font-weight:700;"></div>
+          <div id="versusFrontSub" style="font-size:14px;color:var(--muted);"></div>
+          <div id="versusRevealBox" class="hidden" style="width:100%;border-top:1px solid var(--border);margin-top:8px;padding-top:14px;display:flex;flex-direction:column;gap:6px;">
+            <div id="versusReading" style="font-size:20px;font-weight:600;color:var(--accent);"></div>
+            <div id="versusRomaji" style="font-size:14px;color:var(--muted);"></div>
+            <div id="versusMeaning" style="font-size:16px;"></div>
+          </div>
+        </div>
+
+        <button id="versusViewBtn" class="btn btn-primary hidden" type="button">View Answer</button>
+        <div id="versusRateRow" class="row hidden">
+          <button id="rateAgainBtn" class="btn btn-danger" type="button" style="flex:1;">Again</button>
+          <button id="rateHardBtn" class="btn btn-outline" type="button" style="flex:1;">Hard</button>
+          <button id="rateEasyBtn" class="btn btn-primary" type="button" style="flex:1;">Easy</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 4: LEADERBOARD / FINISHED -->
+    <main id="standingsView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section class="card">
+        <div id="standingsTitle" style="font-size:20px;font-weight:700;">Leaderboard</div>
+        <div id="standingsList"></div>
+      </section>
+      <button id="backToJoinBtn" class="btn btn-primary hidden" type="button">Join Another Room</button>
+    </main>
+  </div>
+
+  <!-- CONNECTION SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="row-between">
+        <div style="font-size:18px;font-weight:700;">Connection Settings</div>
+        <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="input-group">
+        <label class="label" for="cfgUrlInput">Supabase Project URL</label>
+        <input id="cfgUrlInput" type="url" placeholder="https://your-project.supabase.co" />
+      </div>
+      <div class="input-group">
+        <label class="label" for="cfgKeyInput">Supabase Anon Key</label>
+        <input id="cfgKeyInput" type="password" placeholder="eyJ..." />
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button id="resetCfgBtn" class="btn btn-outline" type="button">Reset Default</button>
+        <button id="saveCfgBtn" class="btn btn-primary" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Embedded Supabase Configuration (plus manual override saved in localStorage)
+    // Replace the placeholders below with your project's public URL & Anon Key.
+    // =========================================================================
+    const DEFAULT_SUPABASE_CONFIG = {
+      url: "https://YOUR_PROJECT_REF.supabase.co",
+      anonKey: "YOUR_SUPABASE_ANON_KEY"
+    };
+
+    const LS_URL = "shiro_live_supabase_url";
+    const LS_KEY = "shiro_live_supabase_anon_key";
+    const LS_CLIENT_ID = "shiro_live_web_client_id";
+    const LS_NICK = "shiro_live_web_nickname";
+
+    function getActiveConfig() {
+      const savedUrl = (localStorage.getItem(LS_URL) || "").trim().replace(/\/+$/, "");
+      const savedKey = (localStorage.getItem(LS_KEY) || "").trim();
+      const url = savedUrl || DEFAULT_SUPABASE_CONFIG.url.trim().replace(/\/+$/, "");
+      const anonKey = savedKey || DEFAULT_SUPABASE_CONFIG.anonKey.trim();
+      const configured = Boolean(
+        url &&
+        anonKey &&
+        !url.includes("YOUR_PROJECT_REF") &&
+        !anonKey.includes("YOUR_SUPABASE_ANON_KEY")
+      );
+      return { url, anonKey, configured };
+    }
+
+    function getOrCreateClientId() {
+      let id = localStorage.getItem(LS_CLIENT_ID);
+      if (!id) {
+        const chars = "0123456789abcdef";
+        let rand = "";
+        for (let i = 0; i < 24; i++) rand += chars[Math.floor(Math.random() * chars.length)];
+        id = "web-" + rand;
+        localStorage.setItem(LS_CLIENT_ID, id);
+      }
+      return id;
+    }
+
+    // -------------------------------------------------------------------------
+    // App State
+    // -------------------------------------------------------------------------
+    let sb = null;
+    let realtimeChannel = null;
+    let pollTimer = null;
+    let clockTimer = null;
+
+    const app = {
+      clientId: getOrCreateClientId(),
+      room: null,
+      participants: [],
+      answers: [],
+      myParticipant: null,
+      trackedQIndex: -1,
+      activeCharIdx: 0,
+      drawnStrokes: [],
+      completedMistakes: [],
+      isSubmitting: false,
+      currentStrokePoints: null
+    };
+
+    // DOM Elements
+    const el = (id) => document.getElementById(id);
+
+    function showError(msg) {
+      const box = el("globalError");
+      if (!msg) {
+        box.classList.add("hidden");
+        box.textContent = "";
+      } else {
+        box.textContent = msg;
+        box.classList.remove("hidden");
+      }
+    }
+
+    function initSupabaseClient() {
+      const cfg = getActiveConfig();
+      el("configWarning").classList.toggle("hidden", cfg.configured);
+      if (!cfg.configured || !window.supabase) {
+        sb = null;
+        return null;
+      }
+      sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+      return sb;
+    }
+
+    // -------------------------------------------------------------------------
+    // KanjiVG SVG Parser & Stroke Evaluator (Matching DefaultKanjiStrokeEvaluator)
+    // -------------------------------------------------------------------------
+    function parseSvgPathToPoints(d) {
+      const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g) || [];
+      let i = 0;
+      let cmd = "";
+      let cx = 0, cy = 0, sx = 0, sy = 0;
+      let lastCpX = 0, lastCpY = 0;
+      const pts = [];
+
+      const nextNum = () => parseFloat(tokens[i++]);
+      const addSeg = (x1, y1, x2, y2) => {
+        if (pts.length === 0) pts.push({ x: x1, y: y1 });
+        pts.push({ x: x2, y: y2 });
+      };
+      const addCubic = (x0, y0, x1, y1, x2, y2, x3, y3) => {
+        const steps = 10;
+        if (pts.length === 0) pts.push({ x: x0, y: y0 });
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const u = 1 - t;
+          const x = u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3;
+          const y = u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3;
+          pts.push({ x, y });
+        }
+      };
+      const addQuad = (x0, y0, x1, y1, x2, y2) => {
+        const steps = 8;
+        if (pts.length === 0) pts.push({ x: x0, y: y0 });
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const u = 1 - t;
+          const x = u*u*x0 + 2*u*t*x1 + t*t*x2;
+          const y = u*u*y0 + 2*u*t*y1 + t*t*y2;
+          pts.push({ x, y });
+        }
+      };
+
+      while (i < tokens.length) {
+        if (/^[a-zA-Z]$/.test(tokens[i])) {
+          cmd = tokens[i++];
+          if (cmd === "Z" || cmd === "z") {
+            addSeg(cx, cy, sx, sy);
+            cx = sx; cy = sy;
+            continue;
+          }
+        }
+        const rel = cmd === cmd.toLowerCase();
+        const op = cmd.toUpperCase();
+        if (op === "M") {
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          cx = sx = x; cy = sy = y;
+          pts.push({ x, y });
+          cmd = rel ? "l" : "L";
+        } else if (op === "L") {
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          addSeg(cx, cy, x, y);
+          cx = x; cy = y;
+        } else if (op === "H") {
+          const x = nextNum() + (rel ? cx : 0);
+          addSeg(cx, cy, x, cy);
+          cx = x;
+        } else if (op === "V") {
+          const y = nextNum() + (rel ? cy : 0);
+          addSeg(cx, cy, cx, y);
+          cy = y;
+        } else if (op === "C") {
+          const x1 = nextNum() + (rel ? cx : 0);
+          const y1 = nextNum() + (rel ? cy : 0);
+          const x2 = nextNum() + (rel ? cx : 0);
+          const y2 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          addCubic(cx, cy, x1, y1, x2, y2, x, y);
+          lastCpX = x2; lastCpY = y2;
+          cx = x; cy = y;
+        } else if (op === "S") {
+          const x1 = 2 * cx - lastCpX;
+          const y1 = 2 * cy - lastCpY;
+          const x2 = nextNum() + (rel ? cx : 0);
+          const y2 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          addCubic(cx, cy, x1, y1, x2, y2, x, y);
+          lastCpX = x2; lastCpY = y2;
+          cx = x; cy = y;
+        } else if (op === "Q") {
+          const x1 = nextNum() + (rel ? cx : 0);
+          const y1 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          addQuad(cx, cy, x1, y1, x, y);
+          lastCpX = x1; lastCpY = y1;
+          cx = x; cy = y;
+        } else if (op === "T") {
+          const x1 = 2 * cx - lastCpX;
+          const y1 = 2 * cy - lastCpY;
+          const x = nextNum() + (rel ? cx : 0);
+          const y = nextNum() + (rel ? cy : 0);
+          addQuad(cx, cy, x1, y1, x, y);
+          lastCpX = x1; lastCpY = y1;
+          cx = x; cy = y;
+        } else {
+          i++;
+        }
+      }
+      return pts;
+    }
+
+    function approximateEvenly(points, count = 22) {
+      if (!points || points.length < 2) return null;
+      let totalLen = 0;
+      const segLens = [];
+      for (let i = 1; i < points.length; i++) {
+        const len = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        segLens.push(len);
+        totalLen += len;
+      }
+      if (totalLen < 1) return null;
+      const out = [points[0]];
+      const step = totalLen / (count - 1);
+      let segIdx = 0;
+      let accum = 0;
+      for (let k = 1; k < count - 1; k++) {
+        const target = k * step;
+        while (segIdx < segLens.length - 1 && accum + segLens[segIdx] < target) {
+          accum += segLens[segIdx];
+          segIdx++;
+        }
+        const segLen = Math.max(0.0001, segLens[segIdx]);
+        const t = (target - accum) / segLen;
+        const p1 = points[segIdx];
+        const p2 = points[segIdx + 1];
+        out.push({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
+      }
+      out.push(points[points.length - 1]);
+      return { points: out, length: totalLen };
+    }
+
+    function areStrokesSimilar(svgD, userPoints) {
+      const targetApprox = approximateEvenly(parseSvgPathToPoints(svgD));
+      const userApprox = approximateEvenly(userPoints);
+      if (!targetApprox || !userApprox) return false;
+
+      const lengthErr = 20 * Math.abs(targetApprox.length - userApprox.length) / 109;
+      const centerOf = (arr) => {
+        let sx = 0, sy = 0;
+        for (const p of arr) { sx += p.x; sy += p.y; }
+        return { x: sx / arr.length, y: sy / arr.length };
+      };
+      const c1 = centerOf(targetApprox.points);
+      const c2 = centerOf(userApprox.points);
+      const centerErr = 2 * Math.hypot(c1.x - c2.x, c1.y - c2.y);
+
+      const centered1 = targetApprox.points.map(p => ({ x: p.x - c1.x, y: p.y - c1.y }));
+      const centered2 = userApprox.points.map(p => ({ x: p.x - c2.x, y: p.y - c2.y }));
+
+      const boundsOf = (arr) => {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of arr) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        return { w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+      };
+
+      const b1 = boundsOf(centered1);
+      const b2 = boundsOf(centered2);
+      const scaleErr = 5 * (Math.max(b1.w, b2.w) / Math.min(b1.w, b2.w) + Math.max(b1.h, b2.h) / Math.min(b1.h, b2.h));
+
+      let distSum = 0;
+      for (let i = 0; i < centered1.length; i++) {
+        const sx = centered1[i].x * (b2.w / b1.w);
+        const sy = centered1[i].y * (b2.h / b1.h);
+        distSum += Math.hypot(sx - centered2[i].x, sy - centered2[i].y);
+      }
+      const distErr = 0.2 * distSum;
+
+      return (lengthErr + centerErr + scaleErr + distErr) <= 105;
+    }
+
+    // -------------------------------------------------------------------------
+    // Writing Canvas Drawing + Undo + Auto-submit on Final Stroke
+    // -------------------------------------------------------------------------
+    const canvas = el("writeCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function renderWritingCanvas() {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Kanji dashed guide grid
+      ctx.save();
+      ctx.strokeStyle = "#2c2c2c";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+      ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const drawStroke = (pts) => {
+        if (!pts || pts.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = "#ededec";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo((pts[0].x / 109) * w, (pts[0].y / 109) * h);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo((pts[i].x / 109) * w, (pts[i].y / 109) * h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      for (const s of app.drawnStrokes) drawStroke(s);
+      if (app.currentStrokePoints) drawStroke(app.currentStrokePoints);
+    }
+
+    function canvasPointFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * 109;
+      const y = ((e.clientY - rect.top) / rect.height) * 109;
+      return { x: Math.max(0, Math.min(109, x)), y: Math.max(0, Math.min(109, y)) };
+    }
+
+    function canDrawWritingNow() {
+      if (!app.room || app.room.status !== "playing" || app.room.sub_mode !== "writing") return false;
+      if (!app.myParticipant || app.isSubmitting) return false;
+      const already = app.answers.some(a => a.participant_id === app.myParticipant.id && a.question_index === app.room.current_index);
+      if (already) return false;
+      if (isQuestionTimeUp()) return false;
+      const q = app.room.questions[app.room.current_index];
+      const charSpec = q?.writingChars?.[app.activeCharIdx];
+      if (!charSpec) return false;
+      return app.drawnStrokes.length < charSpec.strokeCount;
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!canDrawWritingNow()) return;
+      canvas.setPointerCapture(e.pointerId);
+      app.currentStrokePoints = [canvasPointFromEvent(e)];
+      renderWritingCanvas();
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!app.currentStrokePoints) return;
+      app.currentStrokePoints.push(canvasPointFromEvent(e));
+      renderWritingCanvas();
+    });
+
+    async function handleStrokeFinished() {
+      if (!app.currentStrokePoints) return;
+      const stroke = app.currentStrokePoints;
+      app.currentStrokePoints = null;
+      if (stroke.length < 2) {
+        renderWritingCanvas();
+        return;
+      }
+
+      app.drawnStrokes.push(stroke);
+      renderWritingCanvas();
+
+      const q = app.room.questions[app.room.current_index];
+      const charSpec = q.writingChars[app.activeCharIdx];
+      if (app.drawnStrokes.length < charSpec.strokeCount) {
+        renderPlayState();
+        return;
+      }
+
+      // Final stroke for this character -> evaluate & auto-advance/submit
+      let mistakes = 0;
+      const count = Math.max(charSpec.strokes.length, app.drawnStrokes.length);
+      for (let i = 0; i < count; i++) {
+        const expected = charSpec.strokes[i];
+        const user = app.drawnStrokes[i];
+        if (!expected || !user || !areStrokesSimilar(expected, user)) {
+          mistakes++;
+        }
+      }
+      app.completedMistakes.push(mistakes);
+
+      if (app.activeCharIdx < q.writingChars.length - 1) {
+        app.activeCharIdx += 1;
+        app.drawnStrokes = [];
+        renderWritingCanvas();
+        renderPlayState();
+      } else {
+        const isCorrect = q.writingChars.every((cs, idx) => {
+          const m = app.completedMistakes[idx] ?? 99;
+          if (cs.strokeCount === 1) return m === 0;
+          if (cs.strokeCount <= 3) return m < 2;
+          return m <= 2;
+        });
+        await submitLiveAnswer(q.correctAnswer, isCorrect);
+      }
+    }
+
+    canvas.addEventListener("pointerup", handleStrokeFinished);
+    canvas.addEventListener("pointercancel", () => {
+      app.currentStrokePoints = null;
+      renderWritingCanvas();
+    });
+
+    el("undoBtn").addEventListener("click", () => {
+      const q = app.room?.questions?.[app.room.current_index];
+      const charSpec = q?.writingChars?.[app.activeCharIdx];
+      if (!charSpec || app.isSubmitting) return;
+      if (app.drawnStrokes.length > 0 && app.drawnStrokes.length < charSpec.strokeCount) {
+        app.drawnStrokes.pop();
+        renderWritingCanvas();
+        renderPlayState();
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // Supabase Calls & Realtime Sync
+    // -------------------------------------------------------------------------
+    function computeRemainingSeconds() {
+      if (!app.room || app.room.status !== "playing" || !app.room.timer_seconds || app.room.timer_seconds <= 0 || !app.room.question_started_at) {
+        return null;
+      }
+      const started = new Date(app.room.question_started_at).getTime();
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - started) / 1000));
+      return Math.max(0, app.room.timer_seconds - elapsedSec);
+    }
+
+    function isQuestionTimeUp() {
+      const rem = computeRemainingSeconds();
+      return rem !== null && rem <= 0;
+    }
+
+    function computeResponseMs() {
+      if (!app.room?.question_started_at) return 0;
+      return Math.max(0, Date.now() - new Date(app.room.question_started_at).getTime());
+    }
+
+    async function fetchRoomBundle() {
+      if (!sb || !app.room?.id) return;
+      const roomId = app.room.id;
+      const [rRes, pRes, aRes] = await Promise.all([
+        sb.from("live_rooms").select("*").eq("id", roomId).single(),
+        sb.from("live_participants").select("*").eq("room_id", roomId).order("score", { ascending: false }).order("joined_at", { ascending: true }),
+        sb.from("live_answers").select("*").eq("room_id", roomId)
+      ]);
+      if (rRes.data) app.room = rRes.data;
+      if (pRes.data) {
+        app.participants = pRes.data;
+        app.myParticipant = app.participants.find(p => p.client_id === app.clientId) || app.myParticipant;
+      }
+      if (aRes.data) app.answers = aRes.data;
+
+      if (app.room.status === "playing" && app.trackedQIndex !== app.room.current_index) {
+        app.trackedQIndex = app.room.current_index;
+        app.activeCharIdx = 0;
+        app.drawnStrokes = [];
+        app.completedMistakes = [];
+        app.currentStrokePoints = null;
+        renderWritingCanvas();
+      } else if (app.room.status !== "playing") {
+        app.trackedQIndex = -1;
+      }
+
+      renderScreen();
+    }
+
+    function subscribeRoom(roomId) {
+      if (realtimeChannel) sb.removeChannel(realtimeChannel);
+      realtimeChannel = sb.channel("guest-room-" + roomId)
+        .on("postgres_changes", { event: "*", schema: "public", table: "live_rooms", filter: `id=eq.${roomId}` }, fetchRoomBundle)
+        .on("postgres_changes", { event: "*", schema: "public", table: "live_participants", filter: `room_id=eq.${roomId}` }, fetchRoomBundle)
+        .on("postgres_changes", { event: "*", schema: "public", table: "live_answers", filter: `room_id=eq.${roomId}` }, fetchRoomBundle)
+        .subscribe();
+
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(fetchRoomBundle, 3500);
+
+      if (clockTimer) clearInterval(clockTimer);
+      clockTimer = setInterval(() => {
+        if (app.room?.status === "playing") updateTimerUI();
+      }, 250);
+    }
+
+    async function submitLiveAnswer(answerText, isCorrect) {
+      if (!sb || !app.room || !app.myParticipant || app.isSubmitting) return;
+      app.isSubmitting = true;
+      showError("");
+      renderPlayState();
+      const { error } = await sb.rpc("submit_live_answer", {
+        p_room_id: app.room.id,
+        p_participant_id: app.myParticipant.id,
+        p_question_index: app.room.current_index,
+        p_answer_payload: { answer: answerText },
+        p_is_correct: isCorrect,
+        p_response_ms: computeResponseMs()
+      });
+      app.isSubmitting = false;
+      if (error) {
+        showError(error.message);
+      } else {
+        await fetchRoomBundle();
+      }
+      renderPlayState();
+    }
+
+    el("versusViewBtn").addEventListener("click", async () => {
+      if (!sb || !app.room || !app.myParticipant) return;
+      el("versusViewBtn").disabled = true;
+      const { error } = await sb.rpc("versus_reveal_card", {
+        p_room_id: app.room.id,
+        p_participant_id: app.myParticipant.id
+      });
+      el("versusViewBtn").disabled = false;
+      if (error) showError(error.message);
+      else await fetchRoomBundle();
+    });
+
+    async function rateVersus(rating) {
+      if (!sb || !app.room || !app.myParticipant) return;
+      const { error } = await sb.rpc("versus_grade_turn", {
+        p_room_id: app.room.id,
+        p_participant_id: app.myParticipant.id,
+        p_rating: rating
+      });
+      if (error) showError(error.message);
+      else await fetchRoomBundle();
+    }
+    el("rateAgainBtn").addEventListener("click", () => rateVersus("again"));
+    el("rateHardBtn").addEventListener("click", () => rateVersus("hard"));
+    el("rateEasyBtn").addEventListener("click", () => rateVersus("easy"));
+
+    // -------------------------------------------------------------------------
+    // Rendering
+    // -------------------------------------------------------------------------
+    function renderParticipantList(targetEl, showScores) {
+      targetEl.innerHTML = "";
+      app.participants.forEach((p, idx) => {
+        const row = document.createElement("div");
+        row.className = "list-item";
+
+        const left = document.createElement("div");
+        left.style.minWidth = "0";
+        const isMe = app.myParticipant && p.id === app.myParticipant.id;
+        const nameText = showScores ? `#${idx + 1}  ${p.nickname}` : p.nickname;
+        left.innerHTML = `<div style="font-weight:${isMe ? "700" : "500"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(nameText + (isMe ? " (You)" : ""))}</div>`;
+
+        const right = document.createElement("div");
+        right.className = "row";
+        const platformLabel = p.platform === "web" ? "Web" : "Android";
+        right.innerHTML = `<span class="pill">${platformLabel}</span>` + (showScores ? `<span class="pill pill-accent tnum">${p.score} pts</span>` : "");
+
+        row.appendChild(left);
+        row.appendChild(right);
+        targetEl.appendChild(row);
+      });
+    }
+
+    function updateTimerUI() {
+      const rem = computeRemainingSeconds();
+      const pill = el("timerPill");
+      const track = el("timerTrack");
+      const fill = el("timerFill");
+      if (rem === null) {
+        pill.textContent = "No limit";
+        pill.className = "pill tnum";
+        track.classList.add("hidden");
+      } else {
+        pill.textContent = `${rem}s`;
+        pill.className = rem <= 5 ? "pill pill-danger tnum" : "pill tnum";
+        track.classList.remove("hidden");
+        const pct = Math.max(0, Math.min(100, (rem / app.room.timer_seconds) * 100));
+        fill.style.width = `${pct}%`;
+        fill.style.background = rem <= 5 ? "var(--danger)" : "var(--accent)";
+      }
+    }
+
+    function renderPlayState() {
+      const r = app.room;
+      const q = r.questions[r.current_index];
+      if (!q) return;
+
+      el("questionCounter").textContent = `Question ${r.current_index + 1} of ${r.questions.length}`;
+      updateTimerUI();
+
+      const myAns = app.myParticipant
+        ? app.answers.find(a => a.participant_id === app.myParticipant.id && a.question_index === r.current_index)
+        : null;
+      const timeUp = isQuestionTimeUp();
+
+      el("choiceSection").classList.toggle("hidden", r.sub_mode !== "reading" && r.sub_mode !== "picker");
+      el("writeSection").classList.toggle("hidden", r.sub_mode !== "writing");
+      el("versusSection").classList.toggle("hidden", r.sub_mode !== "flashcard");
+
+      if (r.sub_mode === "reading" || r.sub_mode === "picker") {
+        el("choicePrompt").textContent = q.prompt || "";
+        el("choiceSecondary").textContent = q.secondaryPrompt || "";
+
+        const fb = el("choiceFeedback");
+        if (myAns) {
+          fb.classList.remove("hidden");
+          fb.className = myAns.is_correct ? "banner banner-success" : "banner banner-error";
+          fb.textContent = myAns.is_correct
+            ? `Correct (+${myAns.points_awarded} pts) — Answer: ${q.correctAnswer}`
+            : `Incorrect (+0 pts) — Correct: ${q.correctAnswer}`;
+        } else if (timeUp) {
+          fb.classList.remove("hidden");
+          fb.className = "banner banner-error";
+          fb.textContent = "Time expired";
+        } else {
+          fb.classList.add("hidden");
+        }
+
+        const optsEl = el("choiceOptions");
+        optsEl.innerHTML = "";
+        const locked = Boolean(myAns) || timeUp || app.isSubmitting;
+        (q.options || []).forEach((optText, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "choice-btn" + (myAns && optText === q.correctAnswer ? " correct" : "");
+          btn.disabled = locked;
+          btn.textContent = optText;
+          btn.addEventListener("click", () => {
+            const isCorrect = q.correctIndex != null ? idx === q.correctIndex : optText === q.correctAnswer;
+            submitLiveAnswer(optText, isCorrect);
+          });
+          optsEl.appendChild(btn);
+        });
+      } else if (r.sub_mode === "writing") {
+        el("writePrompt").textContent = q.prompt || "";
+        el("writeSecondary").textContent = q.secondaryPrompt || "";
+
+        const chars = q.writingChars || [];
+        const dotsEl = el("writeCharDots");
+        if (chars.length > 1) {
+          dotsEl.classList.remove("hidden");
+          dotsEl.innerHTML = "";
+          chars.forEach((_, idx) => {
+            const d = document.createElement("div");
+            d.className = "char-dot" + (myAns || idx < app.activeCharIdx ? " done" : idx === app.activeCharIdx ? " active" : "");
+            dotsEl.appendChild(d);
+          });
+        } else {
+          dotsEl.classList.add("hidden");
+        }
+
+        const fb = el("writeFeedback");
+        const showBoard = !myAns && !timeUp;
+        el("writeControls").classList.toggle("hidden", !showBoard);
+        el("writeCanvasWrap").classList.toggle("hidden", !showBoard);
+
+        if (myAns) {
+          fb.classList.remove("hidden");
+          fb.className = myAns.is_correct ? "banner banner-success" : "banner banner-error";
+          fb.textContent = myAns.is_correct
+            ? `Correct (+${myAns.points_awarded} pts) — Answer: ${q.correctAnswer}`
+            : `Incorrect (+0 pts) — Correct: ${q.correctAnswer}`;
+        } else if (timeUp) {
+          fb.classList.remove("hidden");
+          fb.className = "banner banner-error";
+          fb.textContent = "Time expired";
+        } else {
+          fb.classList.add("hidden");
+          const cs = chars[app.activeCharIdx];
+          const expected = cs ? cs.strokeCount : 0;
+          el("strokeCounter").textContent = `Strokes: ${app.drawnStrokes.length} / ${expected}`;
+          el("undoBtn").disabled = app.drawnStrokes.length === 0 || app.drawnStrokes.length >= expected || app.isSubmitting;
+          renderWritingCanvas();
+        }
+      } else if (r.sub_mode === "flashcard") {
+        const vs = r.versus_state || {};
+        const myId = app.myParticipant?.id;
+        const isGuesser = myId === vs.guesserId;
+        const isEvaluator = myId === vs.evaluatorId;
+
+        el("versusRoundPill").textContent = `Round ${vs.roundNumber || 1}`;
+        el("versusInstruction").textContent = isGuesser
+          ? "Your turn to answer."
+          : isEvaluator
+          ? "Tap View after guesser answers, then rate."
+          : "Spectating active turn.";
+
+        el("versusGuesserName").textContent = (vs.guesserName || "-") + (isGuesser ? " (You)" : "");
+        el("versusEvaluatorName").textContent = (vs.evaluatorName || "-") + (isEvaluator ? " (You)" : "");
+        el("versusGuesserBox").style.borderColor = isGuesser ? "var(--accent)" : "var(--border)";
+        el("versusEvaluatorBox").style.borderColor = isEvaluator ? "var(--accent)" : "var(--border)";
+
+        el("versusFront").textContent = q.prompt || "";
+        el("versusFrontSub").textContent = q.secondaryPrompt || "";
+
+        const revealed = Boolean(vs.answerRevealed);
+        el("versusRevealBox").classList.toggle("hidden", !revealed);
+        if (revealed) {
+          el("versusReading").textContent = q.reading || "";
+          el("versusRomaji").textContent = q.romaji || "";
+          el("versusMeaning").textContent = q.meaning || "";
+        }
+
+        el("versusViewBtn").classList.toggle("hidden", !isEvaluator || revealed);
+        el("versusRateRow").classList.toggle("hidden", !isEvaluator || !revealed);
+      }
+    }
+
+    function renderScreen() {
+      const r = app.room;
+      el("joinView").classList.toggle("hidden", Boolean(r));
+      el("lobbyView").classList.toggle("hidden", !r || r.status !== "waiting");
+      el("playView").classList.toggle("hidden", !r || r.status !== "playing");
+      el("standingsView").classList.toggle("hidden", !r || (r.status !== "leaderboard" && r.status !== "finished"));
+
+      if (!r) {
+        el("topTitle").textContent = "Shiro Live Test";
+        el("topSubtitle").textContent = "GUEST CLIENT";
+        el("scoreBadge").classList.add("hidden");
+        return;
+      }
+
+      el("topTitle").textContent = r.room_name || "Live Room";
+      el("topSubtitle").textContent = r.code;
+      if (app.myParticipant) {
+        el("scoreBadge").classList.remove("hidden");
+        el("scoreBadge").textContent = `${app.myParticipant.score} pts`;
+      }
+
+      if (r.status === "waiting") {
+        el("lobbyCode").textContent = r.code;
+        el("lobbyCount").textContent = String(app.participants.length);
+        renderParticipantList(el("lobbyParticipants"), false);
+      } else if (r.status === "playing") {
+        renderPlayState();
+      } else {
+        el("standingsTitle").textContent = r.status === "finished" ? "Final Standings" : "Leaderboard";
+        renderParticipantList(el("standingsList"), true);
+        el("backToJoinBtn").classList.toggle("hidden", r.status !== "finished");
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[s]));
+    }
+
+    // -------------------------------------------------------------------------
+    // Join & Settings Handlers
+    // -------------------------------------------------------------------------
+    el("joinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!sb) {
+        initSupabaseClient();
+        if (!sb) {
+          showError("Please configure your Supabase URL and Anon Key in Connection Settings first.");
+          return;
+        }
+      }
+      const code = el("roomCodeInput").value.trim().toUpperCase();
+      const nick = el("nicknameInput").value.trim();
+      if (code.length !== 6) {
+        showError("Room code must be 6 characters.");
+        return;
+      }
+      if (!nick) {
+        showError("Nickname is required.");
+        return;
+      }
+
+      showError("");
+      el("joinSubmitBtn").disabled = true;
+      localStorage.setItem(LS_NICK, nick);
+
+      const { data, error } = await sb.rpc("join_live_room", {
+        p_code: code,
+        p_client_id: app.clientId,
+        p_nickname: nick,
+        p_platform: "web"
+      });
+      el("joinSubmitBtn").disabled = false;
+
+      if (error || !data?.room) {
+        showError(error?.message || "Failed to join live room.");
+        return;
+      }
+
+      app.room = data.room;
+      app.myParticipant = data.participant;
+      subscribeRoom(app.room.id);
+      await fetchRoomBundle();
+    });
+
+    el("backToJoinBtn").addEventListener("click", () => {
+      if (realtimeChannel && sb) sb.removeChannel(realtimeChannel);
+      if (pollTimer) clearInterval(pollTimer);
+      if (clockTimer) clearInterval(clockTimer);
+      app.room = null;
+      app.participants = [];
+      app.answers = [];
+      app.myParticipant = null;
+      renderScreen();
+    });
+
+    // Settings Modal
+    el("settingsBtn").addEventListener("click", () => {
+      const cfg = getActiveConfig();
+      el("cfgUrlInput").value = localStorage.getItem(LS_URL) || (cfg.configured ? cfg.url : "");
+      el("cfgKeyInput").value = localStorage.getItem(LS_KEY) || (cfg.configured ? cfg.anonKey : "");
+      el("settingsModal").classList.remove("hidden");
+    });
+
+    el("closeSettingsBtn").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
+
+    el("saveCfgBtn").addEventListener("click", () => {
+      const url = el("cfgUrlInput").value.trim().replace(/\/+$/, "");
+      const key = el("cfgKeyInput").value.trim();
+      if (url) localStorage.setItem(LS_URL, url);
+      else localStorage.removeItem(LS_URL);
+      if (key) localStorage.setItem(LS_KEY, key);
+      else localStorage.removeItem(LS_KEY);
+      el("settingsModal").classList.add("hidden");
+      showError("");
+      initSupabaseClient();
+    });
+
+    el("resetCfgBtn").addEventListener("click", () => {
+      localStorage.removeItem(LS_URL);
+      localStorage.removeItem(LS_KEY);
+      el("settingsModal").classList.add("hidden");
+      showError("");
+      initSupabaseClient();
+    });
+
+    // Boot
+    (function boot() {
+      const params = new URLSearchParams(window.location.search);
+      const codeParam = (params.get("code") || "").trim().toUpperCase().slice(0, 6);
+      if (codeParam) el("roomCodeInput").value = codeParam;
+      const savedNick = localStorage.getItem(LS_NICK) || "";
+      if (savedNick) el("nicknameInput").value = savedNick;
+      initSupabaseClient();
+      renderScreen();
+    })();
+  </script>
+</body>
+</html>

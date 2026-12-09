@@ -49,7 +49,8 @@ private fun Preview() {
                 navigateToLetterPractice = {},
                 navigateToVocabPractice = {},
                 navigateToGrammarPractice = {},
-                textAnalysisClick = {}
+                textAnalysisClick = {},
+                navigateToLiveRoom = {}
             )
         }
     }

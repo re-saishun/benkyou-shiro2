@@ -22,12 +22,10 @@ import ua.syt0r.kanji.core.speak.CharacterTrait
 import ua.syt0r.kanji.core.speak.CharacterVoicePreset
 import ua.syt0r.kanji.core.speak.CorrectionFrequency
 import ua.syt0r.kanji.core.speak.Formality
-import ua.syt0r.kanji.core.speak.GroqModelOption
 import ua.syt0r.kanji.core.speak.MemoryFact
 import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
 import ua.syt0r.kanji.core.speak.SpeakCameraFraming
 import ua.syt0r.kanji.core.speak.SpeakCharacter
-import ua.syt0r.kanji.core.speak.SpeakConversationMode
 import ua.syt0r.kanji.core.speak.SpeakSettingsData
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.core.speak.SpeakVrmManager
@@ -53,8 +51,7 @@ class SpeakViewModel(
     private val _state = MutableStateFlow(
         SpeakUiState(
             isSupported = speakVoiceCallBridge.isSupported,
-            vrmManagerState = speakVrmManager.state.value,
-            kokoroModelState = speakVoiceCallBridge.kokoroState.value
+            vrmManagerState = speakVrmManager.state.value
         )
     )
     override val state: StateFlow<SpeakUiState> = _state
@@ -130,12 +127,6 @@ class SpeakViewModel(
             }
             .launchIn(coroutineScope)
 
-        speakVoiceCallBridge.kokoroState
-            .onEach { kState ->
-                _state.value = _state.value.copy(kokoroModelState = kState)
-            }
-            .launchIn(coroutineScope)
-
         speakVoiceCallBridge.learnedFacts
             .onEach { (category, value) ->
                 if (_state.value.speakSettings.memoryEnabled) {
@@ -182,24 +173,6 @@ class SpeakViewModel(
         persistSettings(nextSettings)
     }
 
-    override fun selectConversationMode(mode: SpeakConversationMode) {
-        if (_state.value.speakSettings.conversationMode == mode) return
-
-        stopElapsedTimer()
-        val nextSettings = _state.value.speakSettings.copy(conversationMode = mode)
-        _state.value = _state.value.copy(
-            speakSettings = nextSettings,
-            isListeningHold = false,
-            statusLabel = null,
-            transcripts = emptyList(),
-            errorMessage = null
-        )
-        persistSettings(nextSettings)
-        coroutineScope.launch {
-            speakVoiceCallBridge.stopCall()
-        }
-    }
-
     override fun checkVrmModels() {
         coroutineScope.launch {
             speakVrmManager.checkAllModels()
@@ -224,18 +197,6 @@ class SpeakViewModel(
         _state.value = _state.value.copy(isVrmRendererReady = false, rendererError = null)
         coroutineScope.launch {
             speakVrmManager.deleteDownloadedModels()
-        }
-    }
-
-    override fun downloadKokoroModel() {
-        coroutineScope.launch {
-            speakVoiceCallBridge.downloadKokoroModel()
-        }
-    }
-
-    override fun deleteKokoroModel() {
-        coroutineScope.launch {
-            speakVoiceCallBridge.deleteKokoroModel()
         }
     }
 
@@ -281,7 +242,6 @@ class SpeakViewModel(
 
         coroutineScope.launch {
             speakVoiceCallBridge.startCall(
-                mode = current.speakSettings.conversationMode,
                 systemPrompt = systemPrompt,
                 voicePreset = profile.voicePreset,
                 voiceName = profile.voicePreset.geminiVoiceName,
@@ -289,9 +249,7 @@ class SpeakViewModel(
                 memoryEnabled = current.speakSettings.memoryEnabled,
                 existingFactsSummary = factsSummary,
                 customApiUrl = current.speakSettings.customApiUrl,
-                customApiKey = current.speakSettings.customApiKey,
-                groqApiKey = current.speakSettings.groqApiKey,
-                groqModelId = current.speakSettings.groqModel.modelId
+                customApiKey = current.speakSettings.customApiKey
             )
         }
     }
@@ -495,16 +453,6 @@ class SpeakViewModel(
             settings.copy(
                 customApiUrl = url.trim(),
                 customApiKey = key.trim()
-            )
-        )
-    }
-
-    override fun updateGroqSettings(apiKey: String, model: GroqModelOption) {
-        val settings = _state.value.speakSettings
-        updateSettings(
-            settings.copy(
-                groqApiKey = apiKey.trim(),
-                groqModel = model
             )
         )
     }

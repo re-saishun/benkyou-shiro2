@@ -1,11 +1,10 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_common
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -165,25 +164,20 @@ fun ExpandablePracticeAnswerButtonsRow(
     onClick: (PracticeAnswer) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val data = state.value
 
-    AnimatedContent(
-        targetState = state.value,
-        contentKey = {},
-        transitionSpec = { fadeIn(snap()) togetherWith fadeOut(snap()) },
+    AnimatedVisibility(
+        visible = data.showButton,
+        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
         modifier = modifier
-    ) { data ->
-
-        val offset = animateFloatAsState(if (data.showButton) 0f else 1f)
-
+    ) {
         PracticeAnswerButtonsRow(
             answers = data.answers,
             onClick = onClick,
-            enableKeyboardControls = data.showButton,
-            modifier = Modifier.graphicsLayer { translationY = size.height * offset.value },
+            enableKeyboardControls = data.showButton
         )
-
     }
-
 }
 
 @Composable
@@ -292,9 +286,9 @@ private fun SrsWholeRowButton(
             text = text,
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .wrapContentWidth()
-                .width(400.dp)
+                .widthIn(max = 400.dp)
                 .padding(horizontal = 20.dp)
                 .clip(MaterialTheme.shapes.medium)
                 .clickable(onClick = onClick)
