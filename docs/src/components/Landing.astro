@@ -1,0 +1,44 @@
+---
+import Gamer from "./Gamer.astro";
+---
+
+<section id="landingView" class="landing view" aria-labelledby="landingTitle">
+  <div class="glyphs" aria-hidden="true">
+    <span style="--x:6%;--y:14%;--d:0s">日</span>
+    <span style="--x:88%;--y:10%;--d:-3s">あ</span>
+    <span style="--x:10%;--y:70%;--d:-6s">本</span>
+    <span style="--x:90%;--y:64%;--d:-9s">ア</span>
+  </div>
+
+  <div class="landing-brand">
+    <div class="brand-mark">試</div>
+    <span class="brand-title">Shiro Live Test</span>
+  </div>
+
+  <div class="landing-head">
+    <p class="eyebrow">Online Multiplayer Games</p>
+    <h1 id="landingTitle">Challenge your friends</h1>
+  </div>
+
+  <div id="heroStage" class="stage">
+    <div class="side side-a">
+      <Gamer variant="a" />
+      <span class="tag">HOST</span>
+    </div>
+
+    <div class="vs" aria-hidden="true">
+      <span class="vs-line"></span>
+      <span class="vs-badge"><span class="vs-text">VS</span></span>
+    </div>
+
+    <div class="side side-b">
+      <Gamer variant="b" />
+      <span class="tag">YOU</span>
+    </div>
+  </div>
+
+  <div class="cta-wrap">
+    <button id="openJoinBtn" class="btn btn-primary btn-cta" type="button">Tap to Join</button>
+    <p class="hint">Have a room code? Jump in and play live.</p>
+  </div>
+</section>

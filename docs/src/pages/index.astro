@@ -1,0 +1,173 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Landing from "../components/Landing.astro";
+---
+
+<Layout>
+  <div id="appRoot" class="app-shell" data-view="landing">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">試</div>
+        <div style="min-width:0">
+          <div id="topTitle" class="brand-title">Shiro Live Test</div>
+          <div id="topSubtitle" class="brand-sub">GUEST CLIENT</div>
+        </div>
+      </div>
+      <div class="row">
+        <span id="scoreBadge" class="pill pill-accent hidden tnum">0 pts</span>
+      </div>
+    </header>
+
+    <div id="globalError" class="banner banner-error hidden" role="alert"></div>
+
+    <Landing />
+
+
+    <!-- JOIN FORM (shown after tapping the landing CTA) -->
+    <main id="joinView" class="card join-card hidden">
+      <div class="join-head">
+        <button id="joinBackBtn" class="icon-btn" type="button" aria-label="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <div>
+          <div class="join-title">Join Live Room</div>
+          <div class="join-sub">Enter the 6-character room code shared by the host.</div>
+        </div>
+      </div>
+
+      <form id="joinForm" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="input-group">
+          <label class="label" for="roomCodeInput">Room Code</label>
+          <input id="roomCodeInput" class="code-input" type="text" maxlength="6" autocomplete="off" placeholder="ABCDEF" required />
+        </div>
+
+        <div class="input-group">
+          <label class="label" for="nicknameInput">Nickname</label>
+          <input id="nicknameInput" type="text" maxlength="24" placeholder="Display name" required />
+        </div>
+
+        <button id="joinSubmitBtn" class="btn btn-primary" type="submit">Join Room</button>
+      </form>
+    </main>
+
+    <!-- VIEW 2: WAITING LOBBY -->
+    <main id="lobbyView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section class="card card-center">
+        <div class="label">Room Code</div>
+        <div id="lobbyCode" style="font-size:34px;font-weight:800;letter-spacing:6px;color:var(--accent);font-family:ui-monospace,Menlo,monospace;">------</div>
+        <div id="lobbyMeta" class="row" style="font-size:13px;color:var(--muted);">
+          <span class="live-dot"></span>
+          <span>Waiting for host to start</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <div style="font-weight:600;">Participants (<span id="lobbyCount">0</span>)</div>
+          <span class="pill">Live</span>
+        </div>
+        <div id="lobbyParticipants"></div>
+      </section>
+    </main>
+
+    <!-- VIEW 3: ACTIVE GAMEPLAY -->
+    <main id="playView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section style="display:flex;flex-direction:column;gap:6px;">
+        <div class="row-between">
+          <span id="questionCounter" class="label">Question 1 of 10</span>
+          <span id="timerPill" class="pill tnum">20s</span>
+        </div>
+        <div id="timerTrack" class="progress-track">
+          <div id="timerFill" class="progress-fill" style="width:100%"></div>
+        </div>
+      </section>
+
+      <!-- Choice / Reading / Picker -->
+      <section id="choiceSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card card-center">
+          <div id="choicePrompt" style="font-size:30px;font-weight:700;"></div>
+          <div id="choiceSecondary" style="font-size:14px;color:var(--muted);"></div>
+        </div>
+        <div id="choiceFeedback" class="banner hidden"></div>
+        <div id="choiceOptions" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </section>
+
+      <!-- Writing -->
+      <section id="writeSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card card-center">
+          <div id="writePrompt" style="font-size:24px;font-weight:700;"></div>
+          <div id="writeSecondary" style="font-size:14px;color:var(--muted);"></div>
+          <div id="writeCharDots" class="char-dots hidden"></div>
+        </div>
+
+        <div id="writeFeedback" class="banner hidden"></div>
+
+        <div id="writeControls" class="row-between">
+          <span id="strokeCounter" class="pill tnum">Strokes: 0 / 0</span>
+          <button id="undoBtn" class="btn btn-outline" type="button" style="min-height:48px;">Undo</button>
+        </div>
+
+        <div id="writeCanvasWrap" class="canvas-wrap">
+          <canvas id="writeCanvas" width="680" height="680"></canvas>
+        </div>
+      </section>
+
+      <!-- Flashcard Versus -->
+      <section id="versusSection" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card">
+          <div class="row-between">
+            <span id="versusRoundPill" class="pill pill-accent">Round 1</span>
+            <span id="versusInstruction" style="font-size:13px;color:var(--muted);"></span>
+          </div>
+          <div class="row" style="gap:10px;">
+            <div id="versusGuesserBox" class="card" style="flex:1;padding:10px;background:var(--surface-alt);">
+              <div class="label">Guesser</div>
+              <div id="versusGuesserName" style="font-weight:600;"></div>
+            </div>
+            <div id="versusEvaluatorBox" class="card" style="flex:1;padding:10px;background:var(--surface-alt);">
+              <div class="label">Evaluator</div>
+              <div id="versusEvaluatorName" style="font-weight:600;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-center" style="padding:24px 18px;">
+          <div id="versusFront" style="font-size:34px;font-weight:700;"></div>
+          <div id="versusFrontSub" style="font-size:14px;color:var(--muted);"></div>
+          <div id="versusRevealBox" class="hidden" style="width:100%;border-top:1px solid var(--border);margin-top:8px;padding-top:14px;display:flex;flex-direction:column;gap:6px;">
+            <div id="versusReading" style="font-size:20px;font-weight:600;color:var(--accent);"></div>
+            <div id="versusRomaji" style="font-size:14px;color:var(--muted);"></div>
+            <div id="versusMeaning" style="font-size:16px;"></div>
+          </div>
+        </div>
+
+        <button id="versusViewBtn" class="btn btn-primary hidden" type="button">View Answer</button>
+        <div id="versusRateRow" class="row hidden">
+          <button id="rateAgainBtn" class="btn btn-danger" type="button" style="flex:1;">Again</button>
+          <button id="rateHardBtn" class="btn btn-outline" type="button" style="flex:1;">Hard</button>
+          <button id="rateEasyBtn" class="btn btn-primary" type="button" style="flex:1;">Easy</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 4: LEADERBOARD / FINISHED -->
+    <main id="standingsView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <section class="card">
+        <div class="row-between">
+          <div id="standingsTitle" style="font-size:20px;font-weight:700;">Leaderboard</div>
+          <div id="standingsLiveStatus" class="row" style="gap:6px;font-size:12px;color:var(--muted);">
+            <span class="live-dot"></span>
+            <span>Waiting for host</span>
+          </div>
+        </div>
+        <div id="standingsList" class="lb-list"></div>
+      </section>
+      <button id="backToJoinBtn" class="btn btn-primary hidden" type="button">Join Another Room</button>
+    </main>
+
+  </div>
+
+  <script>
+    import "../scripts/live.js";
+  </script>
+</Layout>
