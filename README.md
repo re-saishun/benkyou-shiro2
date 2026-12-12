@@ -30,6 +30,12 @@
 - Built for standalone Android distribution (`fdroid` & `googlePlay` variants) with GitHub Actions release builds.
 - See [SUPABASE_DEPLOY.md](SUPABASE_DEPLOY.md) for setting up your Supabase database, Edge Functions, and GitHub Actions Secrets.
 
+### Windows desktop
+- The Windows desktop app uses the same shared Compose screens and core database as Android, including the Grammar, Letters, Vocabulary, Test, Settings, study-pack, and deck-import flows.
+- Build and run from Windows with `gradlew.bat :desktopApp:run`; create an MSI with `gradlew.bat :desktopApp:packageMsi`.
+- Google sign-in uses the system browser and registers the `kanji-dojo://` callback for the current Windows user. Supabase must allow that redirect URL.
+- Live Speak calls and the animated VRM viewer still require Android-specific audio/rendering integrations and are not available in the desktop app yet.
+
 ## Technical Details
 - **Framework**: Jetpack Compose / Compose Multiplatform
 - **Architecture**: MVVM & Clean Architecture (Koin DI)

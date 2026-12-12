@@ -12,7 +12,7 @@ jobs:
       - name: Setup build environment
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
           cache: gradle
 
@@ -51,12 +51,12 @@ jobs:
       - name: Setup build environment
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
           cache: gradle
 
       - name: Build
-        run: ./gradlew desktopApp:packageDistributionForCurrentOS
+        run: .\gradlew.bat desktopApp:packageDistributionForCurrentOS
 
       - name: Upload Desktop Build
         uses: actions/upload-artifact@v4
@@ -74,7 +74,7 @@ jobs:
       - name: Setup build environment
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
           cache: gradle
 
@@ -102,7 +102,7 @@ jobs:
       - name: Setup build environment
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
           cache: gradle
 

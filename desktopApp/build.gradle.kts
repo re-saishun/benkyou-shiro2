@@ -13,7 +13,7 @@ kotlin {
 
     jvm()
 
-    jvmToolchain(17)
+    jvmToolchain(21)
     compilerOptions {
         languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_1)
         apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_1)

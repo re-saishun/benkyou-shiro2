@@ -27,4 +27,4 @@ pluginManagement {
 }
 
 rootProject.name = "Kanji Dojo"
-include(":app", ":core")
+include(":app", ":core", ":desktopApp")

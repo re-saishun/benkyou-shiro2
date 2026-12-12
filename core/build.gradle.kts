@@ -15,6 +15,7 @@ plugins {
 kotlin {
 
     androidTarget()
+    jvm()
 
     jvmToolchain(21)
     compilerOptions {
@@ -80,6 +81,12 @@ kotlin {
                 api(libs.core.ktx)
                 api(libs.appcompat)
                 implementation(libs.media3.exoplayer)
+            }
+        }
+        val jvmMain by getting {
+            dependencies {
+                implementation(libs.sqldelight.jvm.sqlite.driver)
+                implementation(libs.datastore.preferences.core)
             }
         }
     }
