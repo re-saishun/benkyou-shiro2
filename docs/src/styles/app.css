@@ -251,6 +251,79 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   .cta-wrap { flex-direction: row; gap: 16px; }
 }
 
+/* ---------- Standings countdown & podium polish ---------- */
+.lb-countdown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.lb-countdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-countdown-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.lb-countdown-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.24s linear;
+}
+
+.lb-rank.rank-1,
+.lb-rank.rank-2,
+.lb-rank.rank-3 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.lb-rank.rank-1 {
+  color: var(--accent);
+  background: rgba(255, 82, 50, 0.16);
+}
+
+.lb-rank.rank-2 {
+  color: #e2e8f0;
+  background: rgba(226, 232, 240, 0.14);
+}
+
+.lb-rank.rank-3 {
+  color: var(--accent-2);
+  background: rgba(255, 176, 32, 0.16);
+}
+
+.lb-row.podium-1 { border-color: rgba(255, 82, 50, 0.48); }
+.lb-row.podium-2 { border-color: rgba(226, 232, 240, 0.25); }
+.lb-row.podium-3 { border-color: rgba(255, 176, 32, 0.30); }
+
+.lb-bar-fill.rank-2 {
+  background: linear-gradient(90deg, rgba(226, 232, 240, 0.55), #e2e8f0);
+}
+
+.lb-bar-fill.rank-3 {
+  background: linear-gradient(90deg, rgba(255, 176, 32, 0.6), var(--accent-2));
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

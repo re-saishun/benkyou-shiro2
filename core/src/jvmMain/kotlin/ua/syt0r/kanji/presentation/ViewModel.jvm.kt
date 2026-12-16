@@ -5,7 +5,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import org.koin.compose.koinInject
 import org.koin.core.definition.Definition
 import org.koin.core.module.Module
-import org.koin.core.module.dsl.factory
 import org.koin.core.parameter.parametersOf
 
 actual inline fun <reified T> Module.platformMultiplatformViewModel(

@@ -9,6 +9,7 @@ import ua.syt0r.kanji.core.toInfoScreenData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabExampleSentence
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeQueueItemDescriptor
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 
 interface GetVocabPracticeFlashcardDataUseCase {
@@ -32,6 +33,7 @@ class DefaultGetVocabPracticeFlashcardDataUseCase(
         val hiddenReading = card.furigana?.withEmptyFurigana()
             ?: card.kanjiReading?.toFurigana()
             ?: card.kanaReading.toFurigana()
+        val kanaOnlyReading = card.effectiveKanaReading().toFurigana()
 
         val sentence = appDataRepository.getSentencesWithText(
             text = card.kanjiReading ?: card.kanaReading,
@@ -41,6 +43,7 @@ class DefaultGetVocabPracticeFlashcardDataUseCase(
         return VocabPracticeItemData.Flashcard(
             reading = revealedReading,
             hiddenReading = hiddenReading,
+            kanaOnlyReading = kanaOnlyReading,
             romaji = card.effectiveRomaji(),
             meaning = card.meaning,
             exampleSentence = sentence?.let {
@@ -51,6 +54,7 @@ class DefaultGetVocabPracticeFlashcardDataUseCase(
                 )
             },
             questionMode = descriptor.questionMode,
+            answerMode = descriptor.answerMode,
             vocabReference = card.toInfoScreenData()
         )
     }

@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -27,10 +30,13 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -74,12 +80,15 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeSu
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeSummaryItem
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeToolbar
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeToolbarState
+import androidx.compose.ui.platform.testTag
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.LetterPracticeScreenContract.ScreenState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeSummaryItem
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.resolveDifferentLetterPrompt
 import kotlin.math.absoluteValue
 import kotlin.math.cos
 
@@ -140,7 +149,7 @@ fun LetterPracticeScreenUI(
         },
         review = {
             ReviewState(
-                reviewState = it.reviewState,
+                screenState = it,
                 onNextClick = onNextClick,
                 speakKana = speakKana,
                 onWordClick = onWordClick
@@ -232,6 +241,8 @@ private fun ConfiguringState(
         when (val configuration = state.configuration) {
             is LetterPracticeConfiguration.Writing -> {
 
+                var questionMode by configuration.questionMode
+                var answerMode by configuration.answerMode
                 var noTranslationLayout by configuration.noTranslationsLayout
                 var leftHandedMode by configuration.leftHandedMode
                 var kanaRomaji by configuration.useRomajiForKanaWords
@@ -246,6 +257,28 @@ private fun ConfiguringState(
                 PracticeConfigurationCharactersPreview(
                     characters = configuration.unfilteredResultCardsList.value.map { it.letter },
                     selectedCharactersCount = configuration.selectorState.selectedCountIntState
+                )
+
+                LetterPromptModeSelector(
+                    title = strings.questionPromptTitle,
+                    subtitle = strings.questionPromptMessage,
+                    selected = questionMode,
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "letter_writing_question_mode"
+                )
+
+                LetterPromptModeSelector(
+                    title = strings.answerPromptTitle,
+                    subtitle = strings.writingAnswerPromptMessage,
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "letter_writing_answer_mode"
                 )
 
                 PracticeConfigurationEnumSelector(
@@ -294,6 +327,8 @@ private fun ConfiguringState(
             }
 
             is LetterPracticeConfiguration.Reading -> {
+                var questionMode by configuration.questionMode
+                var answerMode by configuration.answerMode
 
                 PracticeConfigurationItemsSelector(
                     state = configuration.selectorState
@@ -302,6 +337,28 @@ private fun ConfiguringState(
                 PracticeConfigurationCharactersPreview(
                     characters = configuration.unfilteredResultCardsList.value.map { it.letter },
                     selectedCharactersCount = configuration.selectorState.selectedCountIntState
+                )
+
+                LetterPromptModeSelector(
+                    title = strings.questionPromptTitle,
+                    subtitle = strings.questionPromptMessage,
+                    selected = questionMode,
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "letter_reading_question_mode"
+                )
+
+                LetterPromptModeSelector(
+                    title = strings.answerPromptTitle,
+                    subtitle = strings.answerPromptMessage,
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "letter_reading_answer_mode"
                 )
 
                 PracticeConfigurationOption(
@@ -314,6 +371,8 @@ private fun ConfiguringState(
             }
 
             is LetterPracticeConfiguration.ReadingPicker -> {
+                var questionMode by configuration.questionMode
+                var answerMode by configuration.answerMode
 
                 PracticeConfigurationItemsSelector(
                     state = configuration.selectorState
@@ -324,12 +383,36 @@ private fun ConfiguringState(
                     selectedCharactersCount = configuration.selectorState.selectedCountIntState
                 )
 
-                PracticeConfigurationOption(
-                    title = resolveString { vocabPractice.readingMeaningConfigurationTitle },
-                    subtitle = resolveString { vocabPractice.readingMeaningConfigurationMessage },
-                    checked = configuration.showMeaning.value,
-                    onChange = { configuration.showMeaning.value = it }
+                LetterPromptModeSelector(
+                    title = strings.questionPromptTitle,
+                    subtitle = strings.questionPromptMessage,
+                    selected = questionMode,
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "letter_picker_question_mode"
                 )
+
+                LetterPromptModeSelector(
+                    title = strings.answerPromptTitle,
+                    subtitle = strings.answerPromptMessage,
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "letter_picker_answer_mode"
+                )
+
+                if (questionMode != LetterPromptMode.Meaning && answerMode != LetterPromptMode.Meaning) {
+                    PracticeConfigurationOption(
+                        title = resolveString { vocabPractice.readingMeaningConfigurationTitle },
+                        subtitle = resolveString { vocabPractice.readingMeaningConfigurationMessage },
+                        checked = configuration.showMeaning.value,
+                        onChange = { configuration.showMeaning.value = it }
+                    )
+                }
 
                 PracticeConfigurationOption(
                     title = resolveString { letterPractice.kanaRomajiTitle },
@@ -345,35 +428,142 @@ private fun ConfiguringState(
 
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LetterPromptModeSelector(
+    title: String,
+    subtitle: String,
+    selected: LetterPromptMode,
+    onSelected: (LetterPromptMode) -> Unit,
+    options: List<LetterPromptMode> = LetterPromptMode.entries,
+    testTagPrefix: String = "letter_prompt_mode",
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(text = title)
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (options.size <= 3) options.size else 2,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            options.forEach { mode ->
+                val isSelected = mode == selected
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelected(mode) },
+                    label = {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = resolveString(mode.titleResolver),
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("${testTagPrefix}_${mode.name.lowercase()}")
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LetterPromptBadgeRow(
+    questionMode: LetterPromptMode,
+    answerMode: LetterPromptMode,
+    modifier: Modifier = Modifier
+) {
+    val questionTitle = resolveString(questionMode.titleResolver)
+    val answerTitle = resolveString(answerMode.titleResolver)
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        androidx.compose.material3.Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        ) {
+            Text(
+                text = resolveString { commonPractice.questionPromptBadge(questionTitle) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        androidx.compose.material3.Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+        ) {
+            Text(
+                text = resolveString { commonPractice.answerPromptBadge(answerTitle) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun ReviewState(
-    reviewState: LetterPracticeReviewState,
+    screenState: ScreenState.Review,
     onNextClick: (PracticeAnswer) -> Unit,
     speakKana: (KanaReading) -> Unit,
     onWordClick: (JapaneseWord) -> Unit
 ) {
 
-    when (reviewState) {
-        is LetterPracticeReviewState.Writing -> LetterPracticeWritingUI(
-            layoutConfiguration = reviewState.layout,
-            reviewState = reviewState,
-            onNextClick = onNextClick,
-            speakKana = speakKana,
-            onWordClick = onWordClick
-        )
+    AnimatedContent(
+        targetState = screenState,
+        contentKey = { it.transitionKey },
+        transitionSpec = {
+            fadeIn(tween(180, delayMillis = 120)) togetherWith fadeOut(tween(110))
+        },
+        modifier = Modifier.fillMaxSize()
+    ) { currentScreenState ->
+        when (val reviewState = currentScreenState.reviewState) {
+            is LetterPracticeReviewState.Writing -> LetterPracticeWritingUI(
+                layoutConfiguration = reviewState.layout,
+                reviewState = reviewState,
+                onNextClick = onNextClick,
+                speakKana = speakKana,
+                onWordClick = onWordClick
+            )
 
-        is LetterPracticeReviewState.Reading -> LetterPracticeReadingUI(
-            reviewState = reviewState,
-            onNextClick = onNextClick,
-            speakKana = speakKana,
-            onWordClick = onWordClick
-        )
+            is LetterPracticeReviewState.Reading -> LetterPracticeReadingUI(
+                reviewState = reviewState,
+                onNextClick = onNextClick,
+                speakKana = speakKana,
+                onWordClick = onWordClick
+            )
 
-        is LetterPracticeReviewState.ReadingPicker -> LetterPracticeReadingPickerUI(
-            reviewState = reviewState,
-            onNextClick = onNextClick,
-            speakKana = speakKana
-        )
+            is LetterPracticeReviewState.ReadingPicker -> LetterPracticeReadingPickerUI(
+                reviewState = reviewState,
+                onNextClick = onNextClick,
+                speakKana = speakKana
+            )
+        }
     }
 
 }

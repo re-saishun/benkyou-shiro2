@@ -44,7 +44,16 @@ compose.desktop {
             packageVersion = AppVersion.desktopAppVersion
             vendor = "syt0r"
 
-            modules("jdk.unsupported", "java.sql")
+            modules(
+                "jdk.unsupported",
+                "java.sql",
+                "java.desktop",
+                "jdk.crypto.ec",
+                "java.naming",
+                "java.net.http",
+                "java.logging",
+                "java.management"
+            )
 
             windows {
                 upgradeUuid = "12c852a8-6e21-41a7-bd47-3bec9ff5c5df"
@@ -69,7 +78,6 @@ compose.desktop {
 
 tasks.withType<ComposeHotRun>().configureEach {
     mainClass.set(mainClassKt)
-    javaLauncher
 }
 
 compose.resources {

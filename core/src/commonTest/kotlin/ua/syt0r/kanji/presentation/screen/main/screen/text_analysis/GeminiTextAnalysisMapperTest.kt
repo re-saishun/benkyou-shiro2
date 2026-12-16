@@ -153,6 +153,7 @@ class GeminiTextAnalysisMapperTest {
             override val supabaseLastSyncTimestamp: SuspendedProperty<Long?> get() = error("Unused")
             override val speakPracticeSecondsToday: SuspendedProperty<Int> get() = error("Unused")
             override val speakPracticeDate: SuspendedProperty<String> get() = error("Unused")
+            override val userDisplayName: SuspendedProperty<String> get() = error("Unused")
         }
         return DefaultGeminiTextAnalysisUseCase(dummyNetworkClients, dummyPrefs)
     }

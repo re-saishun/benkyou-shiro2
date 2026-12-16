@@ -1,10 +1,9 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_common
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -44,6 +43,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.srs.SrsAnswer
@@ -86,6 +86,7 @@ fun PracticeAnswerButtonsContainer(
 fun PracticeAnswerButtonsRow(
     answers: PracticeAnswers,
     enableKeyboardControls: Boolean = true,
+    enabled: Boolean = true,
     onClick: (PracticeAnswer) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,24 +129,28 @@ fun PracticeAnswerButtonsRow(
                 label = resolveString { commonPractice.againButton },
                 interval = answers.again.srsAnswer.card.interval,
                 onClick = { onClick(answers.again) },
+                enabled = enabled,
                 color = MaterialTheme.colorScheme.error
             )
             SrsAnswerButton(
                 label = resolveString { commonPractice.hardButton },
                 interval = answers.hard.srsAnswer.card.interval,
                 onClick = { onClick(answers.hard) },
+                enabled = enabled,
                 color = MaterialTheme.extraColorScheme.due
             )
             SrsAnswerButton(
                 label = resolveString { commonPractice.goodButton },
                 interval = answers.good.srsAnswer.card.interval,
                 onClick = { onClick(answers.good) },
+                enabled = enabled,
                 color = MaterialTheme.extraColorScheme.success
             )
             SrsAnswerButton(
                 label = resolveString { commonPractice.easyButton },
                 interval = answers.easy.srsAnswer.card.interval,
                 onClick = { onClick(answers.easy) },
+                enabled = enabled,
                 color = MaterialTheme.extraColorScheme.new
             )
         }
@@ -166,17 +171,31 @@ fun ExpandablePracticeAnswerButtonsRow(
 ) {
     val data = state.value
 
-    AnimatedVisibility(
-        visible = data.showButton,
-        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
-        modifier = modifier
+    Box(
+        modifier = modifier.height(IntrinsicSize.Max)
     ) {
         PracticeAnswerButtonsRow(
             answers = data.answers,
-            onClick = onClick,
-            enableKeyboardControls = data.showButton
+            enableKeyboardControls = false,
+            enabled = false,
+            onClick = {},
+            modifier = Modifier
+                .graphicsLayer { alpha = 0f }
+                .clearAndSetSemantics { }
         )
+
+        AnimatedVisibility(
+            visible = data.showButton,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            PracticeAnswerButtonsRow(
+                answers = data.answers,
+                onClick = onClick,
+                enableKeyboardControls = data.showButton
+            )
+        }
     }
 }
 
@@ -245,6 +264,7 @@ fun RowScope.SrsAnswerButton(
     label: String,
     interval: Duration,
     color: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Column(
@@ -253,7 +273,7 @@ fun RowScope.SrsAnswerButton(
         modifier = Modifier
             .weight(1f)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(

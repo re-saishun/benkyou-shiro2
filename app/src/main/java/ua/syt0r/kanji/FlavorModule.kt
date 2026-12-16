@@ -19,7 +19,8 @@ val flavorModule = module {
             coroutineScope = it.component1(),
             accountManager = get(),
             supabaseService = get(),
-            appPreferences = get()
+            appPreferences = get(),
+            liveTestHistoryRepository = get()
         )
     }
 

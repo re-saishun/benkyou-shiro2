@@ -15,6 +15,7 @@ interface CatalogConfig {
   repo: string;
   branch: string;
   catalogPath: string;
+  candidateCatalogPaths: string[];
 }
 
 function jsonResponse(status: number, body: Record<string, unknown>) {
@@ -30,8 +31,72 @@ function normalizePackType(raw: string | null): PackCatalogType {
   return "grammar";
 }
 
+function parseGithubRawOrBlobUrl(rawUrl: string): {
+  owner: string;
+  repo: string;
+  branch: string;
+  path: string;
+} {
+  const blobMatch = rawUrl.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/
+  );
+  const normalized = blobMatch
+    ? `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
+    : rawUrl;
+
+  const rawMatch = normalized.match(
+    /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/
+  );
+  if (!rawMatch) {
+    throw new Error(
+      "Catalog URL must be a raw.githubusercontent.com or github.com blob HTTPS URL."
+    );
+  }
+  return {
+    owner: rawMatch[1],
+    repo: rawMatch[2],
+    branch: rawMatch[3],
+    path: rawMatch[4].replace(/^\/+/, ""),
+  };
+}
+
+function uniquePaths(paths: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const p of paths) {
+    const clean = p.trim().replace(/^\/+/, "");
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+function withCatalogPath(config: CatalogConfig, catalogPath: string): CatalogConfig {
+  const cleanPath = catalogPath.replace(/^\/+/, "");
+  const dir = cleanPath.includes("/")
+    ? cleanPath.slice(0, cleanPath.lastIndexOf("/"))
+    : "";
+  const baseRawUrl = dir ? `${config.repoRootRawUrl}/${dir}` : config.repoRootRawUrl;
+  return {
+    ...config,
+    catalogPath: cleanPath,
+    baseRawUrl,
+    catalogUrl: `${config.repoRootRawUrl}/${cleanPath}`,
+  };
+}
+
 function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
-  const rawCatalogUrl = Deno.env.get("GITHUB_GRAMMAR_CATALOG_URL")?.trim() ?? "";
+  const specificCatalogUrlEnv =
+    packType === "letters"
+      ? Deno.env.get("GITHUB_LETTERS_CATALOG_URL")?.trim() ?? ""
+      : packType === "vocab"
+      ? Deno.env.get("GITHUB_VOCAB_CATALOG_URL")?.trim() ?? ""
+      : "";
+  const rawCatalogUrl =
+    specificCatalogUrlEnv ||
+    (Deno.env.get("GITHUB_GRAMMAR_CATALOG_URL")?.trim() ?? "");
   const rawRepo = Deno.env.get("GITHUB_REPO")?.trim() ?? "";
 
   let owner = "";
@@ -40,24 +105,18 @@ function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
   let grammarCatalogPath =
     Deno.env.get("GITHUB_GRAMMAR_CATALOG_PATH")?.trim().replace(/^\/+/, "") ||
     "catalog.json";
+  let specificCatalogPathFromUrl = "";
 
   if (rawCatalogUrl) {
-    const blobMatch = rawCatalogUrl.match(
-      /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/
-    );
-    const normalized = blobMatch
-      ? `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
-      : rawCatalogUrl;
-
-    const rawMatch = normalized.match(
-      /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/
-    );
-    if (!rawMatch) {
-      throw new Error(
-        "GITHUB_GRAMMAR_CATALOG_URL must be a raw.githubusercontent.com or github.com blob HTTPS URL."
-      );
+    const parsed = parseGithubRawOrBlobUrl(rawCatalogUrl);
+    owner = parsed.owner;
+    repo = parsed.repo;
+    branch = parsed.branch;
+    if (specificCatalogUrlEnv) {
+      specificCatalogPathFromUrl = parsed.path;
+    } else {
+      grammarCatalogPath = parsed.path;
     }
-    [, owner, repo, branch, grammarCatalogPath] = rawMatch;
   } else if (rawRepo) {
     const slug = rawRepo
       .replace(/^https?:\/\/github\.com\//, "")
@@ -73,30 +132,51 @@ function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
     );
   }
 
-  const catalogPath =
-    packType === "letters"
-      ? "letters/catalog.json"
-      : packType === "vocab"
-      ? "vocab/catalog.json"
-      : grammarCatalogPath;
-
-  const repoRootRawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
-  const dir = catalogPath.includes("/")
-    ? catalogPath.slice(0, catalogPath.lastIndexOf("/"))
+  const grammarDir = grammarCatalogPath.includes("/")
+    ? grammarCatalogPath.slice(0, grammarCatalogPath.lastIndexOf("/"))
     : "";
-  const baseRawUrl = dir ? `${repoRootRawUrl}/${dir}` : repoRootRawUrl;
-  const catalogUrl = `${repoRootRawUrl}/${catalogPath}`;
+  const grammarParentDir = grammarDir.includes("/")
+    ? grammarDir.slice(0, grammarDir.lastIndexOf("/"))
+    : "";
 
-  return {
+  let candidateCatalogPaths: string[];
+  if (packType === "grammar") {
+    candidateCatalogPaths = uniquePaths([grammarCatalogPath]);
+  } else {
+    const envSpecificPath =
+      packType === "letters"
+        ? Deno.env.get("GITHUB_LETTERS_CATALOG_PATH")?.trim() ?? ""
+        : Deno.env.get("GITHUB_VOCAB_CATALOG_PATH")?.trim() ?? "";
+
+    const candidates: string[] = [];
+    if (specificCatalogPathFromUrl) candidates.push(specificCatalogPathFromUrl);
+    if (envSpecificPath) candidates.push(envSpecificPath);
+    if (grammarDir) {
+      if (grammarDir === "grammar" || grammarDir.endsWith("/grammar")) {
+        const siblingPrefix = grammarParentDir ? `${grammarParentDir}/` : "";
+        candidates.push(`${siblingPrefix}${packType}/catalog.json`);
+      }
+      candidates.push(`${grammarDir}/${packType}/catalog.json`);
+    }
+    candidates.push(`${packType}/catalog.json`);
+    candidates.push(`packs/${packType}/catalog.json`);
+    candidateCatalogPaths = uniquePaths(candidates);
+  }
+
+  const catalogPath = candidateCatalogPaths[0];
+  const repoRootRawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+  const baseConfig: CatalogConfig = {
     packType,
-    catalogUrl,
+    catalogUrl: `${repoRootRawUrl}/${catalogPath}`,
     repoRootRawUrl,
-    baseRawUrl,
+    baseRawUrl: repoRootRawUrl,
     owner,
     repo,
     branch,
     catalogPath,
+    candidateCatalogPaths,
   };
+  return withCatalogPath(baseConfig, catalogPath);
 }
 
 function sanitizePackPath(rawPath: string, config: CatalogConfig): string {
@@ -148,7 +228,19 @@ function sanitizePackPath(rawPath: string, config: CatalogConfig): string {
     ? config.catalogPath.slice(0, config.catalogPath.lastIndexOf("/"))
     : "";
 
-  if (catalogDir && !candidate.startsWith(`${catalogDir}/`)) {
+  if (
+    catalogDir &&
+    !candidate.startsWith(`${catalogDir}/`) &&
+    !candidate.includes("/")
+  ) {
+    return `${config.baseRawUrl}/${candidate}`;
+  }
+  if (
+    catalogDir &&
+    !candidate.startsWith(`${catalogDir}/`) &&
+    config.packType !== "grammar" &&
+    !candidate.startsWith(`${config.packType}/`)
+  ) {
     return `${config.baseRawUrl}/${candidate}`;
   }
   return `${config.repoRootRawUrl}/${candidate}`;
@@ -203,23 +295,47 @@ Deno.serve(async (req: Request) => {
   const githubToken = Deno.env.get("GITHUB_TOKEN")?.trim() ?? "";
 
   if (action === "catalog") {
-    const ghResponse = await fetchPrivateGithubFile(config.catalogUrl, githubToken);
-    const bodyText = await ghResponse.text();
-    if (!ghResponse.ok) {
-      return jsonResponse(ghResponse.status === 404 ? 404 : 502, {
-        error: `Failed to fetch ${config.packType} catalog (${ghResponse.status}).`,
+    let matchedConfig = config;
+    let ghResponse: Response | null = null;
+    let bodyText = "";
+
+    for (const candidatePath of config.candidateCatalogPaths) {
+      const attemptConfig = withCatalogPath(config, candidatePath);
+      const attemptResponse = await fetchPrivateGithubFile(
+        attemptConfig.catalogUrl,
+        githubToken
+      );
+      const attemptText = await attemptResponse.text();
+      if (attemptResponse.ok) {
+        matchedConfig = attemptConfig;
+        ghResponse = attemptResponse;
+        bodyText = attemptText;
+        break;
+      }
+      ghResponse = attemptResponse;
+      bodyText = attemptText;
+      if (attemptResponse.status !== 404) {
+        break;
+      }
+    }
+
+    if (!ghResponse || !ghResponse.ok) {
+      const status = ghResponse?.status ?? 502;
+      const checked = config.candidateCatalogPaths.join(", ");
+      return jsonResponse(status === 404 ? 404 : 502, {
+        error: `Failed to fetch ${config.packType} catalog (${status}). Checked: ${checked}`,
       });
     }
 
     try {
       const parsed = JSON.parse(bodyText);
       const packs = Array.isArray(parsed?.packs) ? parsed.packs : [];
-      const repoPrefix = `${config.repoRootRawUrl}/`;
+      const repoPrefix = `${matchedConfig.repoRootRawUrl}/`;
       const sanitizedPacks = packs.map((pack: Record<string, unknown>) => {
         const rawUrl = typeof pack.url === "string" ? pack.url : "";
         let relativePath = rawUrl;
         try {
-          const full = sanitizePackPath(rawUrl, config);
+          const full = sanitizePackPath(rawUrl, matchedConfig);
           if (full.startsWith(repoPrefix)) {
             relativePath = full.slice(repoPrefix.length);
           }
@@ -242,20 +358,41 @@ Deno.serve(async (req: Request) => {
   }
 
   if (action === "pack") {
-    let targetUrl: string;
+    let targetUrls: string[];
     try {
-      targetUrl = sanitizePackPath(packPath, config);
+      targetUrls = uniquePaths(
+        config.candidateCatalogPaths.map((candidatePath) => {
+          const attemptConfig = withCatalogPath(config, candidatePath);
+          return sanitizePackPath(packPath, attemptConfig);
+        })
+      );
     } catch (err) {
       return jsonResponse(400, {
         error: err instanceof Error ? err.message : "Invalid pack path.",
       });
     }
 
-    const ghResponse = await fetchPrivateGithubFile(targetUrl, githubToken);
-    const bodyText = await ghResponse.text();
-    if (!ghResponse.ok) {
-      return jsonResponse(ghResponse.status === 404 ? 404 : 502, {
-        error: `Failed to download grammar pack (${ghResponse.status}).`,
+    let ghResponse: Response | null = null;
+    let bodyText = "";
+    for (const targetUrl of targetUrls) {
+      const attempt = await fetchPrivateGithubFile(targetUrl, githubToken);
+      const text = await attempt.text();
+      if (attempt.ok) {
+        ghResponse = attempt;
+        bodyText = text;
+        break;
+      }
+      ghResponse = attempt;
+      bodyText = text;
+      if (attempt.status !== 404) {
+        break;
+      }
+    }
+
+    if (!ghResponse || !ghResponse.ok) {
+      const status = ghResponse?.status ?? 502;
+      return jsonResponse(status === 404 ? 404 : 502, {
+        error: `Failed to download ${config.packType} pack (${status}).`,
       });
     }
 

@@ -53,7 +53,8 @@ interface LetterPracticeScreenContract {
 
         data class Review(
             val practiceProgress: PracticeQueueProgress,
-            val reviewState: LetterPracticeReviewState
+            val reviewState: LetterPracticeReviewState,
+            val transitionKey: Long = 0L
         ) : ScreenState
 
         data class Summary(

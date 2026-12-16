@@ -9,7 +9,9 @@ val liveRoomScreenModule = module {
     multiplatformViewModel<LiveRoomScreenContract.ViewModel> {
         LiveRoomViewModel(
             viewModelScope = it.component1(),
-            repository = get()
+            repository = get(),
+            testHistoryRepository = get(),
+            supabaseService = get()
         )
     }
 

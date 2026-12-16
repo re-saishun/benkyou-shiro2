@@ -13,16 +13,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import ua.syt0r.kanji.JvmMainBuildConfig
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.app_data.AppDataDatabaseProvider
-import ua.syt0r.kanji.core.app_data.AppDataDatabaseVersion
 import ua.syt0r.kanji.core.app_data.AppDataDatabaseResourceName
+import ua.syt0r.kanji.core.app_data.AppDataDatabaseVersion
 import ua.syt0r.kanji.core.app_data.db.AppDataDatabase
-import ua.syt0r.kanji.core.AppSecretsConfig
-import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import ua.syt0r.kanji.core.backup.BackupArchiveData
 import ua.syt0r.kanji.core.backup.BackupArchiveHandler
 import ua.syt0r.kanji.core.backup.BackupArchiveSchema
@@ -31,29 +35,24 @@ import ua.syt0r.kanji.core.file.PlatformFile
 import ua.syt0r.kanji.core.file.PlatformFileHandler
 import ua.syt0r.kanji.core.logger.LoggerConfiguration
 import ua.syt0r.kanji.core.security.SecureStorage
+import ua.syt0r.kanji.core.speak.JvmSpeakVoiceCallBridge
+import ua.syt0r.kanji.core.speak.JvmSpeakVrmManager
+import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
+import ua.syt0r.kanji.core.speak.SpeakVrmManager
+import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
+import ua.syt0r.kanji.core.supabase.GoogleSignInResult
 import ua.syt0r.kanji.core.sync.SyncBackupFileProvider
+import ua.syt0r.kanji.core.tts.JvmKanaTtsManager
 import ua.syt0r.kanji.core.tts.KanaTtsManager
+import ua.syt0r.kanji.core.tts.Neural2BKanaVoiceData
 import ua.syt0r.kanji.core.user_data.database.DatabaseConnection
 import ua.syt0r.kanji.core.user_data.database.UserDataDatabaseContract
 import ua.syt0r.kanji.core.user_data.db.UserDataDatabase
 import ua.syt0r.kanji.core.user_data.preferences.DefaultUserPreferencesMigrationManager
-import ua.syt0r.kanji.core.supabase.GoogleSignInBridge
-import ua.syt0r.kanji.core.supabase.GoogleSignInResult
-import ua.syt0r.kanji.core.speak.SpeakCallConnectionState
-import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
-import ua.syt0r.kanji.core.speak.SpeakVoiceCallStatus
-import ua.syt0r.kanji.core.speak.SpeakVrmManager
-import ua.syt0r.kanji.core.speak.SpeakCharacter
-import ua.syt0r.kanji.core.speak.VrmManagerState
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.encodeToStream
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import java.io.File
 import java.io.InputStream
+import java.security.MessageDigest
 import java.sql.DriverManager
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -62,25 +61,39 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import java.security.MessageDigest
+import javax.crypto.spec.SecretKeySpec
 
 private val desktopDataDir: File
     get() = File(System.getProperty("user.home"), ".kanji-dojo").apply { mkdirs() }
 
 private const val IndonesianPatchVersion = 2
 
-private fun envConfig(name: String): String =
-    System.getenv(name).orEmpty().trim().takeUnless {
-        it.startsWith("your_") && it.endsWith("_here")
-    }.orEmpty()
+private fun resolveSecret(envName: String, builtInDefault: String): String {
+    val fromEnv = System.getenv(envName).orEmpty().trim()
+        .takeUnless { it.startsWith("your_") && it.endsWith("_here") }
+        .orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv
+    return builtInDefault.trim()
+        .takeUnless { it.startsWith("your_") && it.endsWith("_here") }
+        .orEmpty()
+}
 
 val jvmPlatformComponentsModule: Module = module {
     single { LoggerConfiguration(isEnabled = false) }
     single<AppSecretsConfig> {
         object : AppSecretsConfig {
-            override val supabaseUrl = envConfig("SUPABASE_URL")
-            override val supabaseAnonKey = envConfig("SUPABASE_ANON_KEY")
-            override val googleWebClientId = envConfig("GOOGLE_WEB_CLIENT_ID")
+            override val supabaseUrl = resolveSecret(
+                envName = "SUPABASE_URL",
+                builtInDefault = JvmMainBuildConfig.defaultSupabaseUrl
+            ).trimEnd('/')
+            override val supabaseAnonKey = resolveSecret(
+                envName = "SUPABASE_ANON_KEY",
+                builtInDefault = JvmMainBuildConfig.defaultSupabaseAnonKey
+            )
+            override val googleWebClientId = resolveSecret(
+                envName = "GOOGLE_WEB_CLIENT_ID",
+                builtInDefault = JvmMainBuildConfig.defaultGoogleWebClientId
+            )
         }
     }
     single<DataStore<*>> {
@@ -114,9 +127,27 @@ val jvmPlatformComponentsModule: Module = module {
             override suspend fun signIn(webClientId: String) = GoogleSignInResult.NotConfigured
         }
     }
-    single<SpeakVoiceCallBridge> { DesktopSpeakVoiceCallBridge }
-    single<SpeakVrmManager> { DesktopSpeakVrmManager(File(desktopDataDir, "vrm")) }
-    single<KanaTtsManager> { DesktopKanaTtsManager }
+    single<SpeakVoiceCallBridge> {
+        JvmSpeakVoiceCallBridge(
+            supabaseService = get(),
+            networkClients = get(),
+            engineFactory = get()
+        )
+    }
+    single<SpeakVrmManager> {
+        JvmSpeakVrmManager(
+            vrmDir = File(desktopDataDir, "vrm"),
+            supabaseService = get(),
+            engineFactory = get()
+        )
+    }
+    single<KanaTtsManager> {
+        JvmKanaTtsManager(
+            voiceData = Neural2BKanaVoiceData(
+                assetPath = "files/${JvmMainBuildConfig.kanaVoiceAssetName}"
+            )
+        )
+    }
 }
 
 private class JvmAppDataDatabaseProvider(
@@ -196,7 +227,7 @@ private class JvmUserDataDatabasePlatformHandler(
         val driver = JdbcSqliteDriver(
             url = "jdbc:sqlite:${databaseFile.absolutePath}",
             schema = UserDataDatabase.Schema,
-            callbacks = migrationProvider().toList()
+            callbacks = migrationProvider()
         )
         DatabaseConnection(driver, UserDataDatabase(driver))
     }
@@ -230,7 +261,7 @@ private class JvmPlatformFileHandler : PlatformFileHandler {
     }
 }
 
-@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@OptIn(ExperimentalSerializationApi::class)
 private class JvmBackupArchiveHandler : BackupArchiveHandler {
     private val json = Json { prettyPrint = true }
 
@@ -252,7 +283,7 @@ private class JvmBackupArchiveHandler : BackupArchiveHandler {
 
     override suspend fun readZipBackupInfo(file: PlatformFile): BackupInfo =
         file.withZipEntry(BackupArchiveSchema.BACKUP_INFO_FILENAME) {
-            kotlinx.serialization.json.decodeFromStream(this)
+            json.decodeFromStream(this)
         }
 
     override suspend fun readBackupZip(
@@ -261,7 +292,7 @@ private class JvmBackupArchiveHandler : BackupArchiveHandler {
     ) {
         val info = readZipBackupInfo(file)
         val preferences = file.withZipEntry(BackupArchiveSchema.PREFERENCES_FILENAME) {
-            kotlinx.serialization.json.decodeFromStream<JsonObject>(this)
+            json.decodeFromStream<JsonObject>(this)
         }
         file.withZipEntry(info.userDatabaseFileName) {
             action(BackupArchiveData(info, preferences, toByteReadChannel()))
@@ -324,96 +355,8 @@ private class JvmSecureStorage(private val directory: File) : SecureStorage {
             generator.init(256)
             keyFile.writeBytes(generator.generateKey().encoded)
         }
-        return javax.crypto.spec.SecretKeySpec(keyFile.readBytes(), "AES")
+        return SecretKeySpec(keyFile.readBytes(), "AES")
     }
-}
-
-private object DesktopSpeakVoiceCallBridge : SpeakVoiceCallBridge {
-    private val _status = MutableStateFlow(
-        SpeakVoiceCallStatus(
-            connectionState = SpeakCallConnectionState.Error,
-            errorMessage = "Live voice conversation is not available on desktop yet."
-        )
-    )
-    override val isSupported: Boolean = false
-    override val status: StateFlow<SpeakVoiceCallStatus> = _status
-    override val learnedFacts = MutableSharedFlow<Pair<String, String>>().asSharedFlow()
-    override suspend fun startCall(
-        systemPrompt: String,
-        voicePreset: ua.syt0r.kanji.core.speak.CharacterVoicePreset,
-        voiceName: String,
-        character: SpeakCharacter,
-        memoryEnabled: Boolean,
-        existingFactsSummary: String,
-        customApiUrl: String,
-        customApiKey: String
-    ) {
-        _status.value = _status.value.copy(errorMessage = "Live voice conversation is not available on desktop yet.")
-    }
-    override suspend fun stopCall() { _status.value = SpeakVoiceCallStatus() }
-    override suspend fun toggleMute() = unavailable()
-    override suspend fun setListenHold(hold: Boolean) = unavailable()
-    override suspend fun interruptPlayback() = unavailable()
-
-    private fun unavailable() {
-        _status.value = _status.value.copy(
-            connectionState = SpeakCallConnectionState.Error,
-            errorMessage = "Live voice conversation is not available on desktop yet."
-        )
-    }
-}
-
-private class DesktopSpeakVrmManager(private val directory: File) : SpeakVrmManager {
-    private val mutableState = MutableStateFlow(VrmManagerState())
-    override val state: StateFlow<VrmManagerState> = mutableState
-    override suspend fun ensureLoaded(character: SpeakCharacter) {
-        mutableState.value = mutableState.value.copy(
-            activeCharacter = character,
-            activeFilePath = null,
-            errorMessage = "VRM model management is not available on desktop yet."
-        )
-    }
-    override suspend fun checkAllModels() {
-        mutableState.value = mutableState.value.copy(
-            isCheckingAll = false,
-            statusMessage = "VRM model management is not available on desktop yet.",
-            errorMessage = "VRM model management is not available on desktop yet."
-        )
-    }
-    override suspend fun downloadModel(character: SpeakCharacter) = ensureLoaded(character)
-    override suspend fun downloadAllMissingModels() = ensureLoaded(SpeakCharacter.Megumi)
-    override suspend fun deleteDownloadedModels() {
-        check(!directory.exists() || directory.deleteRecursively()) {
-            "Could not delete downloaded desktop VRM models."
-        }
-        mutableState.value = VrmManagerState(
-            statusMessage = "VRM model management is not available on desktop yet."
-        )
-    }
-}
-
-private object DesktopKanaTtsManager : KanaTtsManager {
-    override suspend fun speak(reading: ua.syt0r.kanji.core.japanese.KanaReading) {
-        val os = System.getProperty("os.name").lowercase()
-        if (os.contains("win")) {
-            val escapedText = reading.nihonShiki.replace("'", "''")
-            val script = "Add-Type -AssemblyName System.Speech; " +
-                "\$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
-                "\$voice.Speak('$escapedText')"
-            check(ProcessBuilder("powershell.exe", "-NoProfile", "-Command", script)
-                .start().waitFor() == 0) { "Windows text-to-speech could not speak this kana." }
-        } else {
-            val tts = listOf("espeak-ng", "espeak").firstOrNull { commandExists(it) }
-                ?: error("Install espeak-ng to enable kana audio on this desktop.")
-            check(ProcessBuilder(tts, reading.nihonShiki).start().waitFor() == 0) {
-                "The installed desktop text-to-speech engine failed."
-            }
-        }
-    }
-
-    private fun commandExists(command: String): Boolean =
-        runCatching { ProcessBuilder("sh", "-c", "command -v $command").start().waitFor() == 0 }
-            .getOrDefault(false)
 }
 
 private fun PlatformFile.asFile(): File = File(uri)

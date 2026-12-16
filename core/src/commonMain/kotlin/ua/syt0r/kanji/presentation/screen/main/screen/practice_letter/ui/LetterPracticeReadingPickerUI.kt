@@ -2,6 +2,7 @@ package ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.Expandable
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeReviewState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.SelectedReadingAnswer
 
 @Composable
@@ -64,15 +66,45 @@ fun LetterPracticeReadingPickerUI(
                 .verticalScroll(rememberScrollState())
         ) {
 
-        Text(
-            text = reviewState.itemData.character,
-            fontSize = 80.textDp,
-            modifier = Modifier.padding(top = 12.dp)
+        val isAnswered = selectedAnswer != null
+        val questionMode = reviewState.layout.questionMode
+        val answerMode = reviewState.layout.answerMode
+
+        LetterPromptBadgeRow(
+            questionMode = questionMode,
+            answerMode = answerMode,
+            modifier = Modifier.padding(top = 10.dp)
         )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 104.dp)
+                .padding(top = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isAnswered || questionMode == LetterPromptMode.Character) {
+                Text(
+                    text = reviewState.itemData.character,
+                    fontSize = 80.textDp
+                )
+            } else {
+                Text(
+                    text = reviewState.itemData.promptText,
+                    style = if (questionMode == LetterPromptMode.Meaning) {
+                        MaterialTheme.typography.headlineSmall
+                    } else {
+                        MaterialTheme.typography.displaySmall
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 420.dp)
+                )
+            }
+        }
 
         when (val data = reviewState.itemData) {
             is LetterPracticeItemData.KanaReadingPickerData -> {
-                AnimatedVisibility(visible = selectedAnswer != null) {
+                AnimatedVisibility(visible = isAnswered) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -84,7 +116,7 @@ fun LetterPracticeReadingPickerUI(
                         )
                         KanaVoiceMenu(
                             autoPlayEnabled = reviewState.layout.kanaAutoPlay,
-                            clickable = selectedAnswer != null,
+                            clickable = isAnswered,
                             onAutoPlayToggleClick = {
                                 reviewState.layout.kanaAutoPlay.run { value = !value }
                             },
@@ -95,7 +127,12 @@ fun LetterPracticeReadingPickerUI(
             }
 
             is LetterPracticeItemData.KanjiReadingPickerData -> {
-                if ((selectedAnswer != null || reviewState.showMeaning) && data.meanings.isNotEmpty()) {
+                val canShowMeaning = (isAnswered ||
+                        (reviewState.showMeaning &&
+                                questionMode != LetterPromptMode.Meaning &&
+                                reviewState.layout.answerMode != LetterPromptMode.Meaning)) &&
+                        data.meanings.isNotEmpty()
+                if (canShowMeaning) {
                     Text(
                         text = data.meanings.joinToString(),
                         style = MaterialTheme.typography.headlineSmall,
@@ -108,7 +145,7 @@ fun LetterPracticeReadingPickerUI(
                     )
                 }
 
-                AnimatedVisibility(visible = selectedAnswer != null) {
+                AnimatedVisibility(visible = isAnswered) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),

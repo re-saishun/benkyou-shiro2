@@ -66,7 +66,8 @@ sealed interface VocabPracticeQueueItemDescriptor {
     data class Flashcard(
         override val cardId: Long,
         override val deckId: Long,
-        val questionMode: VocabQuestionMode
+        val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode
     ) : VocabPracticeQueueItemDescriptor {
         override val practiceType: ScreenVocabPracticeType = ScreenVocabPracticeType.Flashcard
     }
@@ -75,6 +76,7 @@ sealed interface VocabPracticeQueueItemDescriptor {
         override val cardId: Long,
         override val deckId: Long,
         val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode,
         val showMeaning: Boolean
     ) : VocabPracticeQueueItemDescriptor {
         override val practiceType: ScreenVocabPracticeType = ScreenVocabPracticeType.ReadingPicker
@@ -83,6 +85,8 @@ sealed interface VocabPracticeQueueItemDescriptor {
     data class Writing(
         override val cardId: Long,
         override val deckId: Long,
+        val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode,
         val showKanaReading: Boolean,
         val shouldStudy: Boolean,
         val inputMode: WritingPracticeInputMode,
@@ -114,10 +118,12 @@ sealed interface VocabPracticeItemData {
     data class Flashcard(
         val reading: FuriganaString,
         val hiddenReading: FuriganaString,
+        val kanaOnlyReading: FuriganaString,
         val romaji: String,
         val meaning: String,
         val exampleSentence: VocabExampleSentence?,
         val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode,
         val vocabReference: InfoScreenData.Vocab
     ) : VocabPracticeItemData {
 
@@ -128,10 +134,12 @@ sealed interface VocabPracticeItemData {
         ) = MutableVocabReviewState.Flashcard(
             reading = reading,
             noFuriganaReading = hiddenReading,
+            kanaOnlyReading = kanaOnlyReading,
             romaji = romaji,
             meaning = meaning,
             exampleSentence = exampleSentence,
             questionMode = questionMode,
+            answerMode = answerMode,
             vocabReference = vocabReference
         )
 
@@ -141,6 +149,7 @@ sealed interface VocabPracticeItemData {
         val question: String,
         val romaji: String,
         val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode,
         val isMeaningOptions: Boolean,
         val revealedReading: FuriganaString,
         val hiddenReading: FuriganaString,
@@ -158,6 +167,7 @@ sealed interface VocabPracticeItemData {
             questionCharacter = question,
             romaji = romaji,
             questionMode = questionMode,
+            answerMode = answerMode,
             isMeaningOptions = isMeaningOptions,
             revealedReading = revealedReading,
             hiddenReading = hiddenReading,
@@ -176,6 +186,8 @@ sealed interface VocabPracticeItemData {
         val vocabReference: InfoScreenData.Vocab,
         val kanaReading: String,
         val romaji: String,
+        val questionMode: VocabQuestionMode,
+        val answerMode: VocabQuestionMode,
         val showKanaReading: Boolean,
         val shouldStudy: Boolean,
         val noTranslationsLayout: Boolean,
@@ -230,6 +242,8 @@ sealed interface VocabPracticeItemData {
                 vocabReference = vocabReference,
                 kanaReading = kanaReading,
                 romaji = romaji,
+                questionMode = questionMode,
+                answerMode = answerMode,
                 showKanaReading = showKanaReading,
                 noTranslationsLayout = noTranslationsLayout,
                 leftHandedMode = leftHandedMode,
@@ -252,10 +266,12 @@ sealed interface MutableVocabReviewState {
     class Flashcard(
         override val reading: FuriganaString,
         override val noFuriganaReading: FuriganaString,
+        override val kanaOnlyReading: FuriganaString,
         override val romaji: String,
         override val meaning: String,
         override val exampleSentence: VocabExampleSentence?,
         override val questionMode: VocabQuestionMode,
+        override val answerMode: VocabQuestionMode,
         override val vocabReference: InfoScreenData.Vocab,
     ) : MutableVocabReviewState, VocabReviewState.Flashcard {
 
@@ -270,6 +286,7 @@ sealed interface MutableVocabReviewState {
         override val questionCharacter: String,
         override val romaji: String,
         override val questionMode: VocabQuestionMode,
+        override val answerMode: VocabQuestionMode,
         override val isMeaningOptions: Boolean,
         val revealedReading: FuriganaString,
         hiddenReading: FuriganaString,
@@ -295,6 +312,8 @@ sealed interface MutableVocabReviewState {
         override val vocabReference: InfoScreenData.Vocab,
         override val kanaReading: String,
         override val romaji: String,
+        override val questionMode: VocabQuestionMode,
+        override val answerMode: VocabQuestionMode,
         override val showKanaReading: Boolean,
         override val noTranslationsLayout: Boolean,
         override val leftHandedMode: Boolean,

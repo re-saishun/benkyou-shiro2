@@ -21,12 +21,25 @@ interface LiveRoomScreenContract {
             val shareUrl: String,
             val remainingSeconds: Int?,
             val isTimeUp: Boolean,
+            val leaderboardRemainingSeconds: Int? = null,
+            val leaderboardTotalSeconds: Int = 6,
             val hostParticipatesDraft: Boolean,
             val hostNicknameDraft: String,
             val actionError: String?,
             val isBusy: Boolean,
-            val writingState: ActiveWritingState?
+            val writingState: ActiveWritingState?,
+            val testSaveState: TestSaveState = TestSaveState.Idle,
+            val sessionFinishedAtMillis: Long? = null,
+            val appVersion: String = ""
         ) : ScreenState
+    }
+
+    sealed interface TestSaveState {
+        data object Idle : TestSaveState
+        data object Saving : TestSaveState
+        data class Saved(val syncedToCloud: Boolean, val syncNote: String? = null) : TestSaveState
+        data object Skipped : TestSaveState
+        data class Error(val message: String) : TestSaveState
     }
 
     data class ActiveWritingState(
@@ -64,6 +77,8 @@ interface LiveRoomScreenContract {
         fun advanceToNextQuestion()
         fun finishSession()
         fun finishSessionAndLeave(onDone: () -> Unit)
+        fun saveTestResultToAccount()
+        fun skipSavingTestResult()
         fun dismissActionError()
     }
 

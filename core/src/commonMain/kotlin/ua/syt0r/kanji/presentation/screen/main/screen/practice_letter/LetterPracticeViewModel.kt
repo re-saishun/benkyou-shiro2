@@ -43,6 +43,7 @@ class LetterPracticeViewModel(
 
     private lateinit var configuration: LetterPracticeScreenConfiguration
 
+    private var reviewTransitionCounter = 0L
     private val _state = mutableStateOf<ScreenState>(ScreenState.Loading)
     override val state: State<ScreenState> = _state
 
@@ -118,7 +119,8 @@ class LetterPracticeViewModel(
     private fun LetterPracticeQueueState.Review.toScreenState(): ScreenState.Review {
         return ScreenState.Review(
             practiceProgress = progress,
-            reviewState = getReviewStateUseCase(this)
+            reviewState = getReviewStateUseCase(this),
+            transitionKey = ++reviewTransitionCounter
         )
     }
 

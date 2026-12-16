@@ -22,17 +22,24 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           SIGN_KEY: ${{ secrets.SIGN_KEY }}
           SIGN_PASS: ${{ secrets.SIGN_PASS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          echo $KEYSTORE | base64 --decode > keystore.jks
-          ./gradlew app:assembleFdroidRelease
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 --decode > keystore.jks
+            ./gradlew app:assembleFdroidRelease
+          else
+            ./gradlew app:assembleFdroidDebug
+          fi
           ./desktopApp/linux/AppImage/make.sh
 
       - name: Upload Android Build
         uses: actions/upload-artifact@v4
         with:
           name: android
-          path: app/build/outputs/apk/fdroid/release/*.apk
+          path: app/build/outputs/apk/fdroid/*/*.apk
           retention-days: 1
 
       - name: Upload Desktop Build
@@ -56,6 +63,10 @@ jobs:
           cache: gradle
 
       - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: .\gradlew.bat desktopApp:packageDistributionForCurrentOS
 
       - name: Upload Desktop Build
@@ -79,10 +90,15 @@ jobs:
           cache: gradle
 
       - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          chmod +x gradlew
           ./gradlew desktopApp:packageDistributionForCurrentOS
-          DMG_PATH=$(find ./desktopApp/build/compose/binaries/main/dmg -name "*.dmg")
-          NEW_DMG_PATH=$(echo $DMG_PATH | sed 's/Kanji Dojo/Kanji Dojo-intel/g')
+          DMG_PATH=$(find ./desktopApp/build/compose/binaries/main/dmg -name "*.dmg" | head -n 1)
+          NEW_DMG_PATH="${DMG_PATH/Kanji Dojo/Kanji Dojo-intel}"
           mv "$DMG_PATH" "$NEW_DMG_PATH"
 
       - name: Upload Desktop Build
@@ -91,7 +107,6 @@ jobs:
           name: mac-intel
           path: desktopApp/build/compose/binaries/main/dmg/*.dmg
           retention-days: 1
-
 
   build-desktop-mac-arm:
     runs-on: macos-15
@@ -107,10 +122,15 @@ jobs:
           cache: gradle
 
       - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          chmod +x gradlew
           ./gradlew desktopApp:packageDistributionForCurrentOS
-          DMG_PATH=$(find ./desktopApp/build/compose/binaries/main/dmg -name "*.dmg")
-          NEW_DMG_PATH=$(echo $DMG_PATH | sed 's/Kanji Dojo/Kanji Dojo-arm/g')
+          DMG_PATH=$(find ./desktopApp/build/compose/binaries/main/dmg -name "*.dmg" | head -n 1)
+          NEW_DMG_PATH="${DMG_PATH/Kanji Dojo/Kanji Dojo-arm}"
           mv "$DMG_PATH" "$NEW_DMG_PATH"
 
       - name: Upload Desktop Build

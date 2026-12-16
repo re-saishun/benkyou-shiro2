@@ -66,6 +66,7 @@ sealed interface LetterPracticeQueueItemDescriptor {
         override val deckId: Long,
         override val romajiReading: Boolean,
         val showMeaning: Boolean,
+        val poolCharacters: List<String> = emptyList(),
         override val layoutConfiguration: LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration
     ) : LetterPracticeQueueItemDescriptor {
         override val practiceType: LetterPracticeType = LetterPracticeType.ReadingPicker

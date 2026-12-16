@@ -84,6 +84,12 @@ class PracticePreferences(
         initialValue = { PreferencesVocabQuestionMode.Kana }
     )
 
+    override val vocabFlashcardAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_flashcard_answer_mode",
+        initialValue = { PreferencesVocabQuestionMode.Meaning }
+    )
+
     override val vocabReadingPickerShowMeaning: SuspendedProperty<Boolean> = createProperty(
         type = BooleanSuspendedPropertyType,
         key = "vocab_show_meaning",
@@ -96,10 +102,64 @@ class PracticePreferences(
         initialValue = { PreferencesVocabQuestionMode.Kana }
     )
 
+    override val vocabReadingPickerAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_reading_picker_answer_mode",
+        initialValue = { PreferencesVocabQuestionMode.Meaning }
+    )
+
+    override val vocabWritingQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_writing_question_mode",
+        initialValue = { PreferencesVocabQuestionMode.Meaning }
+    )
+
+    override val vocabWritingAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesVocabQuestionMode>(),
+        key = "vocab_writing_answer_mode",
+        initialValue = { PreferencesVocabQuestionMode.Word }
+    )
+
     override val letterReadingPickerShowMeaning: SuspendedProperty<Boolean> = createProperty(
         type = BooleanSuspendedPropertyType,
         key = "letter_reading_picker_show_meaning",
         initialValue = { true }
+    )
+
+    override val letterWritingQuestionMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_writing_question_mode",
+        initialValue = { PreferencesLetterPromptMode.Meaning }
+    )
+
+    override val letterWritingAnswerMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_writing_answer_mode",
+        initialValue = { PreferencesLetterPromptMode.Character }
+    )
+
+    override val letterReadingQuestionMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_reading_question_mode",
+        initialValue = { PreferencesLetterPromptMode.Character }
+    )
+
+    override val letterReadingAnswerMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_reading_answer_mode",
+        initialValue = { PreferencesLetterPromptMode.Reading }
+    )
+
+    override val letterReadingPickerQuestionMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_reading_picker_question_mode",
+        initialValue = { PreferencesLetterPromptMode.Character }
+    )
+
+    override val letterReadingPickerAnswerMode: SuspendedProperty<PreferencesLetterPromptMode> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesLetterPromptMode>(),
+        key = "letter_reading_picker_answer_mode",
+        initialValue = { PreferencesLetterPromptMode.Reading }
     )
 
     override val vocabWritingShowKanaReading: SuspendedProperty<Boolean> = createProperty(

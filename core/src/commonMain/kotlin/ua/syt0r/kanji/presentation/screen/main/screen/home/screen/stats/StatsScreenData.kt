@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRecord
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryItem
 import kotlin.time.Duration
 
@@ -12,7 +13,8 @@ data class StatsData(
     val todayStats: DayStats,
     val monthStats: RefreshableStats<YearMonth, TimePeriodStats>,
     val yearStats: RefreshableStats<Int, TimePeriodStats>,
-    val totalStats: TotalStats
+    val totalStats: TotalStats,
+    val testHistory: List<LiveTestHistoryRecord> = emptyList()
 )
 
 data class DayStats(

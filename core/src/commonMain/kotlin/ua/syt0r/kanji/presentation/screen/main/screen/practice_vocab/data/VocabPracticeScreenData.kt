@@ -29,6 +29,7 @@ enum class VocabQuestionMode(
     override val titleResolver: StringResolveScope<String>,
     val prefType: PreferencesVocabQuestionMode
 ) : DisplayableEnum {
+    Word({ vocabPractice.questionModeWord }, PreferencesVocabQuestionMode.Word),
     Kana({ vocabPractice.questionModeKana }, PreferencesVocabQuestionMode.Kana),
     Romaji({ vocabPractice.questionModeRomaji }, PreferencesVocabQuestionMode.Romaji),
     Meaning({ vocabPractice.questionModeMeaning }, PreferencesVocabQuestionMode.Meaning);
@@ -37,6 +38,15 @@ enum class VocabQuestionMode(
         fun from(prefType: PreferencesVocabQuestionMode): VocabQuestionMode =
             entries.first { it.prefType == prefType }
     }
+}
+
+fun resolveDifferentVocabPrompt(
+    selected: VocabQuestionMode,
+    other: VocabQuestionMode,
+    allowedOther: List<VocabQuestionMode> = VocabQuestionMode.entries
+): VocabQuestionMode {
+    if (selected != other && other in allowedOther) return other
+    return allowedOther.firstOrNull { it != selected } ?: allowedOther.first()
 }
 
 @Serializable
@@ -63,16 +73,20 @@ data class VocabPracticeCardConfigurationData(
 sealed interface VocabPracticeConfiguration {
 
     data class Flashcard(
-        val questionMode: MutableState<VocabQuestionMode>
+        val questionMode: MutableState<VocabQuestionMode>,
+        val answerMode: MutableState<VocabQuestionMode>
     ) : VocabPracticeConfiguration
 
     data class ReadingPicker(
         val questionMode: MutableState<VocabQuestionMode>,
+        val answerMode: MutableState<VocabQuestionMode>,
         val showMeaning: MutableState<Boolean>
     ) : VocabPracticeConfiguration
 
     data class Writing(
         val unfilteredWordsPreview: State<List<String>>,
+        val questionMode: MutableState<VocabQuestionMode>,
+        val answerMode: MutableState<VocabQuestionMode>,
         val hintMode: MutableState<WritingPracticeHintMode>,
         val inputMode: MutableState<WritingPracticeInputMode>,
         val showKanaReading: MutableState<Boolean>,
@@ -91,9 +105,11 @@ sealed interface VocabReviewState {
     interface Flashcard : VocabReviewState {
         val reading: FuriganaString
         val noFuriganaReading: FuriganaString
+        val kanaOnlyReading: FuriganaString
         val romaji: String
         val exampleSentence: VocabExampleSentence?
         val questionMode: VocabQuestionMode
+        val answerMode: VocabQuestionMode
         val showAnswer: State<Boolean>
     }
 
@@ -101,6 +117,7 @@ sealed interface VocabReviewState {
         val questionCharacter: String
         val romaji: String
         val questionMode: VocabQuestionMode
+        val answerMode: VocabQuestionMode
         val isMeaningOptions: Boolean
         val showMeaning: Boolean
         val displayReading: State<FuriganaString>
@@ -114,6 +131,8 @@ sealed interface VocabReviewState {
         val selected: MutableState<VocabCharacterWritingData>
         val kanaReading: String
         val romaji: String
+        val questionMode: VocabQuestionMode
+        val answerMode: VocabQuestionMode
         val showKanaReading: Boolean
         val noTranslationsLayout: Boolean
         val leftHandedMode: Boolean
@@ -183,7 +202,8 @@ data class VocabExampleSentence(
 data class VocabPracticeReviewState(
     val progress: PracticeQueueProgress,
     val reviewState: VocabReviewState,
-    val answers: PracticeAnswers
+    val answers: PracticeAnswers,
+    val transitionKey: Long = 0L
 )
 
 data class VocabSummaryItem(

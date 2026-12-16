@@ -27,6 +27,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabP
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeScreenConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.resolveDifferentVocabPrompt
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.use_case.GetVocabPracticeQueueDataUseCase
 import kotlin.math.roundToInt
 
@@ -42,7 +43,13 @@ class VocabPracticeViewModel(
 
     private lateinit var configuration: VocabPracticeScreenConfiguration
 
-    private lateinit var _reviewState: MutableState<VocabPracticeQueueState.Review>
+    private data class TrackedReviewQueueState(
+        val queueState: VocabPracticeQueueState.Review,
+        val transitionKey: Long
+    )
+
+    private var reviewTransitionCounter = 0L
+    private lateinit var _reviewState: MutableState<TrackedReviewQueueState>
     private val _state = MutableStateFlow<ScreenState>(ScreenState.Loading)
 
     override val state: StateFlow<ScreenState>
@@ -95,25 +102,45 @@ class VocabPracticeViewModel(
             } else {
                 savedFlashcardMode
             }
+            val flashcardAnswerMode = resolveDifferentVocabPrompt(
+                selected = flashcardQuestionMode,
+                other = VocabQuestionMode.from(practicePreferences.vocabFlashcardAnswerMode.get())
+            )
+
+            val readingPickerQuestionMode = VocabQuestionMode.from(
+                practicePreferences.vocabReadingPickerQuestionMode.get()
+            )
+            val readingPickerAnswerMode = resolveDifferentVocabPrompt(
+                selected = readingPickerQuestionMode,
+                other = VocabQuestionMode.from(practicePreferences.vocabReadingPickerAnswerMode.get())
+            )
+
+            val writingQuestionMode = VocabQuestionMode.from(
+                practicePreferences.vocabWritingQuestionMode.get()
+            )
+            val writingAnswerMode = resolveDifferentVocabPrompt(
+                selected = writingQuestionMode,
+                other = VocabQuestionMode.from(practicePreferences.vocabWritingAnswerMode.get())
+            )
 
             _state.value = ScreenState.Configuration(
                 practiceType = configuration.practiceType,
                 cardsSelectorState = selectorState,
                 flashcard = VocabPracticeConfiguration.Flashcard(
-                    questionMode = mutableStateOf(flashcardQuestionMode)
+                    questionMode = mutableStateOf(flashcardQuestionMode),
+                    answerMode = mutableStateOf(flashcardAnswerMode)
                 ),
                 readingPicker = VocabPracticeConfiguration.ReadingPicker(
-                    questionMode = mutableStateOf(
-                        VocabQuestionMode.from(
-                            practicePreferences.vocabReadingPickerQuestionMode.get()
-                        )
-                    ),
+                    questionMode = mutableStateOf(readingPickerQuestionMode),
+                    answerMode = mutableStateOf(readingPickerAnswerMode),
                     showMeaning = mutableStateOf(
                         practicePreferences.vocabReadingPickerShowMeaning.get()
                     )
                 ),
                 writing = VocabPracticeConfiguration.Writing(
                     unfilteredWordsPreview = unfilteredWordsPreview,
+                    questionMode = mutableStateOf(writingQuestionMode),
+                    answerMode = mutableStateOf(writingAnswerMode),
                     hintMode = mutableStateOf(
                         practicePreferences.vocabWritingHintMode.get().toWritingHintMode()
                     ),
@@ -147,10 +174,14 @@ class VocabPracticeViewModel(
                 newCardsOrder.set(configurationState.cardsSelectorState.newCardsOrder.value)
                 vocabReadingPickerShowMeaning.set(configurationState.readingPicker.showMeaning.value)
                 vocabReadingPickerQuestionMode.set(configurationState.readingPicker.questionMode.value.prefType)
+                vocabReadingPickerAnswerMode.set(configurationState.readingPicker.answerMode.value.prefType)
                 vocabFlashcardQuestionMode.set(configurationState.flashcard.questionMode.value.prefType)
+                vocabFlashcardAnswerMode.set(configurationState.flashcard.answerMode.value.prefType)
                 vocabFlashcardMeaningInFront.set(
                     configurationState.flashcard.questionMode.value == VocabQuestionMode.Meaning
                 )
+                vocabWritingQuestionMode.set(configurationState.writing.questionMode.value.prefType)
+                vocabWritingAnswerMode.set(configurationState.writing.answerMode.value.prefType)
                 vocabWritingShowKanaReading.set(configurationState.writing.showKanaReading.value)
                 vocabWritingHintMode.set(configurationState.writing.hintMode.value.toPrefType())
                 writingInputMethod.set(configurationState.writing.inputMode.value.repoType)
@@ -174,12 +205,12 @@ class VocabPracticeViewModel(
     }
 
     override fun revealFlashcard() {
-        val currentState = _reviewState.value.state as MutableVocabReviewState.Flashcard
+        val currentState = _reviewState.value.queueState.state as MutableVocabReviewState.Flashcard
         currentState.showAnswer.value = true
     }
 
     override fun submitReadingPickerAnswer(answer: String) {
-        val currentState = _reviewState.value.state as MutableVocabReviewState.Reading
+        val currentState = _reviewState.value.queueState.state as MutableVocabReviewState.Reading
         currentState.apply {
             displayReading.value = currentState.revealedReading
             selectedAnswer.value = SelectedReadingAnswer(answer, currentState.correctAnswer)
@@ -201,10 +232,14 @@ class VocabPracticeViewModel(
             }
 
             is VocabPracticeQueueState.Review -> {
+                val tracked = TrackedReviewQueueState(
+                    queueState = queueState,
+                    transitionKey = ++reviewTransitionCounter
+                )
                 if (::_reviewState.isInitialized.not()) {
-                    _reviewState = mutableStateOf(queueState)
+                    _reviewState = mutableStateOf(tracked)
                 } else {
-                    _reviewState.value = queueState
+                    _reviewState.value = tracked
                 }
 
                 if (_state.value !is ScreenState.Review) {
@@ -236,11 +271,12 @@ class VocabPracticeViewModel(
         }
     }
 
-    private fun VocabPracticeQueueState.Review.toPracticeReviewState(): VocabPracticeReviewState {
+    private fun TrackedReviewQueueState.toPracticeReviewState(): VocabPracticeReviewState {
         return VocabPracticeReviewState(
-            progress = progress,
-            reviewState = state.asImmutable,
-            answers = answers
+            progress = queueState.progress,
+            reviewState = queueState.state.asImmutable,
+            answers = queueState.answers,
+            transitionKey = transitionKey
         )
     }
 

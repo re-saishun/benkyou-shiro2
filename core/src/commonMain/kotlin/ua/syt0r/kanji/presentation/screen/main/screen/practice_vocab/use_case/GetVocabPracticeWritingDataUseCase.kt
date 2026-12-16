@@ -18,6 +18,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.Charac
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterDetails
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeQueueItemDescriptor
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 
@@ -41,23 +42,28 @@ class DefaultGetVocabPracticeWritingDataUseCase(
         val letters: String
         val summaryReading: FuriganaString
 
-        when {
-            card.furigana != null -> {
-                letters = card.furigana.withoutAnnotations()
-                summaryReading = card.furigana
-            }
+        if (descriptor.answerMode == VocabQuestionMode.Kana) {
+            letters = card.effectiveKanaReading()
+            summaryReading = letters.toFurigana()
+        } else {
+            when {
+                card.furigana != null -> {
+                    letters = card.furigana.withoutAnnotations()
+                    summaryReading = card.furigana
+                }
 
-            card.kanjiReading != null -> {
-                letters = card.kanjiReading
-                summaryReading = formattedVocabReading(
-                    kanaReading = card.kanaReading,
-                    kanjiReading = card.kanjiReading
-                )
-            }
+                card.kanjiReading != null -> {
+                    letters = card.kanjiReading
+                    summaryReading = formattedVocabReading(
+                        kanaReading = card.kanaReading,
+                        kanjiReading = card.kanjiReading
+                    )
+                }
 
-            else -> {
-                letters = card.kanaReading
-                summaryReading = card.kanaReading.toFurigana()
+                else -> {
+                    letters = card.kanaReading
+                    summaryReading = card.kanaReading.toFurigana()
+                }
             }
         }
 
@@ -132,6 +138,8 @@ class DefaultGetVocabPracticeWritingDataUseCase(
             showKanaReading = descriptor.showKanaReading,
             kanaReading = card.effectiveKanaReading(),
             romaji = card.effectiveRomaji(),
+            questionMode = descriptor.questionMode,
+            answerMode = descriptor.answerMode,
             shouldStudy = descriptor.shouldStudy,
             noTranslationsLayout = descriptor.noTranslationsLayout,
             leftHandedMode = descriptor.leftHandedMode,

@@ -44,94 +44,42 @@ fun VocabPracticeFlashcardUI(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            VocabPromptBadgeRow(
+                questionMode = reviewState.questionMode,
+                answerMode = reviewState.answerMode
+            )
+
+            val questionTitle = resolveString(reviewState.questionMode.titleResolver)
+            val questionBadge = resolveString { commonPractice.questionPromptBadge(questionTitle) }
+
             when (reviewState.questionMode) {
-                VocabQuestionMode.Kana -> {
+                VocabQuestionMode.Word -> {
                     VocabPromptCard(
-                        badge = resolveString { vocabPractice.questionModeKana },
+                        badge = questionBadge,
                         subtitle = if (isAnswerShown) reviewState.romaji else null
                     ) {
                         VocabAdaptiveFuriganaText(
                             furiganaString = if (isAnswerShown) reviewState.reading else reviewState.noFuriganaReading
                         )
                     }
+                }
 
-                    AnimatedVisibility(
-                        visible = isAnswerShown,
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                VocabQuestionMode.Kana -> {
+                    VocabPromptCard(
+                        badge = questionBadge,
+                        subtitle = if (isAnswerShown) reviewState.romaji else null
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            VocabMeaningCard(
-                                meaning = reviewState.meaning,
-                                romaji = reviewState.romaji,
-                                infoEnabled = true,
-                                onInfoClick = onInfoClick
-                            )
-
-                            reviewState.exampleSentence?.let { sentence ->
-                                VocabExampleSentenceCard(
-                                    text = sentence.text,
-                                    furigana = sentence.furigana,
-                                    translation = sentence.translation,
-                                    showTranslation = true
-                                )
-                            }
-                        }
-                    }
-
-                    if (!isAnswerShown) {
-                        reviewState.exampleSentence?.let { sentence ->
-                            VocabExampleSentenceCard(
-                                text = sentence.text,
-                                furigana = sentence.furigana,
-                                translation = sentence.translation,
-                                showTranslation = false
-                            )
-                        }
+                        VocabAdaptiveFuriganaText(
+                            furiganaString = if (isAnswerShown) reviewState.reading else reviewState.kanaOnlyReading
+                        )
                     }
                 }
 
                 VocabQuestionMode.Romaji -> {
                     VocabPromptCard(
-                        badge = resolveString { vocabPractice.questionModeRomaji }
+                        badge = questionBadge
                     ) {
                         VocabAdaptiveRomajiText(romaji = reviewState.romaji)
-                    }
-
-                    AnimatedVisibility(
-                        visible = isAnswerShown,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            VocabPromptCard(
-                                badge = resolveString { vocabPractice.readingLabel }
-                            ) {
-                                VocabAdaptiveFuriganaText(furiganaString = reviewState.reading)
-                            }
-
-                            VocabMeaningCard(
-                                meaning = reviewState.meaning,
-                                romaji = reviewState.romaji,
-                                infoEnabled = true,
-                                onInfoClick = onInfoClick
-                            )
-
-                            reviewState.exampleSentence?.let { sentence ->
-                                VocabExampleSentenceCard(
-                                    text = sentence.text,
-                                    furigana = sentence.furigana,
-                                    translation = sentence.translation,
-                                    showTranslation = true
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -143,36 +91,104 @@ fun VocabPracticeFlashcardUI(
                     }
                     VocabMeaningCard(
                         meaning = displayedMeaning,
-                        romaji = reviewState.romaji,
+                        romaji = if (isAnswerShown) reviewState.romaji else null,
                         infoEnabled = isAnswerShown,
                         onInfoClick = onInfoClick
                     )
+                }
+            }
 
-                    AnimatedVisibility(
-                        visible = isAnswerShown,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+            if (!isAnswerShown &&
+                reviewState.questionMode == VocabQuestionMode.Word &&
+                reviewState.answerMode == VocabQuestionMode.Meaning
+            ) {
+                reviewState.exampleSentence?.let { sentence ->
+                    VocabExampleSentenceCard(
+                        text = sentence.text,
+                        furigana = sentence.furigana,
+                        translation = sentence.translation,
+                        showTranslation = false
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isAnswerShown,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    val hasReadingCardAbove = reviewState.questionMode == VocabQuestionMode.Word ||
+                            reviewState.questionMode == VocabQuestionMode.Kana
+                    val hasMeaningCardAbove = reviewState.questionMode == VocabQuestionMode.Meaning
+                    val hasRomajiCardAbove = reviewState.questionMode == VocabQuestionMode.Romaji
+                    val answerTitle = resolveString(reviewState.answerMode.titleResolver)
+                    val answerBadge = resolveString { commonPractice.answerPromptBadge(answerTitle) }
+
+                    val showMeaningBlock: @Composable () -> Unit = {
+                        VocabMeaningCard(
+                            meaning = reviewState.meaning,
+                            romaji = reviewState.romaji,
+                            infoEnabled = true,
+                            onInfoClick = onInfoClick
+                        )
+                    }
+
+                    val showFullReadingBlock: @Composable (String) -> Unit = { badge ->
+                        VocabPromptCard(
+                            badge = badge,
+                            subtitle = if (hasRomajiCardAbove) null else reviewState.romaji
                         ) {
-                            VocabPromptCard(
-                                badge = resolveString { vocabPractice.readingLabel },
-                                subtitle = reviewState.romaji
-                            ) {
-                                VocabAdaptiveFuriganaText(furiganaString = reviewState.reading)
-                            }
+                            VocabAdaptiveFuriganaText(furiganaString = reviewState.reading)
+                        }
+                    }
 
-                            reviewState.exampleSentence?.let { sentence ->
-                                VocabExampleSentenceCard(
-                                    text = sentence.text,
-                                    furigana = sentence.furigana,
-                                    translation = sentence.translation,
-                                    showTranslation = true
-                                )
+                    when (reviewState.answerMode) {
+                        VocabQuestionMode.Word -> {
+                            showFullReadingBlock(answerBadge)
+                            if (!hasMeaningCardAbove) showMeaningBlock()
+                        }
+
+                        VocabQuestionMode.Kana -> {
+                            VocabPromptCard(
+                                badge = answerBadge,
+                                subtitle = if (hasRomajiCardAbove) null else reviewState.romaji
+                            ) {
+                                VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaOnlyReading)
+                            }
+                            if (!hasMeaningCardAbove) showMeaningBlock()
+                        }
+
+                        VocabQuestionMode.Romaji -> {
+                            VocabPromptCard(
+                                badge = answerBadge
+                            ) {
+                                VocabAdaptiveRomajiText(romaji = reviewState.romaji)
+                            }
+                            if (!hasReadingCardAbove) {
+                                showFullReadingBlock(resolveString { vocabPractice.readingLabel })
+                            }
+                            if (!hasMeaningCardAbove) showMeaningBlock()
+                        }
+
+                        VocabQuestionMode.Meaning -> {
+                            if (!hasMeaningCardAbove) showMeaningBlock()
+                            if (!hasReadingCardAbove) {
+                                showFullReadingBlock(resolveString { vocabPractice.readingLabel })
                             }
                         }
+                    }
+
+                    reviewState.exampleSentence?.let { sentence ->
+                        VocabExampleSentenceCard(
+                            text = sentence.text,
+                            furigana = sentence.furigana,
+                            translation = sentence.translation,
+                            showTranslation = true
+                        )
                     }
                 }
             }

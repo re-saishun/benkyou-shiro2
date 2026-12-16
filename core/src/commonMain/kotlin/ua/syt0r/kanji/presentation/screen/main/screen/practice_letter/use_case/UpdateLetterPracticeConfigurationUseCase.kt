@@ -19,6 +19,8 @@ class DefaultUpdateLetterPracticeConfigurationUseCase(
 
         when (configuration) {
             is LetterPracticeConfiguration.Writing -> {
+                letterWritingQuestionMode.set(configuration.questionMode.value.prefType)
+                letterWritingAnswerMode.set(configuration.answerMode.value.prefType)
                 noTranslationLayout.set(configuration.noTranslationsLayout.value)
                 leftHandMode.set(configuration.leftHandedMode.value)
                 writingRomajiInsteadOfKanaWords.set(configuration.useRomajiForKanaWords.value)
@@ -27,10 +29,14 @@ class DefaultUpdateLetterPracticeConfigurationUseCase(
             }
 
             is LetterPracticeConfiguration.Reading -> {
+                letterReadingQuestionMode.set(configuration.questionMode.value.prefType)
+                letterReadingAnswerMode.set(configuration.answerMode.value.prefType)
                 readingRomajiFuriganaForKanaWords.set(configuration.useRomajiForKanaWords.value)
             }
 
             is LetterPracticeConfiguration.ReadingPicker -> {
+                letterReadingPickerQuestionMode.set(configuration.questionMode.value.prefType)
+                letterReadingPickerAnswerMode.set(configuration.answerMode.value.prefType)
                 letterReadingPickerShowMeaning.set(configuration.showMeaning.value)
                 readingRomajiFuriganaForKanaWords.set(configuration.useRomajiForKanaWords.value)
             }

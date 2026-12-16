@@ -11,6 +11,7 @@ import ua.syt0r.kanji.core.app_data.data.JapaneseWord
 import ua.syt0r.kanji.core.japanese.CharacterClassification
 import ua.syt0r.kanji.core.japanese.KanaReading
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesLetterPracticeWritingInputMode
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesLetterPromptMode
 import ua.syt0r.kanji.presentation.common.Paginateable
 import ua.syt0r.kanji.presentation.common.ScreenLetterPracticeType
 import ua.syt0r.kanji.presentation.common.resources.string.StringResolveScope
@@ -36,6 +37,30 @@ data class LetterPracticeScreenConfiguration(
 
 }
 
+enum class LetterPromptMode(
+    override val titleResolver: StringResolveScope<String>,
+    val prefType: PreferencesLetterPromptMode
+) : DisplayableEnum {
+    Character({ letterPractice.promptCharacter }, PreferencesLetterPromptMode.Character),
+    Reading({ letterPractice.promptReading }, PreferencesLetterPromptMode.Reading),
+    Romaji({ letterPractice.promptRomaji }, PreferencesLetterPromptMode.Romaji),
+    Meaning({ letterPractice.promptMeaning }, PreferencesLetterPromptMode.Meaning);
+
+    companion object {
+        fun from(prefType: PreferencesLetterPromptMode): LetterPromptMode =
+            entries.first { it.prefType == prefType }
+    }
+}
+
+fun resolveDifferentLetterPrompt(
+    selected: LetterPromptMode,
+    other: LetterPromptMode,
+    allowedOther: List<LetterPromptMode> = LetterPromptMode.entries
+): LetterPromptMode {
+    if (selected != other && other in allowedOther) return other
+    return allowedOther.firstOrNull { it != selected } ?: allowedOther.first()
+}
+
 sealed interface LetterPracticeConfiguration {
 
     val practiceType: ScreenLetterPracticeType
@@ -45,6 +70,8 @@ sealed interface LetterPracticeConfiguration {
     data class Writing(
         override val selectorState: PracticeConfigurationCardsSelectorState,
         override val unfilteredResultCardsList: State<List<LetterPracticeCardConfigurationData>>,
+        val questionMode: MutableState<LetterPromptMode>,
+        val answerMode: MutableState<LetterPromptMode>,
         val hintMode: MutableState<WritingPracticeHintMode>,
         val inputMode: MutableState<WritingPracticeInputMode>,
         val useRomajiForKanaWords: MutableState<Boolean>,
@@ -58,6 +85,8 @@ sealed interface LetterPracticeConfiguration {
     data class Reading(
         override val selectorState: PracticeConfigurationCardsSelectorState,
         override val unfilteredResultCardsList: State<List<LetterPracticeCardConfigurationData>>,
+        val questionMode: MutableState<LetterPromptMode>,
+        val answerMode: MutableState<LetterPromptMode>,
         val useRomajiForKanaWords: MutableState<Boolean>
     ) : LetterPracticeConfiguration {
         override val practiceType: ScreenLetterPracticeType = ScreenLetterPracticeType.Reading
@@ -66,6 +95,8 @@ sealed interface LetterPracticeConfiguration {
     data class ReadingPicker(
         override val selectorState: PracticeConfigurationCardsSelectorState,
         override val unfilteredResultCardsList: State<List<LetterPracticeCardConfigurationData>>,
+        val questionMode: MutableState<LetterPromptMode>,
+        val answerMode: MutableState<LetterPromptMode>,
         val showMeaning: MutableState<Boolean>,
         val useRomajiForKanaWords: MutableState<Boolean>
     ) : LetterPracticeConfiguration {
@@ -82,11 +113,15 @@ sealed interface LetterPracticeLayoutConfiguration {
         val noTranslationsLayout: Boolean,
         val radicalsHighlight: MutableState<Boolean>,
         override val kanaAutoPlay: MutableState<Boolean>,
-        val leftHandedMode: Boolean
+        val leftHandedMode: Boolean,
+        val questionMode: LetterPromptMode = LetterPromptMode.Meaning,
+        val answerMode: LetterPromptMode = LetterPromptMode.Character
     ) : LetterPracticeLayoutConfiguration
 
     data class ReadingLayoutConfiguration(
-        override val kanaAutoPlay: MutableState<Boolean>
+        override val kanaAutoPlay: MutableState<Boolean>,
+        val questionMode: LetterPromptMode = LetterPromptMode.Character,
+        val answerMode: LetterPromptMode = LetterPromptMode.Reading
     ) : LetterPracticeLayoutConfiguration
 
 }
@@ -180,6 +215,7 @@ interface LetterPracticeItemData {
     sealed interface ReadingData : LetterPracticeItemData
 
     sealed interface ReadingPickerData : LetterPracticeItemData {
+        val promptText: String
         val answers: List<String>
         val correctAnswer: String
     }
@@ -228,6 +264,7 @@ interface LetterPracticeItemData {
         override val examples: Paginateable<LetterPracticeExampleWord>,
         override val kanaSystem: CharacterClassification.Kana,
         override val reading: KanaReading,
+        override val promptText: String,
         override val answers: List<String>,
         override val correctAnswer: String
     ) : ReadingPickerData, KanaData
@@ -240,6 +277,7 @@ interface LetterPracticeItemData {
         override val kun: List<String>,
         override val meanings: List<String>,
         override val variants: String?,
+        override val promptText: String,
         override val answers: List<String>,
         override val correctAnswer: String
     ) : ReadingPickerData, KanjiData

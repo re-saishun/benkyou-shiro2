@@ -1,4 +1,4 @@
-PRAGMA user_version = 13;
+PRAGMA user_version = 14;
 
 getLastInsertRowId:
 SELECT last_insert_rowid();
@@ -362,3 +362,42 @@ SELECT * FROM grammar_point WHERE deck_id = :deckId ORDER BY id ASC;
 getAllGrammarPoints:
 SELECT * FROM grammar_point ORDER BY id ASC;
 
+------- LIVE TEST HISTORY (SAVEDATA) -------
+
+CREATE TABLE IF NOT EXISTS live_test_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    room_id TEXT NOT NULL UNIQUE,
+    room_code TEXT NOT NULL,
+    room_name TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL,
+    sub_mode TEXT NOT NULL,
+    points INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    total_participants INTEGER NOT NULL,
+    app_version TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL
+);
+
+upsertLiveTestHistory:
+INSERT OR REPLACE INTO live_test_history(
+    room_id,
+    room_code,
+    room_name,
+    category,
+    sub_mode,
+    points,
+    rank,
+    total_participants,
+    app_version,
+    recorded_at
+)
+VALUES (?,?,?,?,?,?,?,?,?,?);
+
+getAllLiveTestHistory:
+SELECT * FROM live_test_history ORDER BY recorded_at DESC, id DESC;
+
+getLiveTestHistoryByRoomId:
+SELECT * FROM live_test_history WHERE room_id = :roomId LIMIT 1;
+
+deleteLiveTestHistoryById:
+DELETE FROM live_test_history WHERE id = :id;

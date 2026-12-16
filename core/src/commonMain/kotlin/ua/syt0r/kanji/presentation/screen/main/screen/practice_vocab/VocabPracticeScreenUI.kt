@@ -1,6 +1,10 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +65,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.VocabPracti
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabSummaryItem
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.resolveDifferentVocabPrompt
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeFlashcardUI
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeReadingPickerUI
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabPracticeWritingUI
@@ -196,26 +201,57 @@ private fun ScreenConfiguration(
         when (screenState.practiceType) {
             ScreenVocabPracticeType.Flashcard -> {
                 var questionMode by screenState.flashcard.questionMode
+                var answerMode by screenState.flashcard.answerMode
                 VocabQuestionModeSelector(
                     title = resolveString { vocabPractice.questionModeConfigurationTitle },
                     subtitle = resolveString { vocabPractice.flashcardQuestionModeConfigurationMessage },
                     selected = questionMode,
-                    onSelected = { questionMode = it }
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentVocabPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "vocab_flashcard_question_mode"
+                )
+                VocabQuestionModeSelector(
+                    title = resolveString { vocabPractice.answerModeConfigurationTitle },
+                    subtitle = resolveString { vocabPractice.flashcardAnswerModeConfigurationMessage },
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "vocab_flashcard_answer_mode"
                 )
             }
 
             ScreenVocabPracticeType.ReadingPicker -> {
                 var questionMode by screenState.readingPicker.questionMode
+                var answerMode by screenState.readingPicker.answerMode
                 var showMeaning by screenState.readingPicker.showMeaning
 
                 VocabQuestionModeSelector(
                     title = resolveString { vocabPractice.questionModeConfigurationTitle },
                     subtitle = resolveString { vocabPractice.readingPickerQuestionModeConfigurationMessage },
                     selected = questionMode,
-                    onSelected = { questionMode = it }
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentVocabPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "vocab_picker_question_mode"
                 )
 
-                if (questionMode == VocabQuestionMode.Romaji) {
+                VocabQuestionModeSelector(
+                    title = resolveString { vocabPractice.answerModeConfigurationTitle },
+                    subtitle = resolveString { vocabPractice.readingPickerAnswerModeConfigurationMessage },
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "vocab_picker_answer_mode"
+                )
+
+                if (questionMode != VocabQuestionMode.Meaning && answerMode != VocabQuestionMode.Meaning) {
                     PracticeConfigurationOption(
                         title = resolveString { vocabPractice.readingMeaningConfigurationTitle },
                         subtitle = resolveString { vocabPractice.readingMeaningConfigurationMessage },
@@ -229,6 +265,8 @@ private fun ScreenConfiguration(
                 val letterStrings = resolveString { letterPractice }
                 val vocabStrings = resolveString { vocabPractice }
 
+                var questionMode by screenState.writing.questionMode
+                var answerMode by screenState.writing.answerMode
                 var selectedHintMode by screenState.writing.hintMode
                 var selectedInputMode by screenState.writing.inputMode
                 var showKanaReading by screenState.writing.showKanaReading
@@ -239,6 +277,28 @@ private fun ScreenConfiguration(
                 WordsPreview(
                     words = screenState.writing.unfilteredWordsPreview.value,
                     selectedCount = screenState.cardsSelectorState.selectedCountIntState
+                )
+
+                VocabQuestionModeSelector(
+                    title = vocabStrings.questionModeConfigurationTitle,
+                    subtitle = vocabStrings.writingQuestionModeConfigurationMessage,
+                    selected = questionMode,
+                    onSelected = {
+                        questionMode = it
+                        answerMode = resolveDifferentVocabPrompt(it, answerMode)
+                    },
+                    testTagPrefix = "vocab_writing_question_mode"
+                )
+
+                VocabQuestionModeSelector(
+                    title = vocabStrings.answerModeConfigurationTitle,
+                    subtitle = vocabStrings.writingAnswerModeConfigurationMessage,
+                    selected = answerMode,
+                    onSelected = {
+                        answerMode = it
+                        questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                    },
+                    testTagPrefix = "vocab_writing_answer_mode"
                 )
 
                 PracticeConfigurationEnumSelector(
@@ -350,44 +410,51 @@ private fun ScreenReview(
     onFeedbackClick: (JapaneseWord) -> Unit
 ) {
 
-    Box(
+    AnimatedContent(
+        targetState = screenState.state.value,
+        contentKey = { it.transitionKey },
+        transitionSpec = {
+            fadeIn(tween(180, delayMillis = 120)) togetherWith fadeOut(tween(110))
+        },
         modifier = Modifier.fillMaxSize()
-    ) {
-        val reviewState = screenState.state.value
-        when (val currentState = reviewState.reviewState) {
-            is VocabReviewState.Flashcard -> {
-                VocabPracticeFlashcardUI(
-                    reviewState = currentState,
-                    answers = reviewState.answers,
-                    onRevealAnswerClick = onFlashcardAnswerRevealClick,
-                    onNextClick = onNextClick,
-                    onInfoClick = { onInfoClick(currentState) },
-                )
-            }
+    ) { reviewState ->
+        Box(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            when (val currentState = reviewState.reviewState) {
+                is VocabReviewState.Flashcard -> {
+                    VocabPracticeFlashcardUI(
+                        reviewState = currentState,
+                        answers = reviewState.answers,
+                        onRevealAnswerClick = onFlashcardAnswerRevealClick,
+                        onNextClick = onNextClick,
+                        onInfoClick = { onInfoClick(currentState) },
+                    )
+                }
 
-            is VocabReviewState.Reading -> {
-                VocabPracticeReadingPickerUI(
-                    reviewState = currentState,
-                    answers = reviewState.answers,
-                    onAnswerSelected = onAnswerSelected,
-                    onNextClick = onNextClick,
-                    onInfoClick = { onInfoClick(currentState) },
-                    onFeedbackClick = onFeedbackClick
-                )
-            }
+                is VocabReviewState.Reading -> {
+                    VocabPracticeReadingPickerUI(
+                        reviewState = currentState,
+                        answers = reviewState.answers,
+                        onAnswerSelected = onAnswerSelected,
+                        onNextClick = onNextClick,
+                        onInfoClick = { onInfoClick(currentState) },
+                        onFeedbackClick = onFeedbackClick
+                    )
+                }
 
-            is VocabReviewState.Writing -> {
-                VocabPracticeWritingUI(
-                    reviewState = currentState,
-                    answers = reviewState.answers,
-                    answerSelected = onNextClick,
-                    onInfoClick = { onInfoClick(currentState) },
-                    onCharacterInfoClick = onCharacterInfoClick,
-                    onFeedbackClick = onFeedbackClick
-                )
+                is VocabReviewState.Writing -> {
+                    VocabPracticeWritingUI(
+                        reviewState = currentState,
+                        answers = reviewState.answers,
+                        answerSelected = onNextClick,
+                        onInfoClick = { onInfoClick(currentState) },
+                        onCharacterInfoClick = onCharacterInfoClick,
+                        onFeedbackClick = onFeedbackClick
+                    )
+                }
             }
         }
-
     }
 
 }

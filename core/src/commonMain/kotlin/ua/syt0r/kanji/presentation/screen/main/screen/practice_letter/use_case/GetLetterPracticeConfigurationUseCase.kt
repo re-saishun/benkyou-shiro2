@@ -10,7 +10,9 @@ import ua.syt0r.kanji.presentation.common.ScreenLetterPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationCardsSelectorState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeScreenConfiguration
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.resolveDifferentLetterPrompt
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.toScreenType
 
 interface GetLetterPracticeConfigurationUseCase {
@@ -73,9 +75,19 @@ class DefaultGetLetterPracticeConfigurationUseCase(
 
         return when (configuration.practiceType) {
             ScreenLetterPracticeType.Writing -> {
+                val writingQuestionMode = LetterPromptMode.from(
+                    practicePreferences.letterWritingQuestionMode.get()
+                )
+                val writingAnswerMode = resolveDifferentLetterPrompt(
+                    selected = writingQuestionMode,
+                    other = LetterPromptMode.from(practicePreferences.letterWritingAnswerMode.get())
+                )
+
                 LetterPracticeConfiguration.Writing(
                     selectorState = selectorState,
                     unfilteredResultCardsList = unfilteredResultCardsList,
+                    questionMode = mutableStateOf(writingQuestionMode),
+                    answerMode = mutableStateOf(writingAnswerMode),
                     noTranslationsLayout = mutableStateOf(practicePreferences.noTranslationLayout.get()),
                     leftHandedMode = mutableStateOf(practicePreferences.leftHandMode.get()),
                     useRomajiForKanaWords = mutableStateOf(practicePreferences.writingRomajiInsteadOfKanaWords.get()),
@@ -88,17 +100,35 @@ class DefaultGetLetterPracticeConfigurationUseCase(
             }
 
             ScreenLetterPracticeType.Reading -> {
+                val readingQuestionMode = LetterPromptMode.from(
+                    practicePreferences.letterReadingQuestionMode.get()
+                )
+                val readingAnswerMode = resolveDifferentLetterPrompt(
+                    selected = readingQuestionMode,
+                    other = LetterPromptMode.from(practicePreferences.letterReadingAnswerMode.get())
+                )
                 LetterPracticeConfiguration.Reading(
                     selectorState = selectorState,
                     unfilteredResultCardsList = unfilteredResultCardsList,
+                    questionMode = mutableStateOf(readingQuestionMode),
+                    answerMode = mutableStateOf(readingAnswerMode),
                     useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get())
                 )
             }
 
             ScreenLetterPracticeType.ReadingPicker -> {
+                val pickerQuestionMode = LetterPromptMode.from(
+                    practicePreferences.letterReadingPickerQuestionMode.get()
+                )
+                val pickerAnswerMode = resolveDifferentLetterPrompt(
+                    selected = pickerQuestionMode,
+                    other = LetterPromptMode.from(practicePreferences.letterReadingPickerAnswerMode.get())
+                )
                 LetterPracticeConfiguration.ReadingPicker(
                     selectorState = selectorState,
                     unfilteredResultCardsList = unfilteredResultCardsList,
+                    questionMode = mutableStateOf(pickerQuestionMode),
+                    answerMode = mutableStateOf(pickerAnswerMode),
                     showMeaning = mutableStateOf(practicePreferences.letterReadingPickerShowMeaning.get()),
                     useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get())
                 )

@@ -97,3 +97,17 @@ data class TextAnalysisData(
     val translation: String,
     val annotatedTextJson: String
 )
+
+data class LiveTestHistoryRecord(
+    val id: Long = 0L,
+    val roomId: String,
+    val roomCode: String,
+    val roomName: String,
+    val category: String,
+    val subMode: String,
+    val points: Int,
+    val rank: Int,
+    val totalParticipants: Int,
+    val appVersion: String,
+    val recordedAt: Instant
+)

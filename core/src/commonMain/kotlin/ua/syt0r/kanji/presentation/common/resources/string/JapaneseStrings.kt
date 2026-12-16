@@ -274,6 +274,8 @@ object JapaneseStatsStrings : StatsStrings {
     override val formattedDuration: (Duration) -> String = { formatDuration(it) }
     override val uniqueLettersReviewed: String = "練習した異なる文字の数"
     override val uniqueWordsReviewed: String = "練習した異なる単語の数"
+    override val testHistoryTitle: String = "テスト履歴"
+    override val testHistoryEmpty: String = "保存されたテスト履歴はまだありません。"
 }
 
 
@@ -656,6 +658,9 @@ object JapaneseCommonPracticeStrings : CommonPracticeStrings {
     override val earlyFinishDialogCancelButton: String = "キャンセル"
     override val earlyFinishDialogAcceptButton: String = "終了"
 
+    override val questionPromptBadge: (String) -> String = { "問題: $it" }
+    override val answerPromptBadge: (String) -> String = { "解答: $it" }
+
 }
 
 object JapaneseLetterPracticeStrings : LetterPracticeStrings {
@@ -688,6 +693,16 @@ object JapaneseLetterPracticeStrings : LetterPracticeStrings {
     override val variantsHint: String = "クリックして表示"
     override val unicodeTitle: (String) -> String = EnglishLetterPracticeStrings.unicodeTitle
     override val strokeCountTitle: (count: Int) -> String = { "${it}画" }
+
+    override val questionPromptTitle: String = "出題形式"
+    override val questionPromptMessage: String = "問題カードに表示する内容を選択します"
+    override val answerPromptTitle: String = "解答形式"
+    override val answerPromptMessage: String = "解答として答える内容を選択します"
+    override val writingAnswerPromptMessage: String = "書く練習で確認・解答する項目を選択します"
+    override val promptCharacter: String = "漢字"
+    override val promptReading: String = "かな"
+    override val promptRomaji: String = "ローマ字"
+    override val promptMeaning: String = "意味"
 }
 
 object JapaneseVocabPracticeStrings : VocabPracticeStrings {
@@ -696,10 +711,20 @@ object JapaneseVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationMessage: String =
         "回答が選択されていない場合の意味の表示を選択してください"
     override val questionModeConfigurationTitle: String = "出題形式"
+    override val answerModeConfigurationTitle: String = "解答形式"
     override val flashcardQuestionModeConfigurationMessage: String =
         "フラッシュカードの表面に表示する内容を選択します"
+    override val flashcardAnswerModeConfigurationMessage: String =
+        "フラッシュカードの裏面で確認する内容を選択します"
     override val readingPickerQuestionModeConfigurationMessage: String =
         "選択肢を選ぶ前に表示する問題の種類を選択します"
+    override val readingPickerAnswerModeConfigurationMessage: String =
+        "選択肢として表示する項目の種類を選択します"
+    override val writingQuestionModeConfigurationMessage: String =
+        "書く練習で問題として表示する項目を選択します"
+    override val writingAnswerModeConfigurationMessage: String =
+        "書く練習で解答・確認する項目を選択します"
+    override val questionModeWord: String = "漢字"
     override val questionModeKana: String = "かな"
     override val questionModeRomaji: String = "ローマ字"
     override val questionModeMeaning: String = "意味"

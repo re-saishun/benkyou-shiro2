@@ -4,13 +4,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -23,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +42,15 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQ
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.isLeadingRomajiLine
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.parseMeaningLines
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VocabQuestionModeSelector(
     title: String,
     subtitle: String,
     selected: VocabQuestionMode,
     onSelected: (VocabQuestionMode) -> Unit,
+    options: List<VocabQuestionMode> = VocabQuestionMode.entries,
+    testTagPrefix: String = "vocab_question_mode",
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -59,11 +65,13 @@ fun VocabQuestionModeSelector(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            maxItemsInEachRow = if (options.size <= 3) options.size else 2,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            VocabQuestionMode.entries.forEach { mode ->
+            options.forEach { mode ->
                 val isSelected = mode == selected
                 FilterChip(
                     selected = isSelected,
@@ -85,9 +93,49 @@ fun VocabQuestionModeSelector(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("vocab_question_mode_${mode.name.lowercase()}")
+                        .minimumInteractiveComponentSize()
+                        .testTag("${testTagPrefix}_${mode.name.lowercase()}")
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun VocabPromptBadgeRow(
+    questionMode: VocabQuestionMode,
+    answerMode: VocabQuestionMode,
+    modifier: Modifier = Modifier
+) {
+    val questionTitle = resolveString(questionMode.titleResolver)
+    val answerTitle = resolveString(answerMode.titleResolver)
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        ) {
+            Text(
+                text = resolveString { commonPractice.questionPromptBadge(questionTitle) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+        ) {
+            Text(
+                text = resolveString { commonPractice.answerPromptBadge(answerTitle) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
         }
     }
 }

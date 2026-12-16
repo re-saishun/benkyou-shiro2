@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -23,6 +24,7 @@ import ua.syt0r.kanji.core.srs.LetterPracticeType
 import ua.syt0r.kanji.core.srs.LetterSrsManager
 import ua.syt0r.kanji.core.srs.VocabPracticeType
 import ua.syt0r.kanji.core.time.TimeUtils
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRepository
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryRepository
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.LifecycleState
@@ -43,6 +45,7 @@ interface SubscribeOnStatsDataUseCase {
 class DefaultSubscribeOnStatsDataUseCase(
     private val letterSrsManager: LetterSrsManager,
     private val reviewHistoryRepository: ReviewHistoryRepository,
+    private val liveTestHistoryRepository: LiveTestHistoryRepository,
     private val timeUtils: TimeUtils,
     private val appPreferences: PreferencesContract.AppPreferences
 ) : SubscribeOnStatsDataUseCase {
@@ -51,7 +54,10 @@ class DefaultSubscribeOnStatsDataUseCase(
         lifecycleState: StateFlow<LifecycleState>
     ): Flow<RefreshableData<StatsData>> {
         return refreshableDataFlow(
-            dataChangeFlow = letterSrsManager.dataChangeFlow,
+            dataChangeFlow = merge(
+                letterSrsManager.dataChangeFlow,
+                liveTestHistoryRepository.changesFlow
+            ),
             lifecycleState = lifecycleState,
             valueProvider = { getStats(this) }
         )
@@ -80,7 +86,8 @@ class DefaultSubscribeOnStatsDataUseCase(
                 initialTimePeriod = today.year,
                 statsProvider = { getYearStats(it, resetTime) }
             ),
-            totalStats = getTotalStats()
+            totalStats = getTotalStats(),
+            testHistory = liveTestHistoryRepository.getAll()
         )
     }
 

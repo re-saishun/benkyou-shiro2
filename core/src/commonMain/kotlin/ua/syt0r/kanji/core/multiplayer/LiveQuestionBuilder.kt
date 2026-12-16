@@ -4,6 +4,7 @@ import ua.syt0r.kanji.core.VocabCardResolver
 import ua.syt0r.kanji.core.app_data.AppDataRepository
 import ua.syt0r.kanji.core.app_data.data.ReadingType
 import ua.syt0r.kanji.core.app_data.data.withoutAnnotations
+import ua.syt0r.kanji.core.japanese.CharacterClassification
 import ua.syt0r.kanji.core.japanese.allHiraganaReadings
 import ua.syt0r.kanji.core.japanese.getKanaInfo
 import ua.syt0r.kanji.core.japanese.hiraganaToKatakana
@@ -76,6 +77,18 @@ class DefaultLiveQuestionBuilder(
 
         if (rawChars.isEmpty()) return emptyList()
 
+        val qMode = config.letterQuestionMode
+        val aMode = if (config.letterAnswerMode == qMode) {
+            LiveLetterPromptMode.entries.first { it != qMode }
+        } else {
+            config.letterAnswerMode
+        }
+
+        val fallbackKanjiPool = listOf(
+            CharacterClassification.JLPT(5).dbValue,
+            CharacterClassification.JLPT(4).dbValue
+        )
+
         val questions = mutableListOf<LiveQuestion>()
         for (character in rawChars) {
             if (questions.size >= config.questionCount) break
@@ -90,22 +103,41 @@ class DefaultLiveQuestionBuilder(
                 val kanaInfo = runCatching { getKanaInfo(character.first()) }.getOrNull() ?: continue
                 val romaji = kanaInfo.reading.nihonShiki
                 val kanaLabel = kanaInfo.classification.resolveSimpleLabel()
-                val excluded = buildSet {
+                val excludedReadings = buildSet {
                     add(romaji)
                     kanaInfo.reading.alternative?.let { addAll(it) }
                 }
 
                 when (config.subMode) {
                     LiveSubMode.Writing -> {
+                        val prompt = when (qMode) {
+                            LiveLetterPromptMode.Meaning -> {
+                                if (config.noTranslationsLayout) {
+                                    if (aMode == LiveLetterPromptMode.Romaji) character else romaji
+                                } else {
+                                    kanaLabel
+                                }
+                            }
+                            else -> resolveKanaPromptValue(character, qMode, romaji, kanaLabel)
+                        }
+                        val secondary = when {
+                            config.noTranslationsLayout -> null
+                            qMode == LiveLetterPromptMode.Meaning &&
+                                aMode != LiveLetterPromptMode.Romaji -> romaji
+                            qMode != LiveLetterPromptMode.Meaning &&
+                                aMode != LiveLetterPromptMode.Meaning -> kanaLabel
+                            else -> null
+                        }
+                        val correct = resolveKanaPromptValue(character, aMode, romaji, kanaLabel)
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = romaji,
-                                secondaryPrompt = if (config.noTranslationsLayout) null else kanaLabel,
+                                prompt = prompt,
+                                secondaryPrompt = secondary,
                                 reading = character,
                                 romaji = romaji,
                                 meaning = kanaLabel,
-                                correctAnswer = character,
+                                correctAnswer = correct,
                                 writingChars = listOf(
                                     LiveWritingChar(
                                         char = character,
@@ -120,38 +152,52 @@ class DefaultLiveQuestionBuilder(
 
                     LiveSubMode.Reading,
                     LiveSubMode.Picker -> {
-                        val distractors = allHiraganaReadings.values
-                            .map { it.nihonShiki }
-                            .distinct()
-                            .filterNot { it in excluded }
-                            .shuffled()
-                            .take(CHOICE_COUNT - 1)
-                        val options = (listOf(romaji) + distractors).shuffled()
+                        val prompt = resolveKanaPromptValue(character, qMode, romaji, kanaLabel)
+                        val correct = resolveKanaPromptValue(character, aMode, romaji, kanaLabel)
+                        val distractors = buildKanaLetterDistractors(
+                            targetChar = character,
+                            correctAnswer = correct,
+                            answerMode = aMode,
+                            excludedReadings = excludedReadings,
+                            poolChars = baseChars
+                        )
+                        val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
+                        val secondary = if (config.showMeaning &&
+                            qMode != LiveLetterPromptMode.Meaning &&
+                            aMode != LiveLetterPromptMode.Meaning
+                        ) {
+                            kanaLabel
+                        } else {
+                            null
+                        }
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = character,
-                                secondaryPrompt = if (config.showMeaning) kanaLabel else null,
+                                prompt = prompt,
+                                secondaryPrompt = secondary,
                                 reading = romaji,
                                 romaji = romaji,
                                 meaning = kanaLabel,
                                 options = options,
-                                correctAnswer = romaji,
-                                correctIndex = options.indexOf(romaji)
+                                correctAnswer = correct,
+                                correctIndex = options.indexOf(correct)
                             )
                         )
                     }
 
                     LiveSubMode.Flashcard -> {
+                        val prompt = resolveKanaPromptValue(character, qMode, romaji, kanaLabel)
+                        val correct = resolveKanaPromptValue(character, aMode, romaji, kanaLabel)
+                        val secondary = if (qMode == LiveLetterPromptMode.Character) kanaLabel else null
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = character,
-                                secondaryPrompt = kanaLabel,
-                                reading = romaji,
+                                prompt = prompt,
+                                secondaryPrompt = secondary,
+                                reading = "$character ($romaji)",
                                 romaji = romaji,
                                 meaning = kanaLabel,
-                                correctAnswer = romaji
+                                correctAnswer = correct
                             )
                         )
                     }
@@ -168,42 +214,55 @@ class DefaultLiveQuestionBuilder(
                     ?: cleanedOn.firstOrNull()
                     ?: readings.keys.firstOrNull()
                     ?: character
-                val primaryReadingDisplay = if (config.useRomajiForKanaWords) {
-                    primaryReading.kanaToRomaji()
-                } else {
-                    primaryReading
-                }
-                val primaryMeaning = meanings.take(3).joinToString(", ").ifBlank { primaryReadingDisplay }
+                val primaryRomaji = primaryReading.kanaToRomaji().trim().ifBlank { primaryReading }
+                val primaryMeaning = meanings.take(3).joinToString(", ").ifBlank { primaryReading }
+                val shortMeaning = meanings.take(2).joinToString(", ").ifBlank { primaryReading }
                 val joinedReadings = buildList {
                     if (kun.isNotEmpty()) {
-                        val vals = kun.take(2).map { if (config.useRomajiForKanaWords) it.kanaToRomaji() else it }
-                        add("Kun: ${vals.joinToString(", ")}")
+                        add("Kun: ${kun.take(2).joinToString(", ")}")
                     }
                     if (on.isNotEmpty()) {
-                        val vals = on.take(2).map { if (config.useRomajiForKanaWords) it.kanaToRomaji() else it }
-                        add("On: ${vals.joinToString(", ")}")
+                        add("On: ${on.take(2).joinToString(", ")}")
                     }
                 }.joinToString("  |  ")
 
                 when (config.subMode) {
                     LiveSubMode.Writing -> {
+                        val readingHint = joinedReadings.ifBlank { primaryReading }
+                        val prompt = when (qMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> readingHint
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> if (config.noTranslationsLayout) {
+                                if (aMode == LiveLetterPromptMode.Reading) primaryRomaji else readingHint
+                            } else {
+                                primaryMeaning
+                            }
+                        }
+                        val secondary = when {
+                            config.noTranslationsLayout -> null
+                            qMode == LiveLetterPromptMode.Meaning &&
+                                aMode != LiveLetterPromptMode.Reading &&
+                                aMode != LiveLetterPromptMode.Romaji -> readingHint
+                            qMode != LiveLetterPromptMode.Meaning &&
+                                aMode != LiveLetterPromptMode.Meaning -> primaryMeaning
+                            else -> null
+                        }
+                        val correct = when (aMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> primaryReading
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> shortMeaning
+                        }
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = if (config.noTranslationsLayout) {
-                                    joinedReadings.ifBlank { primaryReadingDisplay }
-                                } else {
-                                    primaryMeaning
-                                },
-                                secondaryPrompt = if (config.noTranslationsLayout) {
-                                    null
-                                } else {
-                                    joinedReadings.ifBlank { primaryReadingDisplay }
-                                },
-                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
-                                romaji = primaryReading.kanaToRomaji(),
+                                prompt = prompt,
+                                secondaryPrompt = secondary,
+                                reading = readingHint,
+                                romaji = primaryRomaji,
                                 meaning = primaryMeaning,
-                                correctAnswer = character,
+                                correctAnswer = correct,
                                 writingChars = listOf(
                                     LiveWritingChar(
                                         char = character,
@@ -218,61 +277,70 @@ class DefaultLiveQuestionBuilder(
 
                     LiveSubMode.Reading,
                     LiveSubMode.Picker -> {
-                        val allValid = (cleanedKun + cleanedOn + readings.keys).toSet()
-                        val rawDistractors = buildList {
-                            if (primaryReading.isNotEmpty()) {
-                                addAll(appDataRepository.getCharacterReadingsOfLength(primaryReading.length, 20))
-                            }
-                            if (primaryReading.length > 1) {
-                                addAll(appDataRepository.getCharacterReadingsOfLength(primaryReading.length - 1, 12))
-                            }
-                            addAll(appDataRepository.getCharacterReadingsOfLength(1, 20))
+                        val prompt = when (qMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> primaryReading
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> shortMeaning
                         }
-                        val distractors = rawDistractors
-                            .asSequence()
-                            .map { candidate ->
-                                val adjusted = if (!preferKun) {
-                                    candidate.map { ch ->
-                                        if (ch.isHiragana()) hiraganaToKatakana(ch) else ch
-                                    }.joinToString("")
-                                } else candidate
-                                if (config.useRomajiForKanaWords) adjusted.kanaToRomaji() else adjusted
-                            }
-                            .distinct()
-                            .filterNot { it in allValid || it == primaryReading || it == primaryReadingDisplay }
-                            .shuffled()
-                            .take(CHOICE_COUNT - 1)
-                            .toList()
-                        val options = (listOf(primaryReadingDisplay) + distractors).shuffled()
+                        val correct = when (aMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> primaryReading
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> shortMeaning
+                        }
+                        val allValidReadings = (cleanedKun + cleanedOn + readings.keys).toSet()
+                        val distractors = buildKanjiLetterDistractors(
+                            targetChar = character,
+                            correctAnswer = correct,
+                            answerMode = aMode,
+                            preferKun = preferKun,
+                            allValidReadings = allValidReadings,
+                            poolChars = baseChars,
+                            fallbackClassifications = fallbackKanjiPool
+                        )
+                        val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
+                        val showExtraMeaning = (config.showMeaning ||
+                                (config.subMode == LiveSubMode.Reading && qMode == LiveLetterPromptMode.Character)) &&
+                                qMode != LiveLetterPromptMode.Meaning &&
+                                aMode != LiveLetterPromptMode.Meaning
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = character,
-                                secondaryPrompt = if (config.showMeaning || config.subMode == LiveSubMode.Reading) {
-                                    primaryMeaning
-                                } else {
-                                    null
-                                },
-                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
-                                romaji = primaryReading.kanaToRomaji(),
+                                prompt = prompt,
+                                secondaryPrompt = if (showExtraMeaning) primaryMeaning else null,
+                                reading = joinedReadings.ifBlank { primaryReading },
+                                romaji = primaryRomaji,
                                 meaning = primaryMeaning,
                                 options = options,
-                                correctAnswer = primaryReadingDisplay,
-                                correctIndex = options.indexOf(primaryReadingDisplay)
+                                correctAnswer = correct,
+                                correctIndex = options.indexOf(correct)
                             )
                         )
                     }
 
                     LiveSubMode.Flashcard -> {
+                        val prompt = when (qMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> primaryReading
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> shortMeaning
+                        }
+                        val correct = when (aMode) {
+                            LiveLetterPromptMode.Character -> character
+                            LiveLetterPromptMode.Reading -> primaryReading
+                            LiveLetterPromptMode.Romaji -> primaryRomaji
+                            LiveLetterPromptMode.Meaning -> shortMeaning
+                        }
                         questions.add(
                             LiveQuestion(
                                 index = questions.size,
-                                prompt = character,
-                                secondaryPrompt = "Kanji",
-                                reading = joinedReadings.ifBlank { primaryReadingDisplay },
-                                romaji = primaryReading.kanaToRomaji(),
+                                prompt = prompt,
+                                secondaryPrompt = if (qMode == LiveLetterPromptMode.Character) "Kanji" else null,
+                                reading = "$character  |  ${joinedReadings.ifBlank { primaryReading }}",
+                                romaji = primaryRomaji,
                                 meaning = primaryMeaning,
-                                correctAnswer = primaryReadingDisplay
+                                correctAnswer = correct
                             )
                         )
                     }
@@ -280,6 +348,140 @@ class DefaultLiveQuestionBuilder(
             }
         }
         return questions
+    }
+
+    private fun resolveKanaPromptValue(
+        character: String,
+        mode: LiveLetterPromptMode,
+        romaji: String,
+        kanaLabel: String
+    ): String {
+        return when (mode) {
+            LiveLetterPromptMode.Character -> character
+            LiveLetterPromptMode.Reading -> character
+            LiveLetterPromptMode.Romaji -> romaji
+            LiveLetterPromptMode.Meaning -> kanaLabel
+        }
+    }
+
+    private fun buildKanaLetterDistractors(
+        targetChar: String,
+        correctAnswer: String,
+        answerMode: LiveLetterPromptMode,
+        excludedReadings: Set<String>,
+        poolChars: List<String>
+    ): List<String> {
+        val isHiragana = targetChar.first().isHiragana()
+        val sameDeckKana = poolChars.filter { it != targetChar && it.first().isKana() }.shuffled()
+        val fallbackKana = allHiraganaReadings.keys.map { ch ->
+            if (isHiragana) ch.toString() else hiraganaToKatakana(ch).toString()
+        }.shuffled()
+
+        val result = linkedSetOf<String>()
+        for (candidateChar in (sameDeckKana + fallbackKana).distinct()) {
+            val info = runCatching { getKanaInfo(candidateChar.first()) }.getOrNull() ?: continue
+            val r = info.reading.nihonShiki
+            val label = info.classification.resolveSimpleLabel()
+            val candidateVal = resolveKanaPromptValue(candidateChar, answerMode, r, label)
+            val readingConflict = answerMode == LiveLetterPromptMode.Romaji &&
+                    r in excludedReadings
+            if (candidateVal.isNotBlank() && candidateVal != correctAnswer && !readingConflict) {
+                result.add(candidateVal)
+                if (result.size >= CHOICE_COUNT - 1) break
+            }
+        }
+        return result.toList()
+    }
+
+    private suspend fun buildKanjiLetterDistractors(
+        targetChar: String,
+        correctAnswer: String,
+        answerMode: LiveLetterPromptMode,
+        preferKun: Boolean,
+        allValidReadings: Set<String>,
+        poolChars: List<String>,
+        fallbackClassifications: List<String>
+    ): List<String> {
+        val allValidRomaji = allValidReadings.map { it.kanaToRomaji().trim().lowercase() }.toSet()
+        val distractors = linkedSetOf<String>()
+
+        val sameDeckKanji = poolChars.filter { it != targetChar && !it.first().isKana() }.shuffled()
+        val fallbackKanji = fallbackClassifications
+            .flatMap { appDataRepository.getKanjiForClassification(it) }
+            .filter { it != targetChar }
+            .shuffled()
+
+        for (candidateChar in (sameDeckKanji + fallbackKanji).distinct().take(48)) {
+            val candidateVal = resolveKanjiPromptValue(candidateChar, answerMode) ?: continue
+            val conflict = when (answerMode) {
+                LiveLetterPromptMode.Reading -> candidateVal in allValidReadings || candidateVal == correctAnswer
+                LiveLetterPromptMode.Romaji -> candidateVal.lowercase() in allValidRomaji ||
+                        candidateVal.equals(correctAnswer, ignoreCase = true)
+                LiveLetterPromptMode.Meaning -> candidateVal.equals(correctAnswer, ignoreCase = true)
+                LiveLetterPromptMode.Character -> candidateVal == correctAnswer
+            }
+            if (!conflict) {
+                distractors.add(candidateVal)
+                if (distractors.size >= CHOICE_COUNT - 1) return distractors.toList()
+            }
+        }
+
+        if (answerMode == LiveLetterPromptMode.Reading || answerMode == LiveLetterPromptMode.Romaji) {
+            val rawReadings = buildList {
+                addAll(appDataRepository.getCharacterReadingsOfLength(1, 20))
+                addAll(appDataRepository.getCharacterReadingsOfLength(2, 20))
+                addAll(allHiraganaReadings.keys.map { it.toString() })
+            }.shuffled()
+
+            for (raw in rawReadings) {
+                val adjusted = if (!preferKun) {
+                    raw.map { ch -> if (ch.isHiragana()) hiraganaToKatakana(ch) else ch }.joinToString("")
+                } else {
+                    raw
+                }
+                val candidateVal = when (answerMode) {
+                    LiveLetterPromptMode.Romaji -> adjusted.kanaToRomaji().trim()
+                    LiveLetterPromptMode.Reading -> adjusted
+                    else -> adjusted
+                }
+                val conflict = (answerMode == LiveLetterPromptMode.Reading && candidateVal in allValidReadings) ||
+                        (answerMode == LiveLetterPromptMode.Romaji && candidateVal.lowercase() in allValidRomaji) ||
+                        candidateVal == correctAnswer
+                if (candidateVal.isNotBlank() && !conflict) {
+                    distractors.add(candidateVal)
+                    if (distractors.size >= CHOICE_COUNT - 1) break
+                }
+            }
+        }
+
+        return distractors.toList()
+    }
+
+    private suspend fun resolveKanjiPromptValue(
+        character: String,
+        mode: LiveLetterPromptMode
+    ): String? {
+        return when (mode) {
+            LiveLetterPromptMode.Character -> character
+            LiveLetterPromptMode.Meaning -> appDataRepository.getMeanings(character)
+                .take(2).joinToString(", ").takeIf { it.isNotBlank() }
+
+            LiveLetterPromptMode.Reading,
+            LiveLetterPromptMode.Romaji -> {
+                val rMap = appDataRepository.getReadings(character)
+                val kunList = rMap.filter { it.value == ReadingType.KUN }.keys
+                    .map { it.substringBefore('.').trim('-') }.filter { it.isNotBlank() }
+                val onList = rMap.filter { it.value == ReadingType.ON }.keys
+                    .map { it.substringBefore('.').trim('-') }.filter { it.isNotBlank() }
+                val primary = kunList.firstOrNull() ?: onList.firstOrNull() ?: rMap.keys.firstOrNull()
+                    ?: return null
+                if (mode == LiveLetterPromptMode.Romaji) {
+                    primary.kanaToRomaji().trim().takeIf { it.isNotBlank() }
+                } else {
+                    primary
+                }
+            }
+        }
     }
 
     private suspend fun buildVocabQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
@@ -291,11 +493,23 @@ class DefaultLiveQuestionBuilder(
         if (cardIds.isEmpty()) return emptyList()
 
         val resolvedCards = cardIds.map { vocabCardResolver.resolveUserCard(it) }
+        val poolWords = resolvedCards
+            .map { it.kanjiReading?.takeIf { k -> k.isNotBlank() } ?: it.effectiveKanaReading() }
+            .filter { it.isNotBlank() }
+            .distinct()
         val poolKana = resolvedCards.map { it.effectiveKanaReading() }.filter { it.isNotBlank() }.distinct()
+        val poolRomaji = resolvedCards.map { it.effectiveRomaji() }.filter { it.isNotBlank() }.distinct()
         val poolMeanings = resolvedCards
             .map { extractShortChoiceMeaning(it.meaning, it.effectiveRomaji()) }
             .filter { it.isNotBlank() }
             .distinct()
+
+        val qMode = config.vocabPromptMode
+        val aMode = if (config.vocabAnswerMode == qMode) {
+            LiveVocabPromptMode.entries.first { it != qMode }
+        } else {
+            config.vocabAnswerMode
+        }
 
         val questions = mutableListOf<LiveQuestion>()
         for (card in resolvedCards) {
@@ -308,10 +522,15 @@ class DefaultLiveQuestionBuilder(
 
             when (config.subMode) {
                 LiveSubMode.Writing -> {
-                    val targetLetters = when {
-                        card.furigana != null -> card.furigana.withoutAnnotations()
-                        !card.kanjiReading.isNullOrBlank() -> card.kanjiReading
-                        else -> card.kanaReading
+                    val writeKana = aMode == LiveVocabPromptMode.Kana
+                    val targetLetters = if (writeKana) {
+                        card.kanaReading.ifBlank { kana }
+                    } else {
+                        when {
+                            card.furigana != null -> card.furigana.withoutAnnotations()
+                            !card.kanjiReading.isNullOrBlank() -> card.kanjiReading
+                            else -> card.kanaReading
+                        }
                     }
                     val writingChars = mutableListOf<LiveWritingChar>()
                     for (ch in targetLetters) {
@@ -330,16 +549,44 @@ class DefaultLiveQuestionBuilder(
                     if (writingChars.isEmpty()) continue
                     val totalStrokes = writingChars.sumOf { it.strokeCount }
                     val isPureKanaTarget = targetLetters.all { it.isKana() }
-                    val promptText = if (config.noTranslationsLayout) {
-                        if (config.showKanaReading && !isPureKanaTarget) kana else romaji
-                    } else {
-                        cleanPromptMeaning
+
+                    val promptText = when (qMode) {
+                        LiveVocabPromptMode.Word -> displayWord
+                        LiveVocabPromptMode.Kana -> kana
+                        LiveVocabPromptMode.Romaji -> romaji
+                        LiveVocabPromptMode.Meaning -> {
+                            if (config.noTranslationsLayout) {
+                                when {
+                                    aMode != LiveVocabPromptMode.Kana &&
+                                        config.showKanaReading && !isPureKanaTarget -> kana
+                                    aMode != LiveVocabPromptMode.Romaji -> romaji
+                                    else -> kana
+                                }
+                            } else {
+                                cleanPromptMeaning
+                            }
+                        }
                     }
-                    val secondaryText = if (config.noTranslationsLayout) {
-                        null
-                    } else {
-                        if (config.showKanaReading && !isPureKanaTarget) "$kana  ($romaji)" else romaji
+                    val secondaryText = when {
+                        config.noTranslationsLayout -> null
+                        qMode == LiveVocabPromptMode.Meaning -> {
+                            val canShowKana = config.showKanaReading &&
+                                !isPureKanaTarget &&
+                                aMode != LiveVocabPromptMode.Kana
+                            val canShowRomaji = aMode != LiveVocabPromptMode.Romaji &&
+                                aMode != LiveVocabPromptMode.Kana
+                            when {
+                                canShowKana && canShowRomaji -> "$kana  ($romaji)"
+                                canShowKana -> kana
+                                canShowRomaji -> romaji
+                                else -> null
+                            }
+                        }
+                        aMode != LiveVocabPromptMode.Meaning -> cleanPromptMeaning
+                        else -> null
                     }
+                    val correct = resolveVocabAnswerValue(aMode, displayWord, kana, romaji, shortMeaning)
+
                     questions.add(
                         LiveQuestion(
                             index = questions.size,
@@ -348,66 +595,41 @@ class DefaultLiveQuestionBuilder(
                             reading = kana,
                             romaji = romaji,
                             meaning = card.meaning,
-                            correctAnswer = displayWord,
+                            correctAnswer = correct,
                             writingChars = writingChars,
                             expectedStrokeCount = totalStrokes
                         )
                     )
                 }
 
-                LiveSubMode.Reading -> {
-                    if (kana.isBlank()) continue
-                    val distractors = buildKanaDistractors(kana, poolKana)
-                    val options = (listOf(kana) + distractors).distinct().take(CHOICE_COUNT).shuffled()
-                    questions.add(
-                        LiveQuestion(
-                            index = questions.size,
-                            prompt = displayWord,
-                            secondaryPrompt = shortMeaning,
-                            reading = kana,
-                            romaji = romaji,
-                            meaning = card.meaning,
-                            options = options,
-                            correctAnswer = kana,
-                            correctIndex = options.indexOf(kana)
-                        )
-                    )
-                }
-
+                LiveSubMode.Reading,
                 LiveSubMode.Picker -> {
-                    val prompt: String
-                    val correct: String
-                    val distractors: List<String>
-                    val secondary: String?
-                    when (config.vocabPromptMode) {
-                        LiveVocabPromptMode.Kana -> {
-                            prompt = kana
-                            correct = shortMeaning
-                            distractors = buildMeaningDistractors(correct, poolMeanings)
-                            secondary = null
-                        }
+                    if (aMode == LiveVocabPromptMode.Kana && kana.isBlank()) continue
+                    val prompt = resolveVocabPromptValue(qMode, displayWord, kana, romaji, cleanPromptMeaning)
+                    val correct = resolveVocabAnswerValue(aMode, displayWord, kana, romaji, shortMeaning)
+                    if (prompt.isBlank() || correct.isBlank()) continue
 
-                        LiveVocabPromptMode.Romaji -> {
-                            prompt = romaji
-                            correct = kana
-                            distractors = buildKanaDistractors(correct, poolKana)
-                            secondary = if (config.showMeaning) cleanPromptMeaning else null
-                        }
-
-                        LiveVocabPromptMode.Meaning -> {
-                            prompt = cleanPromptMeaning
-                            correct = kana
-                            distractors = buildKanaDistractors(correct, poolKana)
-                            secondary = null
-                        }
+                    val distractors = when (aMode) {
+                        LiveVocabPromptMode.Word -> buildWordDistractors(correct, poolWords)
+                        LiveVocabPromptMode.Kana -> buildKanaDistractors(correct, poolKana)
+                        LiveVocabPromptMode.Romaji -> buildRomajiDistractors(correct, poolRomaji)
+                        LiveVocabPromptMode.Meaning -> buildMeaningDistractors(correct, poolMeanings)
                     }
                     val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
+                    val secondary = if (config.showMeaning &&
+                        qMode != LiveVocabPromptMode.Meaning &&
+                        aMode != LiveVocabPromptMode.Meaning
+                    ) {
+                        cleanPromptMeaning
+                    } else {
+                        null
+                    }
                     questions.add(
                         LiveQuestion(
                             index = questions.size,
                             prompt = prompt,
                             secondaryPrompt = secondary,
-                            reading = "$displayWord ($kana)",
+                            reading = if (card.kanjiReading.isNullOrBlank()) kana else "$displayWord ($kana)",
                             romaji = romaji,
                             meaning = card.meaning,
                             options = options,
@@ -418,26 +640,69 @@ class DefaultLiveQuestionBuilder(
                 }
 
                 LiveSubMode.Flashcard -> {
-                    val frontPrompt = when (config.vocabPromptMode) {
-                        LiveVocabPromptMode.Kana -> displayWord
-                        LiveVocabPromptMode.Romaji -> romaji
-                        LiveVocabPromptMode.Meaning -> cleanPromptMeaning
-                    }
+                    val frontPrompt = resolveVocabPromptValue(qMode, displayWord, kana, romaji, cleanPromptMeaning)
+                    val correct = resolveVocabAnswerValue(aMode, displayWord, kana, romaji, shortMeaning)
                     questions.add(
                         LiveQuestion(
                             index = questions.size,
                             prompt = frontPrompt,
-                            secondaryPrompt = if (config.vocabPromptMode == LiveVocabPromptMode.Kana) null else "Vocabulary",
+                            secondaryPrompt = if (qMode == LiveVocabPromptMode.Word || qMode == LiveVocabPromptMode.Kana) null else "Vocabulary",
                             reading = if (card.kanjiReading.isNullOrBlank()) kana else "${card.kanjiReading} ($kana)",
                             romaji = romaji,
                             meaning = card.meaning,
-                            correctAnswer = shortMeaning
+                            correctAnswer = correct
                         )
                     )
                 }
             }
         }
         return questions
+    }
+
+    private fun resolveVocabPromptValue(
+        mode: LiveVocabPromptMode,
+        displayWord: String,
+        kana: String,
+        romaji: String,
+        cleanPromptMeaning: String
+    ): String {
+        return when (mode) {
+            LiveVocabPromptMode.Word -> displayWord
+            LiveVocabPromptMode.Kana -> kana
+            LiveVocabPromptMode.Romaji -> romaji
+            LiveVocabPromptMode.Meaning -> cleanPromptMeaning
+        }
+    }
+
+    private fun resolveVocabAnswerValue(
+        mode: LiveVocabPromptMode,
+        displayWord: String,
+        kana: String,
+        romaji: String,
+        shortMeaning: String
+    ): String {
+        return when (mode) {
+            LiveVocabPromptMode.Word -> displayWord
+            LiveVocabPromptMode.Kana -> kana
+            LiveVocabPromptMode.Romaji -> romaji
+            LiveVocabPromptMode.Meaning -> shortMeaning
+        }
+    }
+
+    private suspend fun buildWordDistractors(correct: String, pool: List<String>): List<String> {
+        val result = linkedSetOf<String>()
+        pool.filter { it != correct && it.isNotBlank() }.shuffled().forEach {
+            if (result.size < CHOICE_COUNT - 1) result.add(it)
+        }
+        if (result.size < CHOICE_COUNT - 1) {
+            appDataRepository.getImportDeckWords("n5").shuffled().forEach { word ->
+                val candidate = word.kanji?.takeIf { it.isNotBlank() } ?: word.kana
+                if (candidate.isNotBlank() && candidate != correct) {
+                    if (result.size < CHOICE_COUNT - 1) result.add(candidate)
+                }
+            }
+        }
+        return result.toList()
     }
 
     private suspend fun buildKanaDistractors(correct: String, pool: List<String>): List<String> {
@@ -449,6 +714,21 @@ class DefaultLiveQuestionBuilder(
             val len = correct.length.coerceAtLeast(1)
             appDataRepository.getCharacterReadingsOfLength(len, 16)
                 .filter { it != correct && it.isNotBlank() }
+                .shuffled()
+                .forEach { if (result.size < CHOICE_COUNT - 1) result.add(it) }
+        }
+        return result.toList()
+    }
+
+    private suspend fun buildRomajiDistractors(correct: String, pool: List<String>): List<String> {
+        val result = linkedSetOf<String>()
+        pool.filter { !it.equals(correct, ignoreCase = true) && it.isNotBlank() }.shuffled().forEach {
+            if (result.size < CHOICE_COUNT - 1) result.add(it)
+        }
+        if (result.size < CHOICE_COUNT - 1) {
+            appDataRepository.getCharacterReadingsOfLength(2, 16)
+                .map { it.kanaToRomaji().trim() }
+                .filter { it.isNotBlank() && !it.equals(correct, ignoreCase = true) }
                 .shuffled()
                 .forEach { if (result.size < CHOICE_COUNT - 1) result.add(it) }
         }

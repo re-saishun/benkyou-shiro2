@@ -203,6 +203,9 @@ class DefaultLiveMultiplayerRepository(
             put("p_questions", json.encodeToJsonElement(questions))
             put("p_settings", buildJsonObject {
                 put("vocabPromptMode", config.vocabPromptMode.apiValue)
+                put("vocabAnswerMode", config.vocabAnswerMode.apiValue)
+                put("letterQuestionMode", config.letterQuestionMode.apiValue)
+                put("letterAnswerMode", config.letterAnswerMode.apiValue)
                 put("shuffle", config.shuffle)
                 put("showMeaning", config.showMeaning)
                 put("showKanaReading", config.showKanaReading)

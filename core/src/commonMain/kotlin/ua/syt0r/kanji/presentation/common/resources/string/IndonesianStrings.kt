@@ -305,6 +305,8 @@ object IndonesianStatsStrings : StatsStrings {
     override val formattedDuration: (Duration) -> String = { formatDuration(it) }
     override val uniqueLettersReviewed: String = "Karakter unik yang diulas"
     override val uniqueWordsReviewed: String = "Kata unik yang diulas"
+    override val testHistoryTitle: String = "Riwayat Tes"
+    override val testHistoryEmpty: String = "Belum ada riwayat tes yang tersimpan."
 }
 
 object IndonesianSearchStrings : SearchStrings {
@@ -693,6 +695,9 @@ object IndonesianCommonPracticeStrings : CommonPracticeStrings {
         "Pindah ke ringkasan, perkembangan Anda saat ini sudah tersimpan"
     override val earlyFinishDialogCancelButton: String = "Batal"
     override val earlyFinishDialogAcceptButton: String = "Selesai"
+
+    override val questionPromptBadge: (String) -> String = { "Soal: $it" }
+    override val answerPromptBadge: (String) -> String = { "Jawaban: $it" }
 }
 
 object IndonesianLetterPracticeStrings : LetterPracticeStrings {
@@ -730,6 +735,16 @@ object IndonesianLetterPracticeStrings : LetterPracticeStrings {
     override val variantsHint: String = "Klik untuk menampilkan"
     override val unicodeTitle: (String) -> String = { "Unicode: $it" }
     override val strokeCountTitle: (count: Int) -> String = { "Jumlah goresan: $it" }
+
+    override val questionPromptTitle: String = "Tipe Soal"
+    override val questionPromptMessage: String = "Pilih bagian yang ditampilkan pada kartu soal"
+    override val answerPromptTitle: String = "Target Jawaban"
+    override val answerPromptMessage: String = "Pilih bagian yang harus dijawab"
+    override val writingAnswerPromptMessage: String = "Pilih bagian yang menjadi target jawaban saat latihan menulis"
+    override val promptCharacter: String = "Kanji"
+    override val promptReading: String = "Kana"
+    override val promptRomaji: String = "Romaji"
+    override val promptMeaning: String = "Arti"
 }
 
 object IndonesianVocabPracticeStrings : VocabPracticeStrings {
@@ -740,10 +755,20 @@ object IndonesianVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationMessage: String =
         "Pilih visibilitas arti saat jawaban belum dipilih"
     override val questionModeConfigurationTitle: String = "Tipe Soal"
+    override val answerModeConfigurationTitle: String = "Target Jawaban"
     override val flashcardQuestionModeConfigurationMessage: String =
         "Pilih tampilan soal di sisi depan kartu hafalan"
+    override val flashcardAnswerModeConfigurationMessage: String =
+        "Pilih bagian yang diingat di sisi belakang kartu hafalan"
     override val readingPickerQuestionModeConfigurationMessage: String =
         "Pilih format soal yang ditampilkan sebelum memilih jawaban"
+    override val readingPickerAnswerModeConfigurationMessage: String =
+        "Pilih format bagian yang menjadi pilihan jawaban"
+    override val writingQuestionModeConfigurationMessage: String =
+        "Pilih petunjuk soal yang ditampilkan saat menulis"
+    override val writingAnswerModeConfigurationMessage: String =
+        "Pilih bagian yang menjadi target jawaban saat latihan menulis"
+    override val questionModeWord: String = "Kanji"
     override val questionModeKana: String = "Kana"
     override val questionModeRomaji: String = "Romaji"
     override val questionModeMeaning: String = "Arti"

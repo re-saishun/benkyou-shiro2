@@ -93,9 +93,13 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeCo
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationEnumSelector
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationItemsSelector
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationOption
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.resolveDifferentLetterPrompt
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui.LetterPromptModeSelector
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.resolveDifferentVocabPrompt
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabQuestionModeSelector
 import kotlin.math.max
 
@@ -518,6 +522,8 @@ private fun TestPracticeConfigurationStage(
 
                 when (uiState.subMode) {
                     LiveSubMode.Writing -> {
+                        var questionMode by uiState.letterQuestionMode
+                        var answerMode by uiState.letterAnswerMode
                         var selectedHintMode by uiState.hintMode
                         var selectedInputMode by uiState.inputMode
                         var kanaRomaji by uiState.useRomajiForKanaWords
@@ -525,6 +531,26 @@ private fun TestPracticeConfigurationStage(
                         var leftHandedMode by uiState.leftHandedMode
                         var altStrokeEvaluatorEnabled by uiState.altStrokeEvaluatorEnabled
 
+                        LetterPromptModeSelector(
+                            title = letterStrings.questionPromptTitle,
+                            subtitle = letterStrings.questionPromptMessage,
+                            selected = questionMode,
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_letter_writing_question_mode"
+                        )
+                        LetterPromptModeSelector(
+                            title = letterStrings.answerPromptTitle,
+                            subtitle = letterStrings.writingAnswerPromptMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_letter_writing_answer_mode"
+                        )
                         PracticeConfigurationEnumSelector(
                             title = letterStrings.hintStrokesTitle,
                             subtitle = letterStrings.hintStrokesMessage,
@@ -566,7 +592,30 @@ private fun TestPracticeConfigurationStage(
                     }
 
                     LiveSubMode.Reading -> {
+                        var questionMode by uiState.letterQuestionMode
+                        var answerMode by uiState.letterAnswerMode
                         var kanaRomaji by uiState.useRomajiForKanaWords
+
+                        LetterPromptModeSelector(
+                            title = letterStrings.questionPromptTitle,
+                            subtitle = letterStrings.questionPromptMessage,
+                            selected = questionMode,
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_letter_reading_question_mode"
+                        )
+                        LetterPromptModeSelector(
+                            title = letterStrings.answerPromptTitle,
+                            subtitle = letterStrings.answerPromptMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_letter_reading_answer_mode"
+                        )
                         PracticeConfigurationOption(
                             title = letterStrings.kanaRomajiTitle,
                             subtitle = letterStrings.kanaRomajiMessage,
@@ -576,15 +625,39 @@ private fun TestPracticeConfigurationStage(
                     }
 
                     LiveSubMode.Picker -> {
+                        var questionMode by uiState.letterQuestionMode
+                        var answerMode by uiState.letterAnswerMode
                         var showMeaning by uiState.showMeaning
                         var kanaRomaji by uiState.useRomajiForKanaWords
 
-                        PracticeConfigurationOption(
-                            title = vocabStrings.readingMeaningConfigurationTitle,
-                            subtitle = vocabStrings.readingMeaningConfigurationMessage,
-                            checked = showMeaning,
-                            onChange = { showMeaning = it }
+                        LetterPromptModeSelector(
+                            title = letterStrings.questionPromptTitle,
+                            subtitle = letterStrings.questionPromptMessage,
+                            selected = questionMode,
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_letter_picker_question_mode"
                         )
+                        LetterPromptModeSelector(
+                            title = letterStrings.answerPromptTitle,
+                            subtitle = letterStrings.answerPromptMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_letter_picker_answer_mode"
+                        )
+                        if (questionMode != LetterPromptMode.Meaning && answerMode != LetterPromptMode.Meaning) {
+                            PracticeConfigurationOption(
+                                title = vocabStrings.readingMeaningConfigurationTitle,
+                                subtitle = vocabStrings.readingMeaningConfigurationMessage,
+                                checked = showMeaning,
+                                onChange = { showMeaning = it }
+                            )
+                        }
                         PracticeConfigurationOption(
                             title = letterStrings.kanaRomajiTitle,
                             subtitle = letterStrings.kanaRomajiMessage,
@@ -594,7 +667,30 @@ private fun TestPracticeConfigurationStage(
                     }
 
                     LiveSubMode.Flashcard -> {
+                        var questionMode by uiState.letterQuestionMode
+                        var answerMode by uiState.letterAnswerMode
                         var kanaRomaji by uiState.useRomajiForKanaWords
+
+                        LetterPromptModeSelector(
+                            title = letterStrings.questionPromptTitle,
+                            subtitle = letterStrings.questionPromptMessage,
+                            selected = questionMode,
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentLetterPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_letter_flashcard_question_mode"
+                        )
+                        LetterPromptModeSelector(
+                            title = letterStrings.answerPromptTitle,
+                            subtitle = letterStrings.answerPromptMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentLetterPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_letter_flashcard_answer_mode"
+                        )
                         PracticeConfigurationOption(
                             title = letterStrings.kanaRomajiTitle,
                             subtitle = letterStrings.kanaRomajiMessage,
@@ -612,6 +708,7 @@ private fun TestPracticeConfigurationStage(
                 when (uiState.subMode) {
                     LiveSubMode.Flashcard -> {
                         var questionMode by uiState.vocabQuestionMode
+                        var answerMode by uiState.vocabAnswerMode
                         VocabWordsPreview(
                             words = uiState.previewItems,
                             selectedCount = selectorState.selectedCountIntState
@@ -620,13 +717,28 @@ private fun TestPracticeConfigurationStage(
                             title = vocabStrings.questionModeConfigurationTitle,
                             subtitle = vocabStrings.flashcardQuestionModeConfigurationMessage,
                             selected = questionMode,
-                            onSelected = { questionMode = it }
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentVocabPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_vocab_flashcard_question_mode"
+                        )
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.answerModeConfigurationTitle,
+                            subtitle = vocabStrings.flashcardAnswerModeConfigurationMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_vocab_flashcard_answer_mode"
                         )
                     }
 
                     LiveSubMode.Reading,
                     LiveSubMode.Picker -> {
                         var questionMode by uiState.vocabQuestionMode
+                        var answerMode by uiState.vocabAnswerMode
                         var showMeaning by uiState.showMeaning
 
                         VocabWordsPreview(
@@ -637,9 +749,23 @@ private fun TestPracticeConfigurationStage(
                             title = vocabStrings.questionModeConfigurationTitle,
                             subtitle = vocabStrings.readingPickerQuestionModeConfigurationMessage,
                             selected = questionMode,
-                            onSelected = { questionMode = it }
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentVocabPrompt(it, answerMode)
+                            },
+                            testTagPrefix = "live_vocab_picker_question_mode"
                         )
-                        if (questionMode == VocabQuestionMode.Romaji) {
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.answerModeConfigurationTitle,
+                            subtitle = vocabStrings.readingPickerAnswerModeConfigurationMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_vocab_picker_answer_mode"
+                        )
+                        if (questionMode != VocabQuestionMode.Meaning && answerMode != VocabQuestionMode.Meaning) {
                             PracticeConfigurationOption(
                                 title = vocabStrings.readingMeaningConfigurationTitle,
                                 subtitle = vocabStrings.readingMeaningConfigurationMessage,
@@ -650,6 +776,8 @@ private fun TestPracticeConfigurationStage(
                     }
 
                     LiveSubMode.Writing -> {
+                        var questionMode by uiState.vocabQuestionMode
+                        var answerMode by uiState.vocabAnswerMode
                         var selectedHintMode by uiState.hintMode
                         var selectedInputMode by uiState.inputMode
                         var showKanaReading by uiState.showKanaReading
@@ -660,6 +788,29 @@ private fun TestPracticeConfigurationStage(
                         VocabWordsPreview(
                             words = uiState.previewItems,
                             selectedCount = selectorState.selectedCountIntState
+                        )
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.questionModeConfigurationTitle,
+                            subtitle = vocabStrings.writingQuestionModeConfigurationMessage,
+                            selected = questionMode,
+                            onSelected = {
+                                questionMode = it
+                                answerMode = resolveDifferentVocabPrompt(
+                                    selected = it,
+                                    other = answerMode
+                                )
+                            },
+                            testTagPrefix = "live_vocab_writing_question_mode"
+                        )
+                        VocabQuestionModeSelector(
+                            title = vocabStrings.answerModeConfigurationTitle,
+                            subtitle = vocabStrings.writingAnswerModeConfigurationMessage,
+                            selected = answerMode,
+                            onSelected = {
+                                answerMode = it
+                                questionMode = resolveDifferentVocabPrompt(it, questionMode)
+                            },
+                            testTagPrefix = "live_vocab_writing_answer_mode"
                         )
                         PracticeConfigurationEnumSelector(
                             title = letterStrings.hintStrokesTitle,

@@ -65,8 +65,12 @@ const app = {
   currentStrokePoints: null,
   lastRenderedChoiceKey: "",
   renderedScores: {},
-  lastStandingsSignature: ""
+  lastStandingsSignature: "",
+  leaderboardEnteredKey: "",
+  leaderboardEnteredMs: 0
 };
+
+const LEADERBOARD_AUTO_ADVANCE_SECONDS = 6;
 
 const el = (id) => document.getElementById(id);
 
@@ -520,6 +524,17 @@ function applyRoomUpdate(nextRoom) {
     app.hasObservedNonPlayingState = true;
     app.trackedQuestionKey = "";
   }
+
+  if (nextRoom.status === "leaderboard") {
+    const lbKey = `${nextRoom.id}:${nextRoom.current_index}:lb`;
+    if (app.leaderboardEnteredKey !== lbKey) {
+      app.leaderboardEnteredKey = lbKey;
+      app.leaderboardEnteredMs = effectiveNowMs();
+    }
+  } else {
+    app.leaderboardEnteredKey = "";
+    app.leaderboardEnteredMs = 0;
+  }
 }
 
 async function fetchRoomBundle() {
@@ -607,6 +622,8 @@ function subscribeRoom(roomId) {
         prevTimeUp = nowTimeUp;
         renderPlayState();
       }
+    } else if (app.room?.status === "leaderboard") {
+      updateLeaderboardCountdownUI();
     }
   }, 250);
 }
@@ -732,7 +749,8 @@ function renderAnimatedLeaderboard(targetEl, isFinal) {
     app.renderedScores[p.id] = scoreVal;
 
     const row = document.createElement("div");
-    row.className = "lb-row" + (isMe ? " is-me" : "") + (idx === 0 ? " is-leader" : "");
+    const podiumClass = idx === 0 ? " podium-1" : idx === 1 ? " podium-2" : idx === 2 ? " podium-3" : "";
+    row.className = "lb-row" + (isMe ? " is-me" : "") + podiumClass;
     row.style.animationDelay = `${Math.min(idx * 55, 320)}ms`;
 
     const top = document.createElement("div");
@@ -744,12 +762,13 @@ function renderAnimatedLeaderboard(targetEl, isFinal) {
     left.style.flex = "1";
 
     const rankSpan = document.createElement("span");
-    rankSpan.className = "lb-rank" + (idx === 0 ? " rank-1" : "");
+    const rankClass = idx === 0 ? " rank-1" : idx === 1 ? " rank-2" : idx === 2 ? " rank-3" : "";
+    rankSpan.className = "lb-rank" + rankClass;
     rankSpan.textContent = `#${idx + 1}`;
 
     const nameCol = document.createElement("div");
     nameCol.style.minWidth = "0";
-    nameCol.innerHTML = `<div style="font-weight:${isMe ? "700" : "600"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.nickname + (isMe ? " (You)" : ""))}</div>` +
+    nameCol.innerHTML = `<div style="font-weight:${isMe || idx === 0 ? "700" : "600"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.nickname + (isMe ? " (You)" : ""))}</div>` +
       (p.streak > 1 ? `<div style="font-size:11px;color:var(--accent);font-weight:600;">${p.streak} streak</div>` : "");
 
     left.appendChild(rankSpan);
@@ -774,7 +793,7 @@ function renderAnimatedLeaderboard(targetEl, isFinal) {
     const barTrack = document.createElement("div");
     barTrack.className = "lb-bar-track";
     const barFill = document.createElement("div");
-    barFill.className = "lb-bar-fill";
+    barFill.className = "lb-bar-fill" + rankClass;
     const pct = scoreVal <= 0 ? 0 : Math.max(6, Math.round((scoreVal / maxScore) * 100));
     barTrack.appendChild(barFill);
 
@@ -788,6 +807,55 @@ function renderAnimatedLeaderboard(targetEl, isFinal) {
       });
     });
   });
+}
+
+function computeLeaderboardRemainingSeconds() {
+  const r = app.room;
+  if (!r || r.status !== "leaderboard") return LEADERBOARD_AUTO_ADVANCE_SECONDS;
+
+  const lbKey = `${r.id}:${r.current_index}:lb`;
+  if (app.leaderboardEnteredKey !== lbKey) {
+    app.leaderboardEnteredKey = lbKey;
+    app.leaderboardEnteredMs = effectiveNowMs();
+  }
+
+  const now = effectiveNowMs();
+  let anchor = app.leaderboardEnteredMs || now;
+  if (r.updated_at) {
+    const updatedMs = new Date(r.updated_at).getTime();
+    if (Number.isFinite(updatedMs)) {
+      const diffSec = (now - updatedMs) / 1000;
+      if (diffSec >= -2 && diffSec <= 60) {
+        anchor = updatedMs;
+      }
+    }
+  }
+  const elapsedSec = Math.max(0, Math.floor((now - anchor) / 1000));
+  return Math.max(0, Math.min(LEADERBOARD_AUTO_ADVANCE_SECONDS, LEADERBOARD_AUTO_ADVANCE_SECONDS - elapsedSec));
+}
+
+function updateLeaderboardCountdownUI() {
+  const r = app.room;
+  if (!r) return;
+  const isFinal = r.status === "finished";
+  const wrap = el("standingsCountdownWrap");
+  const liveStatus = el("standingsLiveStatus");
+  if (isFinal || r.status !== "leaderboard") {
+    wrap.classList.add("hidden");
+    liveStatus.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  liveStatus.classList.remove("hidden");
+
+  const rem = computeLeaderboardRemainingSeconds();
+  const hasNext = (r.current_index + 1) < (r.questions?.length || 0);
+  el("standingsLiveText").textContent = `${rem}s`;
+  el("standingsCountdownText").textContent = hasNext
+    ? `Next question in ${rem}s`
+    : `Final standings in ${rem}s`;
+  const pct = Math.max(0, Math.min(100, (rem / LEADERBOARD_AUTO_ADVANCE_SECONDS) * 100));
+  el("standingsCountdownFill").style.width = `${pct}%`;
 }
 
 function updateTimerUI() {
@@ -846,7 +914,7 @@ function renderPlayState() {
     }
 
     const locked = Boolean(myAns) || timeUp || app.isSubmitting;
-    const choiceKey = `${r.current_index}:${locked}:${Boolean(myAns)}:${myAns?.is_correct}`;
+    const choiceKey = `${r.id}:${r.current_index}:${locked}:${Boolean(myAns)}:${myAns?.is_correct}`;
     if (app.lastRenderedChoiceKey !== choiceKey) {
       app.lastRenderedChoiceKey = choiceKey;
       const optsEl = el("choiceOptions");
@@ -976,7 +1044,11 @@ function renderScreen() {
   } else {
     const isFinal = r.status === "finished";
     el("standingsTitle").textContent = isFinal ? "Final Standings" : "Leaderboard";
-    el("standingsLiveStatus").classList.toggle("hidden", isFinal);
+    el("standingsQuestionLabel").textContent = isFinal
+      ? ""
+      : `Question ${(r.current_index || 0) + 1} of ${Math.max(1, r.questions?.length || 1)}`;
+    el("standingsQuestionLabel").classList.toggle("hidden", isFinal);
+    updateLeaderboardCountdownUI();
     renderAnimatedLeaderboard(el("standingsList"), isFinal);
     el("backToJoinBtn").classList.toggle("hidden", !isFinal);
   }

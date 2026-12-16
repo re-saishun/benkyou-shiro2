@@ -97,9 +97,19 @@ interface PreferencesContract {
 
         val vocabFlashcardMeaningInFront: SuspendedProperty<Boolean>
         val vocabFlashcardQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode>
+        val vocabFlashcardAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode>
         val vocabReadingPickerShowMeaning: SuspendedProperty<Boolean>
         val vocabReadingPickerQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode>
+        val vocabReadingPickerAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode>
+        val vocabWritingQuestionMode: SuspendedProperty<PreferencesVocabQuestionMode>
+        val vocabWritingAnswerMode: SuspendedProperty<PreferencesVocabQuestionMode>
         val letterReadingPickerShowMeaning: SuspendedProperty<Boolean>
+        val letterWritingQuestionMode: SuspendedProperty<PreferencesLetterPromptMode>
+        val letterWritingAnswerMode: SuspendedProperty<PreferencesLetterPromptMode>
+        val letterReadingQuestionMode: SuspendedProperty<PreferencesLetterPromptMode>
+        val letterReadingAnswerMode: SuspendedProperty<PreferencesLetterPromptMode>
+        val letterReadingPickerQuestionMode: SuspendedProperty<PreferencesLetterPromptMode>
+        val letterReadingPickerAnswerMode: SuspendedProperty<PreferencesLetterPromptMode>
         val vocabWritingShowKanaReading: SuspendedProperty<Boolean>
         val vocabWritingHintMode: SuspendedProperty<PreferencesWritingHintMode>
 
@@ -116,7 +126,8 @@ enum class PreferencesThemePalette { Shu, Sumi, Matcha, Sakura, Ai, Suna }
 enum class PreferencesLetterPracticeWritingInputMode { Stroke, Character }
 enum class PreferencesWritingHintMode { OnlyNew, All, None }
 enum class PreferencesVocabPracticeType { Flashcard, ReadingPicker, Writing }
-enum class PreferencesVocabQuestionMode { Kana, Romaji, Meaning }
+enum class PreferencesVocabQuestionMode { Kana, Romaji, Meaning, Word }
+enum class PreferencesLetterPromptMode { Character, Reading, Romaji, Meaning }
 enum class PreferencesDefaultHomeTab { GeneralDashboard, Grammar, Memorize, Speak }
 enum class PreferencesContentLanguage { English, Indonesian }
 enum class PreferencesTextAnalysisProvider { Automatic, Gemini }

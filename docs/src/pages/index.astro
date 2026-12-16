@@ -154,10 +154,21 @@ import Landing from "../components/Landing.astro";
     <main id="standingsView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
       <section class="card">
         <div class="row-between">
-          <div id="standingsTitle" style="font-size:20px;font-weight:700;">Leaderboard</div>
-          <div id="standingsLiveStatus" class="row" style="gap:6px;font-size:12px;color:var(--muted);">
+          <div style="min-width:0;">
+            <div id="standingsTitle" style="font-size:20px;font-weight:700;">Leaderboard</div>
+            <div id="standingsQuestionLabel" style="font-size:12px;color:var(--muted);"></div>
+          </div>
+          <div id="standingsLiveStatus" class="pill pill-accent tnum" style="gap:6px;">
             <span class="live-dot"></span>
-            <span>Waiting for host</span>
+            <span id="standingsLiveText">6s</span>
+          </div>
+        </div>
+        <div id="standingsCountdownWrap" class="lb-countdown">
+          <div class="lb-countdown-head">
+            <span id="standingsCountdownText">Next question in 6s</span>
+          </div>
+          <div class="lb-countdown-track">
+            <div id="standingsCountdownFill" class="lb-countdown-fill" style="width:100%"></div>
           </div>
         </div>
         <div id="standingsList" class="lb-list"></div>

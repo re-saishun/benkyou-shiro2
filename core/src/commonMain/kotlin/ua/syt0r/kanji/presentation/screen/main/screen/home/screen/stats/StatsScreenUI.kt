@@ -19,25 +19,37 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRecord
+import ua.syt0r.kanji.presentation.common.CommonDateTimeFormat
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
@@ -235,6 +247,8 @@ fun StatsSectionUI(
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 124.dp)
                     )
                 }
+
+                TestHistorySection(records = statsData.testHistory)
             }
         }
     }
@@ -415,9 +429,148 @@ private fun LoadedState(screenState: ScreenState.Loaded) {
         }
 
         item(span = StaggeredGridItemSpan.FullLine) {
+            TestHistorySection(records = statsData.testHistory)
+        }
+
+        item(span = StaggeredGridItemSpan.FullLine) {
             Spacer(Modifier.height(20.dp))
         }
 
+    }
+}
+
+@Composable
+private fun TestHistorySection(
+    records: List<LiveTestHistoryRecord>,
+    modifier: Modifier = Modifier
+) {
+    val appColors = MaterialTheme.appColors
+    val strings = resolveString { stats }
+    val liveStrings = resolveString { liveTest }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("stats_test_history_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Header(text = strings.testHistoryTitle)
+            if (records.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = appColors.progressTrack
+                ) {
+                    Text(
+                        text = records.size.toString(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = appColors.textMuted,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = appColors.card,
+                contentColor = appColors.textPrimary
+            ),
+            border = appCardBorder()
+        ) {
+            if (records.isEmpty()) {
+                Text(
+                    text = strings.testHistoryEmpty,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = appColors.textMuted,
+                    modifier = Modifier.padding(18.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    records.forEachIndexed { index, record ->
+                        if (index > 0) {
+                            HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.6f))
+                        }
+                        val formattedDate = record.recordedAt
+                            .toLocalDateTime(TimeZone.currentSystemDefault())
+                            .format(CommonDateTimeFormat)
+                        val standingText = if (record.rank > 0) {
+                            liveStrings.saveResultScoreRankValue(
+                                record.points,
+                                record.rank,
+                                record.totalParticipants
+                            )
+                        } else {
+                            liveStrings.saveResultHostSpectatorValue(record.totalParticipants)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("stats_test_history_item_${record.id}"),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = appColors.accent.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = record.roomCode,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = appColors.accent,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = record.roomName.ifBlank { "${record.category} · ${record.subMode}" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = appColors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Text(
+                                text = standingText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = appColors.textPrimary
+                            )
+                            Text(
+                                text = "$formattedDate  ·  ${record.category}/${record.subMode}  ·  v${record.appVersion}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = appColors.textMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

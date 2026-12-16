@@ -7,6 +7,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.Lette
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeQueueItemDescriptor
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeQueueState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeReviewState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
 
 interface GetLetterPracticeReviewStateUseCase {
@@ -67,7 +68,9 @@ class DefaultGetLetterPracticeReviewStateUseCase(
                     layout = descriptor.layoutConfiguration,
                     itemData = queueState.data as LetterPracticeItemData.ReadingPickerData,
                     answers = queueState.answers,
-                    showMeaning = descriptor.showMeaning
+                    showMeaning = descriptor.showMeaning &&
+                            descriptor.layoutConfiguration.questionMode != LetterPromptMode.Meaning &&
+                            descriptor.layoutConfiguration.answerMode != LetterPromptMode.Meaning
                 )
             }
         }

@@ -305,6 +305,8 @@ object EnglishStatsStrings : StatsStrings {
     override val formattedDuration: (Duration) -> String = { formatDuration(it) }
     override val uniqueLettersReviewed: String = "Unique letters reviewed"
     override val uniqueWordsReviewed: String = "Unique words reviewed"
+    override val testHistoryTitle: String = "Test History"
+    override val testHistoryEmpty: String = "No saved test sessions yet."
 }
 
 object EnglishSearchStrings : SearchStrings {
@@ -694,6 +696,9 @@ object EnglishCommonPracticeStrings : CommonPracticeStrings {
         "Navigate to the summary, your current progress is already saved"
     override val earlyFinishDialogCancelButton: String = "Cancel"
     override val earlyFinishDialogAcceptButton: String = "Finish"
+
+    override val questionPromptBadge: (String) -> String = { "Question: $it" }
+    override val answerPromptBadge: (String) -> String = { "Answer: $it" }
 }
 
 object EnglishLetterPracticeStrings : LetterPracticeStrings {
@@ -731,6 +736,16 @@ object EnglishLetterPracticeStrings : LetterPracticeStrings {
     override val variantsHint: String = "Click to reveal"
     override val unicodeTitle: (String) -> String = { "Unicode: $it" }
     override val strokeCountTitle: (count: Int) -> String = { "Stroke count: $it" }
+
+    override val questionPromptTitle: String = "Question Prompt"
+    override val questionPromptMessage: String = "Choose what is shown on the question card"
+    override val answerPromptTitle: String = "Answer Prompt"
+    override val answerPromptMessage: String = "Choose what should be answered"
+    override val writingAnswerPromptMessage: String = "Choose what answer is revealed and tested alongside writing"
+    override val promptCharacter: String = "Kanji"
+    override val promptReading: String = "Kana"
+    override val promptRomaji: String = "Romaji"
+    override val promptMeaning: String = "Meaning"
 }
 
 object EnglishVocabPracticeStrings : VocabPracticeStrings {
@@ -741,10 +756,20 @@ object EnglishVocabPracticeStrings : VocabPracticeStrings {
     override val readingMeaningConfigurationMessage: String =
         "Choose meaning visibility when answer is not selected"
     override val questionModeConfigurationTitle: String = "Question Prompt"
+    override val answerModeConfigurationTitle: String = "Answer Prompt"
     override val flashcardQuestionModeConfigurationMessage: String =
         "Choose what to show on the front of the flashcard"
+    override val flashcardAnswerModeConfigurationMessage: String =
+        "Choose what to recall on the back of the flashcard"
     override val readingPickerQuestionModeConfigurationMessage: String =
         "Choose what the question shows before picking an answer"
+    override val readingPickerAnswerModeConfigurationMessage: String =
+        "Choose what the answer options represent"
+    override val writingQuestionModeConfigurationMessage: String =
+        "Choose what the prompt shows while writing"
+    override val writingAnswerModeConfigurationMessage: String =
+        "Choose what should be answered and revealed during writing"
+    override val questionModeWord: String = "Kanji"
     override val questionModeKana: String = "Kana"
     override val questionModeRomaji: String = "Romaji"
     override val questionModeMeaning: String = "Meaning"
@@ -1034,6 +1059,10 @@ object EnglishLiveTestStrings : LiveTestStrings {
     override val modeFlashcardDesc = "Versus turns with Again / Hard / Easy rating"
     override val questionCountLabel = "Questions"
     override val promptTypeLabel = "Question Prompt"
+    override val answerPromptLabel = "Answer Prompt"
+    override val promptCharacter = "Kanji"
+    override val promptReading = "Kana"
+    override val promptWord = "Kanji"
     override val promptKana = "Kana"
     override val promptRomaji = "Romaji"
     override val promptMeaning = "Meaning"
@@ -1091,6 +1120,8 @@ object EnglishLiveTestStrings : LiveTestStrings {
 
     override val leaderboardTitle = "Leaderboard"
     override val finalStandingsTitle = "Final Standings"
+    override val leaderboardCountdownNext: (Int) -> String = { "Next question in ${it}s" }
+    override val leaderboardCountdownFinish: (Int) -> String = { "Final standings in ${it}s" }
     override val pointsLabel: (Int) -> String = { "$it pts" }
     override val streakLabel: (Int) -> String = { "${it} streak" }
     override val backToHomeButton = "Back to Home"
@@ -1098,4 +1129,27 @@ object EnglishLiveTestStrings : LiveTestStrings {
     override val leaveRoomHostMessage = "Leaving will disconnect from host controls."
     override val leaveRoomGuestMessage = "Leave this active multiplayer room?"
     override val leaveConfirmButton = "Leave"
+
+    override val saveResultPromptTitle = "Save to Account Data"
+    override val saveResultPromptSubtitle = "Record this test session in your app account savedata."
+    override val saveResultDateLabel = "Date"
+    override val saveResultRoomCodeLabel = "Room Code"
+    override val saveResultScoreRankLabel = "Points (Rank)"
+    override val saveResultAppVersionLabel = "App Version"
+    override val saveResultScoreRankValue: (Int, Int, Int) -> String = { points, rank, total ->
+        if (total > 0) "$points pts (#$rank of $total)" else "$points pts (#$rank)"
+    }
+    override val saveResultHostSpectatorValue: (Int) -> String = { total ->
+        "Host spectator ($total players)"
+    }
+    override val saveResultButton = "Save to Account"
+    override val skipSaveResultButton = "Don't Save"
+    override val savingResultLabel = "Saving..."
+    override val savedToAccountSyncedMessage = "Saved to account data and synced to cloud backup."
+    override val savedToAccountLocalMessage = "Saved to local account data. Upload backup in Account to sync."
+    override val skippedSaveMessage = "Result was not saved to account data."
+
+    override val accountTestHistoryTitle = "Saved Test Results"
+    override val accountTestHistoryEmpty = "No saved test sessions yet."
+    override val accountTestHistoryDeleteDesc = "Delete saved test result"
 }

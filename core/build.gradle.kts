@@ -1,5 +1,6 @@
 @file:OptIn(ExperimentalBuildToolsApi::class)
 
+import java.util.Properties
 import org.jetbrains.kotlin.buildtools.api.ExperimentalBuildToolsApi
 
 plugins {
@@ -155,6 +156,39 @@ buildConfig {
         buildConfigField(
             name = kanaVoiceFieldName,
             value = AppAssets.kanaVoiceOpus.fileName
+        )
+    }
+
+    val envProps = Properties().apply {
+        val envFile = rootProject.file(".env")
+        if (envFile.exists()) {
+            envFile.inputStream().use { load(it) }
+        }
+    }
+
+    fun resolveSecret(key: String): String {
+        val fromEnv = System.getenv(key)?.trim()?.trim('"', '\'').orEmpty()
+        val fromFile = envProps.getProperty(key)?.trim()?.trim('"', '\'').orEmpty()
+        val raw = fromEnv.ifEmpty { fromFile }
+        return if (raw.startsWith("your_") && raw.endsWith("_here")) "" else raw
+    }
+
+    sourceSets.getByName("jvmMain") {
+        buildConfigField(
+            name = kanaVoiceFieldName,
+            value = AppAssets.kanaVoiceWav.fileName
+        )
+        buildConfigField(
+            name = "defaultSupabaseUrl",
+            value = resolveSecret("SUPABASE_URL").trimEnd('/')
+        )
+        buildConfigField(
+            name = "defaultSupabaseAnonKey",
+            value = resolveSecret("SUPABASE_ANON_KEY")
+        )
+        buildConfigField(
+            name = "defaultGoogleWebClientId",
+            value = resolveSecret("GOOGLE_WEB_CLIENT_ID")
         )
     }
 

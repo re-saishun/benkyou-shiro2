@@ -385,6 +385,8 @@ interface StatsStrings {
     val formattedDuration: (Duration) -> String
     val uniqueLettersReviewed: String
     val uniqueWordsReviewed: String
+    val testHistoryTitle: String
+    val testHistoryEmpty: String
 }
 
 interface SearchStrings {
@@ -727,6 +729,9 @@ interface CommonPracticeStrings {
     val earlyFinishDialogMessage: String
     val earlyFinishDialogCancelButton: String
     val earlyFinishDialogAcceptButton: String
+
+    val questionPromptBadge: (String) -> String
+    val answerPromptBadge: (String) -> String
 }
 
 interface LetterPracticeStrings {
@@ -758,6 +763,16 @@ interface LetterPracticeStrings {
     val variantsHint: String
     val unicodeTitle: (hexRepresentation: String) -> String
     val strokeCountTitle: (Int) -> String
+
+    val questionPromptTitle: String
+    val questionPromptMessage: String
+    val answerPromptTitle: String
+    val answerPromptMessage: String
+    val writingAnswerPromptMessage: String
+    val promptCharacter: String
+    val promptReading: String
+    val promptRomaji: String
+    val promptMeaning: String
 }
 
 interface VocabPracticeStrings {
@@ -767,8 +782,14 @@ interface VocabPracticeStrings {
     val readingMeaningConfigurationMessage: String
 
     val questionModeConfigurationTitle: String
+    val answerModeConfigurationTitle: String
     val flashcardQuestionModeConfigurationMessage: String
+    val flashcardAnswerModeConfigurationMessage: String
     val readingPickerQuestionModeConfigurationMessage: String
+    val readingPickerAnswerModeConfigurationMessage: String
+    val writingQuestionModeConfigurationMessage: String
+    val writingAnswerModeConfigurationMessage: String
+    val questionModeWord: String
     val questionModeKana: String
     val questionModeRomaji: String
     val questionModeMeaning: String
@@ -845,6 +866,10 @@ interface LiveTestStrings {
     val modeFlashcardDesc: String
     val questionCountLabel: String
     val promptTypeLabel: String
+    val answerPromptLabel: String
+    val promptCharacter: String
+    val promptReading: String
+    val promptWord: String
     val promptKana: String
     val promptRomaji: String
     val promptMeaning: String
@@ -902,6 +927,8 @@ interface LiveTestStrings {
 
     val leaderboardTitle: String
     val finalStandingsTitle: String
+    val leaderboardCountdownNext: (Int) -> String
+    val leaderboardCountdownFinish: (Int) -> String
     val pointsLabel: (Int) -> String
     val streakLabel: (Int) -> String
     val backToHomeButton: String
@@ -909,6 +936,25 @@ interface LiveTestStrings {
     val leaveRoomHostMessage: String
     val leaveRoomGuestMessage: String
     val leaveConfirmButton: String
+
+    val saveResultPromptTitle: String
+    val saveResultPromptSubtitle: String
+    val saveResultDateLabel: String
+    val saveResultRoomCodeLabel: String
+    val saveResultScoreRankLabel: String
+    val saveResultAppVersionLabel: String
+    val saveResultScoreRankValue: (Int, Int, Int) -> String
+    val saveResultHostSpectatorValue: (Int) -> String
+    val saveResultButton: String
+    val skipSaveResultButton: String
+    val savingResultLabel: String
+    val savedToAccountSyncedMessage: String
+    val savedToAccountLocalMessage: String
+    val skippedSaveMessage: String
+
+    val accountTestHistoryTitle: String
+    val accountTestHistoryEmpty: String
+    val accountTestHistoryDeleteDesc: String
 }
 
 

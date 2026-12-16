@@ -56,7 +56,9 @@ class DefaultGetLetterPracticeQueueDataUseCase(
                     noTranslationsLayout = configuration.noTranslationsLayout.value,
                     radicalsHighlight = radicalsHighlight,
                     kanaAutoPlay = kanaAutoPlay,
-                    leftHandedMode = configuration.leftHandedMode.value
+                    leftHandedMode = configuration.leftHandedMode.value,
+                    questionMode = configuration.questionMode.value,
+                    answerMode = configuration.answerMode.value
                 )
 
                 val evaluator = when (configuration.altStrokeEvaluatorEnabled.value) {
@@ -92,7 +94,9 @@ class DefaultGetLetterPracticeQueueDataUseCase(
             is LetterPracticeConfiguration.Reading -> {
 
                 val layout = LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration(
-                    kanaAutoPlay = kanaAutoPlay
+                    kanaAutoPlay = kanaAutoPlay,
+                    questionMode = configuration.questionMode.value,
+                    answerMode = configuration.answerMode.value
                 )
 
                 configuration.unfilteredResultCardsList.value
@@ -111,8 +115,11 @@ class DefaultGetLetterPracticeQueueDataUseCase(
             is LetterPracticeConfiguration.ReadingPicker -> {
 
                 val layout = LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration(
-                    kanaAutoPlay = kanaAutoPlay
+                    kanaAutoPlay = kanaAutoPlay,
+                    questionMode = configuration.questionMode.value,
+                    answerMode = configuration.answerMode.value
                 )
+                val poolCharacters = configuration.unfilteredResultCardsList.value.map { it.letter }
 
                 configuration.unfilteredResultCardsList.value
                     .take(configuration.selectorState.selectedCountIntState.value)
@@ -122,6 +129,7 @@ class DefaultGetLetterPracticeQueueDataUseCase(
                             deckId = deckId,
                             romajiReading = configuration.useRomajiForKanaWords.value,
                             showMeaning = configuration.showMeaning.value,
+                            poolCharacters = poolCharacters,
                             layoutConfiguration = layout
                         )
                     }

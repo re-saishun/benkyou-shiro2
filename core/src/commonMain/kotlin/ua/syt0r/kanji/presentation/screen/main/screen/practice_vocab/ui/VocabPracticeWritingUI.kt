@@ -3,11 +3,10 @@ package ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import ua.syt0r.kanji.core.app_data.data.CharacterRadical
 import ua.syt0r.kanji.core.app_data.data.JapaneseWord
+import ua.syt0r.kanji.core.app_data.data.toFurigana
 import ua.syt0r.kanji.core.japanese.isHiragana
 import ua.syt0r.kanji.presentation.common.AppListItemDefaults
 import ua.syt0r.kanji.presentation.common.AutopaddedScrollableColumn
@@ -98,8 +100,10 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui.KanjiVa
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui.LetterPracticeKanaInfo
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterDetails
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabCharacterWritingData
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabReviewState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.sanitizeHiraganaHints
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.sanitizePickerMeaningPrompt
 
 @Composable
 fun VocabPracticeWritingUI(
@@ -234,6 +238,8 @@ fun VocabPracticeWritingUI(
         }
 
         VocabWritingAnswerButtons(
+            resetKey = reviewState,
+            placeholderAnswers = answers,
             buttonsState = buttonsState,
             studyCompleted = onStudyCompleted,
             answerSelected = handleAnswer,
@@ -252,62 +258,80 @@ private sealed interface VocabWritingButtonsState {
 
 @Composable
 private fun VocabWritingAnswerButtons(
+    resetKey: Any,
+    placeholderAnswers: PracticeAnswers,
     buttonsState: State<VocabWritingButtonsState>,
     studyCompleted: () -> Unit,
     answerSelected: (PracticeAnswer) -> Unit,
     modifier: Modifier
 ) {
     val current = buttonsState.value
-    val lastVisibleState = remember { mutableStateOf<VocabWritingButtonsState>(VocabWritingButtonsState.Hidden) }
+    val lastVisibleState = remember(resetKey) {
+        mutableStateOf<VocabWritingButtonsState>(VocabWritingButtonsState.Hidden)
+    }
     if (current !is VocabWritingButtonsState.Hidden) {
         lastVisibleState.value = current
     }
 
-    AnimatedVisibility(
-        visible = current !is VocabWritingButtonsState.Hidden,
-        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
-        modifier = modifier
+    Box(
+        modifier = modifier.height(IntrinsicSize.Max)
     ) {
-        when (val state = lastVisibleState.value) {
-            VocabWritingButtonsState.Hidden -> Unit
+        PracticeAnswerButtonsRow(
+            answers = placeholderAnswers,
+            enableKeyboardControls = false,
+            enabled = false,
+            onClick = {},
+            modifier = Modifier
+                .graphicsLayer { alpha = 0f }
+                .clearAndSetSemantics { }
+        )
 
-            VocabWritingButtonsState.StudyButtons -> {
-                PracticeAnswerButtonsContainer {
-                    Row(
-                        modifier = Modifier
-                            .padding(AppListItemDefaults.ListItemDefaultPaddings)
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable(onClick = studyCompleted)
-                            .width(400.dp)
-                            .padding(Dimens.SpacingBig)
-                            .testTag("vocab_writing_review_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = resolveString { letterPractice.studyFinishedButton },
-                            style = MaterialTheme.typography.bodyLarge.copyCentered(),
-                            textAlign = TextAlign.Center
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Default.NavigateNext,
-                            contentDescription = resolveString { letterPractice.studyFinishedButton },
+        AnimatedVisibility(
+            visible = current !is VocabWritingButtonsState.Hidden,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            when (val state = lastVisibleState.value) {
+                VocabWritingButtonsState.Hidden -> Unit
+
+                VocabWritingButtonsState.StudyButtons -> {
+                    PracticeAnswerButtonsContainer {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(24.dp, 24.dp)
-                                .wrapContentSize(Alignment.CenterStart)
-                        )
+                                .padding(AppListItemDefaults.ListItemDefaultPaddings)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(onClick = studyCompleted)
+                                .width(400.dp)
+                                .padding(Dimens.SpacingBig)
+                                .testTag("vocab_writing_review_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = resolveString { letterPractice.studyFinishedButton },
+                                style = MaterialTheme.typography.bodyLarge.copyCentered(),
+                                textAlign = TextAlign.Center
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Default.NavigateNext,
+                                contentDescription = resolveString { letterPractice.studyFinishedButton },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(24.dp, 24.dp)
+                                    .wrapContentSize(Alignment.CenterStart)
+                            )
+                        }
                     }
                 }
-            }
 
-            is VocabWritingButtonsState.AnswerButtons -> {
-                PracticeAnswerButtonsRow(
-                    answers = state.answers,
-                    onClick = answerSelected
-                )
+                is VocabWritingButtonsState.AnswerButtons -> {
+                    PracticeAnswerButtonsRow(
+                        answers = state.answers,
+                        onClick = answerSelected
+                    )
+                }
             }
         }
     }
@@ -329,27 +353,124 @@ private fun Progress(
     ) {
 
         val isRevealedOrStudy = reviewState.isStudyMode.value || revealAnswer.value
-        val showMeaning = !reviewState.noTranslationsLayout || isRevealedOrStudy
+        val showMeaningCard = isRevealedOrStudy || reviewState.questionMode == VocabQuestionMode.Meaning
 
-        val displayedMeaningText = when {
-            !showMeaning -> resolveString { letterPractice.noKanjiTranslationsLabel }
-            isRevealedOrStudy -> reviewState.meaning
-            else -> sanitizeHiraganaHints(reviewState.meaning)
-        }
-
-        VocabMeaningCard(
-            meaning = displayedMeaningText,
-            romaji = if (showMeaning) reviewState.romaji else null,
-            showHeaderLabel = true,
-            showInfoButton = true,
-            infoEnabled = revealAnswer.value,
-            onInfoClick = onInfoClick,
-            infoButtonTestTag = "vocab_writing_vocab_info_button",
-            compact = true,
-            mutedText = !showMeaning
+        VocabPromptBadgeRow(
+            questionMode = reviewState.questionMode,
+            answerMode = reviewState.answerMode
         )
 
-        if (reviewState.showKanaReading) {
+        if (!isRevealedOrStudy) {
+            when (reviewState.questionMode) {
+                VocabQuestionMode.Word -> {
+                    val wordPrompt = reviewState.vocabReference.kanjiReading
+                        ?: reviewState.vocabReference.kanaReading
+                        ?: reviewState.kanaReading
+                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
+                    VocabPromptCard(
+                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
+                    ) {
+                        VocabAdaptiveFuriganaText(furiganaString = wordPrompt.toFurigana())
+                    }
+                }
+
+                VocabQuestionMode.Kana -> {
+                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
+                    VocabPromptCard(
+                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
+                    ) {
+                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
+                    }
+                }
+
+                VocabQuestionMode.Romaji -> {
+                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
+                    VocabPromptCard(
+                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
+                    ) {
+                        VocabAdaptiveRomajiText(romaji = reviewState.romaji)
+                    }
+                }
+
+                VocabQuestionMode.Meaning -> Unit
+            }
+        } else {
+            val aTitle = resolveString(reviewState.answerMode.titleResolver)
+            val answerBadge = resolveString { commonPractice.answerPromptBadge(aTitle) }
+            when (reviewState.answerMode) {
+                VocabQuestionMode.Word -> {
+                    val wordAnswerText = reviewState.vocabReference.kanjiReading
+                        ?: reviewState.vocabReference.kanaReading
+                        ?: reviewState.kanaReading
+                    val wordSubtitle = if (reviewState.showKanaReading &&
+                        reviewState.kanaReading.isNotBlank() &&
+                        reviewState.kanaReading != wordAnswerText
+                    ) {
+                        "${reviewState.kanaReading} · ${reviewState.romaji}"
+                    } else {
+                        reviewState.romaji
+                    }
+                    VocabPromptCard(
+                        badge = answerBadge,
+                        subtitle = wordSubtitle
+                    ) {
+                        VocabAdaptiveFuriganaText(furiganaString = wordAnswerText.toFurigana())
+                    }
+                }
+
+                VocabQuestionMode.Kana -> {
+                    VocabPromptCard(
+                        badge = answerBadge,
+                        subtitle = reviewState.romaji
+                    ) {
+                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
+                    }
+                }
+
+                VocabQuestionMode.Romaji -> {
+                    VocabPromptCard(
+                        badge = answerBadge
+                    ) {
+                        VocabAdaptiveRomajiText(romaji = reviewState.romaji)
+                    }
+                }
+
+                VocabQuestionMode.Meaning -> Unit
+            }
+        }
+
+        if (showMeaningCard) {
+            val showMeaningContent = !reviewState.noTranslationsLayout || isRevealedOrStudy
+            val displayedMeaningText = when {
+                !showMeaningContent -> resolveString { letterPractice.noKanjiTranslationsLabel }
+                isRevealedOrStudy -> reviewState.meaning
+                reviewState.answerMode == VocabQuestionMode.Romaji ->
+                    sanitizePickerMeaningPrompt(reviewState.meaning, reviewState.romaji)
+                else -> sanitizeHiraganaHints(reviewState.meaning)
+            }
+
+            VocabMeaningCard(
+                meaning = displayedMeaningText,
+                romaji = if (showMeaningContent && (isRevealedOrStudy || reviewState.answerMode != VocabQuestionMode.Romaji)) {
+                    reviewState.romaji
+                } else {
+                    null
+                },
+                showHeaderLabel = true,
+                showInfoButton = true,
+                infoEnabled = revealAnswer.value,
+                onInfoClick = onInfoClick,
+                infoButtonTestTag = "vocab_writing_vocab_info_button",
+                compact = true,
+                mutedText = !showMeaningContent
+            )
+        }
+
+        val canShowKanaReadingChip = reviewState.showKanaReading &&
+                (isRevealedOrStudy || (reviewState.questionMode != VocabQuestionMode.Kana &&
+                        reviewState.answerMode != VocabQuestionMode.Kana))
+
+        if (canShowKanaReadingChip) {
             val hasUncompletedHiragana = !isRevealedOrStudy &&
                     reviewState.charactersData.any { charData ->
                         val isHiraganaChar = charData.character.firstOrNull()?.isHiragana() == true
@@ -458,7 +579,9 @@ private fun SelectedCharacterInfoSection(
 
             when (details) {
                 is VocabCharacterDetails.Kanji -> {
-                    val showMeanings = (!reviewState.noTranslationsLayout || revealCharacter) &&
+                    val showMeanings = (revealCharacter ||
+                            (!reviewState.noTranslationsLayout &&
+                                    reviewState.answerMode != VocabQuestionMode.Meaning)) &&
                             details.meanings.isNotEmpty()
 
                     if (revealCharacter || showMeanings) {
@@ -487,34 +610,36 @@ private fun SelectedCharacterInfoSection(
                         }
                     }
 
-                    KanjiReadingsContainer(
-                        on = details.on,
-                        kun = details.kun,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (revealCharacter) {
+                        KanjiReadingsContainer(
+                            on = details.on,
+                            kun = details.kun,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                    details.variants?.let {
-                        KanjiVariantsRow(variants = it)
+                        details.variants?.let {
+                            KanjiVariantsRow(variants = it)
+                        }
                     }
                 }
 
                 is VocabCharacterDetails.Kana -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (revealCharacter) {
+                    if (revealCharacter) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Kanji(
                                 strokes = details.strokes,
                                 modifier = Modifier.size(56.dp)
                             )
+                            LetterPracticeKanaInfo(
+                                kanaSystem = details.kanaSystem,
+                                reading = details.reading,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        LetterPracticeKanaInfo(
-                            kanaSystem = details.kanaSystem,
-                            reading = details.reading,
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }

@@ -146,6 +146,7 @@ class DefaultStudyPacksService(
             "${config.url}/functions/v1/grammar-packs?action=pack&type=${category.queryParam}&path=$pathParam"
         val response = networkClients.unauthenticatedClient.get(endpoint) {
             header("apikey", config.anonKey)
+            header("Authorization", "Bearer ${config.anonKey}")
             header("Accept", "application/json")
         }
         val body = response.bodyAsText()
@@ -264,6 +265,7 @@ class DefaultStudyPacksService(
             "${config.url}/functions/v1/grammar-packs?action=catalog&type=${category.queryParam}"
         val response = networkClients.unauthenticatedClient.get(endpoint) {
             header("apikey", config.anonKey)
+            header("Authorization", "Bearer ${config.anonKey}")
             header("Accept", "application/json")
         }
         val body = response.bodyAsText()

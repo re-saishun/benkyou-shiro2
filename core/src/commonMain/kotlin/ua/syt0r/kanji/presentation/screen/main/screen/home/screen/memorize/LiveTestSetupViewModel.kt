@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ua.syt0r.kanji.core.multiplayer.LiveCategory
 import ua.syt0r.kanji.core.multiplayer.LiveDeckOption
+import ua.syt0r.kanji.core.multiplayer.LiveLetterPromptMode
 import ua.syt0r.kanji.core.multiplayer.LiveMultiplayerRepository
 import ua.syt0r.kanji.core.multiplayer.LiveQuestionBuilder
 import ua.syt0r.kanji.core.multiplayer.LiveSubMode
@@ -20,9 +21,12 @@ import ua.syt0r.kanji.core.srs.LetterSrsManager
 import ua.syt0r.kanji.core.srs.VocabSrsManager
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesNewCardsOrder
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationCardsSelectorState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeHintMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.WritingPracticeInputMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.resolveDifferentLetterPrompt
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.resolveDifferentVocabPrompt
 
 enum class LiveTestSetupStage {
     DeckSelection,
@@ -41,6 +45,8 @@ data class LiveTestSetupUiState(
     val previewItems: List<String> = emptyList(),
     val selectorState: PracticeConfigurationCardsSelectorState? = null,
     // Native Letters & Writing options
+    val letterQuestionMode: MutableState<LetterPromptMode> = mutableStateOf(LetterPromptMode.Meaning),
+    val letterAnswerMode: MutableState<LetterPromptMode> = mutableStateOf(LetterPromptMode.Character),
     val hintMode: MutableState<WritingPracticeHintMode> = mutableStateOf(WritingPracticeHintMode.OnlyNew),
     val inputMode: MutableState<WritingPracticeInputMode> = mutableStateOf(WritingPracticeInputMode.Stroke),
     val useRomajiForKanaWords: MutableState<Boolean> = mutableStateOf(false),
@@ -50,6 +56,7 @@ data class LiveTestSetupUiState(
     val showMeaning: MutableState<Boolean> = mutableStateOf(false),
     // Native Vocab options
     val vocabQuestionMode: MutableState<VocabQuestionMode> = mutableStateOf(VocabQuestionMode.Meaning),
+    val vocabAnswerMode: MutableState<VocabQuestionMode> = mutableStateOf(VocabQuestionMode.Word),
     val showKanaReading: MutableState<Boolean> = mutableStateOf(true),
     // Multiplayer Settings popup
     val showMultiplayerDialog: Boolean = false,
@@ -138,6 +145,7 @@ class LiveTestSetupViewModel(
             LiveCategory.Letters -> LiveSubMode.Writing
             LiveCategory.Vocab -> LiveSubMode.Flashcard
         }
+        reconcilePromptsForMode(current, category, nextSubMode)
         _state.value = current.copy(
             category = category,
             selectedDeckIds = nextDecks.firstOrNull()?.let { setOf(it.id) } ?: emptySet(),
@@ -169,7 +177,35 @@ class LiveTestSetupViewModel(
     }
 
     fun selectSubMode(subMode: LiveSubMode) {
-        _state.value = _state.value.copy(subMode = subMode, errorMessage = null)
+        val current = _state.value
+        reconcilePromptsForMode(current, current.category, subMode)
+        _state.value = current.copy(subMode = subMode, errorMessage = null)
+    }
+
+    private fun reconcilePromptsForMode(
+        state: LiveTestSetupUiState,
+        category: LiveCategory,
+        subMode: LiveSubMode
+    ) {
+        when (category) {
+            LiveCategory.Letters -> {
+                if (state.letterQuestionMode.value == state.letterAnswerMode.value) {
+                    state.letterAnswerMode.value = resolveDifferentLetterPrompt(
+                        selected = state.letterQuestionMode.value,
+                        other = state.letterAnswerMode.value
+                    )
+                }
+            }
+
+            LiveCategory.Vocab -> {
+                if (state.vocabQuestionMode.value == state.vocabAnswerMode.value) {
+                    state.vocabAnswerMode.value = resolveDifferentVocabPrompt(
+                        selected = state.vocabQuestionMode.value,
+                        other = state.vocabAnswerMode.value
+                    )
+                }
+            }
+        }
     }
 
     fun enterConfiguration() {
@@ -246,11 +282,10 @@ class LiveTestSetupViewModel(
         val questionCount = current.selectorState?.selectedCountIntState?.value
             ?: current.selectedCountLabel.coerceIn(1, 30)
         val shuffle = current.selectorState?.shuffle?.value ?: true
-        val vocabPrompt = when (current.vocabQuestionMode.value) {
-            VocabQuestionMode.Kana -> LiveVocabPromptMode.Kana
-            VocabQuestionMode.Romaji -> LiveVocabPromptMode.Romaji
-            VocabQuestionMode.Meaning -> LiveVocabPromptMode.Meaning
-        }
+        val vocabPrompt = current.vocabQuestionMode.value.toLiveMode()
+        val vocabAnswer = current.vocabAnswerMode.value.toLiveMode()
+        val letterPrompt = current.letterQuestionMode.value.toLiveMode()
+        val letterAnswer = current.letterAnswerMode.value.toLiveMode()
 
         _state.value = current.copy(isCreating = true, errorMessage = null)
         viewModelScope.launch {
@@ -262,6 +297,9 @@ class LiveTestSetupViewModel(
                 questionCount = questionCount,
                 timerSeconds = current.timerSeconds,
                 vocabPromptMode = vocabPrompt,
+                vocabAnswerMode = vocabAnswer,
+                letterQuestionMode = letterPrompt,
+                letterAnswerMode = letterAnswer,
                 shuffle = shuffle,
                 useRomajiForKanaWords = current.useRomajiForKanaWords.value,
                 showMeaning = current.showMeaning.value,
@@ -305,6 +343,20 @@ class LiveTestSetupViewModel(
                 )
             }
         }
+    }
+
+    private fun VocabQuestionMode.toLiveMode(): LiveVocabPromptMode = when (this) {
+        VocabQuestionMode.Word -> LiveVocabPromptMode.Word
+        VocabQuestionMode.Kana -> LiveVocabPromptMode.Kana
+        VocabQuestionMode.Romaji -> LiveVocabPromptMode.Romaji
+        VocabQuestionMode.Meaning -> LiveVocabPromptMode.Meaning
+    }
+
+    private fun LetterPromptMode.toLiveMode(): LiveLetterPromptMode = when (this) {
+        LetterPromptMode.Character -> LiveLetterPromptMode.Character
+        LetterPromptMode.Reading -> LiveLetterPromptMode.Reading
+        LetterPromptMode.Romaji -> LiveLetterPromptMode.Romaji
+        LetterPromptMode.Meaning -> LiveLetterPromptMode.Meaning
     }
 
 }

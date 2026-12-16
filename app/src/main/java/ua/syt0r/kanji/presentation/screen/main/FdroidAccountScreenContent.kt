@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -52,12 +53,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +81,8 @@ import ua.syt0r.kanji.core.supabase.SupabaseAuthState
 import ua.syt0r.kanji.core.supabase.SupabaseGoogleLoginOutcome
 import ua.syt0r.kanji.core.supabase.SupabaseRuntimeConfig
 import ua.syt0r.kanji.core.supabase.SupabaseService
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRecord
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRepository
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.common.CommonDateTimeFormat
 import ua.syt0r.kanji.presentation.common.MultiplatformBackHandler
@@ -111,6 +117,8 @@ object FdroidAccountScreenContent : AccountScreenContract.Content {
             isMigratingLegacy = viewModel.isMigratingLegacy.collectAsState(),
             legacyMigrationMessage = viewModel.legacyMigrationMessage.collectAsState(),
             userDisplayName = viewModel.userDisplayName.collectAsState(),
+            testHistory = viewModel.testHistory.collectAsState(),
+            onDeleteTestHistory = { viewModel.deleteTestHistoryRecord(it) },
             onUpdateUserDisplayName = { viewModel.updateUserDisplayName(it) },
             onUpClick = { state.navigateBack() },
             onGoogleSupabaseSignIn = {
@@ -141,7 +149,9 @@ interface FdroidAccountScreenContract {
         val isMigratingLegacy: StateFlow<Boolean>
         val legacyMigrationMessage: StateFlow<String?>
         val userDisplayName: StateFlow<String>
+        val testHistory: StateFlow<List<LiveTestHistoryRecord>>
         fun updateUserDisplayName(name: String)
+        fun deleteTestHistoryRecord(id: Long)
         fun signIn(data: AccountScreenContract.ScreenData)
         fun signOut()
         fun refresh()
@@ -181,6 +191,8 @@ fun FdroidAccountScreenUI(
     isMigratingLegacy: State<Boolean>,
     legacyMigrationMessage: State<String?>,
     userDisplayName: State<String>,
+    testHistory: State<List<LiveTestHistoryRecord>>,
+    onDeleteTestHistory: (Long) -> Unit,
     onUpdateUserDisplayName: (String) -> Unit,
     onUpClick: () -> Unit,
     onGoogleSupabaseSignIn: () -> Unit,
@@ -487,7 +499,158 @@ fun FdroidAccountScreenUI(
                 }
             }
 
+            SavedTestHistoryCard(
+                records = testHistory.value,
+                onDelete = onDeleteTestHistory
+            )
+
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun SavedTestHistoryCard(
+    records: List<LiveTestHistoryRecord>,
+    onDelete: (Long) -> Unit
+) {
+    val appColors = MaterialTheme.appColors
+    val strings = resolveString { liveTest }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = appColors.card,
+        border = appCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("account_test_history_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.accountTestHistoryTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = appColors.textPrimary
+                )
+                if (records.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = appColors.progressTrack
+                    ) {
+                        Text(
+                            text = records.size.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = appColors.textMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            if (records.isEmpty()) {
+                Text(
+                    text = strings.accountTestHistoryEmpty,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.textMuted
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    records.forEachIndexed { idx, record ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.6f))
+                        }
+                        val formattedDate = record.recordedAt
+                            .toLocalDateTime(TimeZone.currentSystemDefault())
+                            .format(CommonDateTimeFormat)
+                        val scoreText = if (record.rank > 0) {
+                            strings.saveResultScoreRankValue(
+                                record.points,
+                                record.rank,
+                                record.totalParticipants
+                            )
+                        } else {
+                            strings.saveResultHostSpectatorValue(record.totalParticipants)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = appColors.accent.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = record.roomCode,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                letterSpacing = 1.sp
+                                            ),
+                                            fontWeight = FontWeight.Bold,
+                                            color = appColors.accent,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = record.roomName.ifBlank { "${record.category} • ${record.subMode}" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = appColors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                                Text(
+                                    text = scoreText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = appColors.textPrimary
+                                )
+                                Text(
+                                    text = "$formattedDate  •  v${record.appVersion}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = appColors.textMuted
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDelete(record.id) },
+                                modifier = Modifier.testTag("delete_test_history_${record.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = strings.accountTestHistoryDeleteDesc,
+                                    tint = appColors.textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -617,7 +780,8 @@ class FdroidAccountScreenViewModel(
     private val coroutineScope: CoroutineScope,
     private val accountManager: AccountManager,
     private val supabaseService: SupabaseService,
-    private val appPreferences: PreferencesContract.AppPreferences
+    private val appPreferences: PreferencesContract.AppPreferences,
+    private val liveTestHistoryRepository: LiveTestHistoryRepository
 ) : FdroidAccountScreenContract.ViewModel {
 
     private val _state = MutableStateFlow<ScreenState>(ScreenState.Loading)
@@ -641,12 +805,25 @@ class FdroidAccountScreenViewModel(
     private val _userDisplayName = MutableStateFlow("")
     override val userDisplayName: StateFlow<String> = _userDisplayName
 
+    private val _testHistory = MutableStateFlow<List<LiveTestHistoryRecord>>(emptyList())
+    override val testHistory: StateFlow<List<LiveTestHistoryRecord>> = _testHistory
+
     private var hasAutoMigratedLegacy = false
 
     init {
         coroutineScope.launch {
             _userDisplayName.value = appPreferences.userDisplayName.get()
         }
+
+        coroutineScope.launch {
+            _testHistory.value = runCatching { liveTestHistoryRepository.getAll() }.getOrDefault(emptyList())
+        }
+
+        liveTestHistoryRepository.changesFlow
+            .onEach {
+                _testHistory.value = runCatching { liveTestHistoryRepository.getAll() }.getOrDefault(emptyList())
+            }
+            .launchIn(coroutineScope)
 
         accountManager.state
             .onEach {
@@ -678,6 +855,12 @@ class FdroidAccountScreenViewModel(
         _userDisplayName.value = name
         coroutineScope.launch {
             appPreferences.userDisplayName.set(name)
+        }
+    }
+
+    override fun deleteTestHistoryRecord(id: Long) {
+        coroutineScope.launch {
+            runCatching { liveTestHistoryRepository.deleteById(id) }
         }
     }
 

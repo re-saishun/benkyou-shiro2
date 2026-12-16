@@ -1,13 +1,13 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -36,8 +37,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -222,6 +225,8 @@ fun LetterPracticeWritingUI(
         }
 
         AnswerButtons(
+            resetKey = reviewState.value,
+            placeholderAnswers = reviewState.value.answers,
             letterWritingButtonsState = reviewState.toAnswerButtonsState(),
             studyCompleted = { reviewState.value.isStudyMode.value = false },
             answerSelected = onNextClick,
@@ -267,65 +272,83 @@ private fun State<LetterPracticeReviewState.Writing>.toAnswerButtonsState(): Sta
 
 @Composable
 private fun AnswerButtons(
+    resetKey: Any,
+    placeholderAnswers: PracticeAnswers,
     letterWritingButtonsState: State<LetterWritingButtonsState>,
     studyCompleted: () -> Unit,
     answerSelected: (PracticeAnswer) -> Unit,
     modifier: Modifier
 ) {
     val current = letterWritingButtonsState.value
-    val lastVisibleState = remember { mutableStateOf<LetterWritingButtonsState>(LetterWritingButtonsState.Hidden) }
+    val lastVisibleState = remember(resetKey) {
+        mutableStateOf<LetterWritingButtonsState>(LetterWritingButtonsState.Hidden)
+    }
     if (current !is LetterWritingButtonsState.Hidden) {
         lastVisibleState.value = current
     }
 
-    AnimatedVisibility(
-        visible = current !is LetterWritingButtonsState.Hidden,
-        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
-        modifier = modifier
+    Box(
+        modifier = modifier.height(IntrinsicSize.Max)
     ) {
-        when (val writingButtonsState = lastVisibleState.value) {
-            LetterWritingButtonsState.Hidden -> Unit
+        PracticeAnswerButtonsRow(
+            answers = placeholderAnswers,
+            enableKeyboardControls = false,
+            enabled = false,
+            onClick = {},
+            modifier = Modifier
+                .graphicsLayer { alpha = 0f }
+                .clearAndSetSemantics { }
+        )
 
-            LetterWritingButtonsState.StudyButtons -> {
-                PracticeAnswerButtonsContainer {
-                    Row(
-                        modifier = Modifier
-                            .padding(AppListItemDefaults.ListItemDefaultPaddings)
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable(studyCompleted)
-                            .width(400.dp)
-                            .padding(Dimens.SpacingBig),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = resolveString { letterPractice.studyFinishedButton },
-                            modifier = Modifier,
-                            style = MaterialTheme.typography.bodyLarge.copyCentered(),
-                            textAlign = TextAlign.Center
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Default.NavigateNext,
-                            contentDescription = null,
+        AnimatedVisibility(
+            visible = current !is LetterWritingButtonsState.Hidden,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            when (val writingButtonsState = lastVisibleState.value) {
+                LetterWritingButtonsState.Hidden -> Unit
+
+                LetterWritingButtonsState.StudyButtons -> {
+                    PracticeAnswerButtonsContainer {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(24.dp, 24.dp)
-                                .wrapContentSize(Alignment.CenterStart)
-                        )
+                                .padding(AppListItemDefaults.ListItemDefaultPaddings)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(studyCompleted)
+                                .width(400.dp)
+                                .padding(Dimens.SpacingBig),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = resolveString { letterPractice.studyFinishedButton },
+                                modifier = Modifier,
+                                style = MaterialTheme.typography.bodyLarge.copyCentered(),
+                                textAlign = TextAlign.Center
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Default.NavigateNext,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(24.dp, 24.dp)
+                                    .wrapContentSize(Alignment.CenterStart)
+                            )
+                        }
                     }
                 }
-            }
 
-            is LetterWritingButtonsState.DefaultButtons -> {
-                PracticeAnswerButtonsRow(
-                    answers = writingButtonsState.answers,
-                    onClick = {
-                        val updatedAnswer = it.copy(mistakes = writingButtonsState.mistakes)
-                        answerSelected(updatedAnswer)
-                    }
-                )
+                is LetterWritingButtonsState.DefaultButtons -> {
+                    PracticeAnswerButtonsRow(
+                        answers = writingButtonsState.answers,
+                        onClick = {
+                            val updatedAnswer = it.copy(mistakes = writingButtonsState.mistakes)
+                            answerSelected(updatedAnswer)
+                        }
+                    )
+                }
             }
         }
     }

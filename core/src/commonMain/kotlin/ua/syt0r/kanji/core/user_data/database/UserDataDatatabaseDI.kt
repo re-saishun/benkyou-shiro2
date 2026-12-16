@@ -5,6 +5,7 @@ import ua.syt0r.kanji.core.user_data.database.migration.UserDataDatabaseMigratio
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightFsrsCardRepository
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightGrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightLetterPracticeRepository
+import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightLiveTestHistoryRepository
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightReviewHistoryRepository
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightTextAnalysisRepository
 import ua.syt0r.kanji.core.user_data.database.sqldelight.SqlDelightVocabPracticeRepository
@@ -72,6 +73,12 @@ fun Module.addUserDataDatabaseDefinitions() {
     single<TextAnalysisRepository> {
         SqlDelightTextAnalysisRepository(
             manager = get()
+        )
+    }
+
+    single<LiveTestHistoryRepository> {
+        SqlDelightLiveTestHistoryRepository(
+            databaseManager = get()
         )
     }
 

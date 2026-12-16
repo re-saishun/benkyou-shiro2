@@ -78,3 +78,10 @@ interface TextAnalysisRepository : ObservableRepository {
     suspend fun getCount(): Long
     suspend fun get(offset: Long, limit: Long): List<TextAnalysisData>
 }
+
+interface LiveTestHistoryRepository : ObservableRepository {
+    suspend fun saveSession(record: LiveTestHistoryRecord)
+    suspend fun getAll(): List<LiveTestHistoryRecord>
+    suspend fun getByRoomId(roomId: String): LiveTestHistoryRecord?
+    suspend fun deleteById(id: Long)
+}

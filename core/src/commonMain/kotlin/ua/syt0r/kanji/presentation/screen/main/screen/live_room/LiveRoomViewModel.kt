@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import ua.syt0r.kanji.CoreBuildConfig
 import ua.syt0r.kanji.core.multiplayer.LiveMultiplayerRepository
 import ua.syt0r.kanji.core.multiplayer.LiveQuestion
 import ua.syt0r.kanji.core.multiplayer.LiveRating
@@ -21,12 +22,18 @@ import ua.syt0r.kanji.core.multiplayer.LiveRoomStatus
 import ua.syt0r.kanji.core.multiplayer.LiveSubMode
 import ua.syt0r.kanji.core.stroke_evaluator.DefaultKanjiStrokeEvaluator
 import ua.syt0r.kanji.core.stroke_evaluator.KanjiStrokeEvaluator
+import ua.syt0r.kanji.core.supabase.SupabaseAuthState
+import ua.syt0r.kanji.core.supabase.SupabaseService
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRecord
+import ua.syt0r.kanji.core.user_data.database.LiveTestHistoryRepository
 import ua.syt0r.kanji.presentation.common.ui.kanji.parseKanjiStrokes
 import kotlin.math.max
 
 class LiveRoomViewModel(
     private val viewModelScope: CoroutineScope,
-    private val repository: LiveMultiplayerRepository
+    private val repository: LiveMultiplayerRepository,
+    private val testHistoryRepository: LiveTestHistoryRepository,
+    private val supabaseService: SupabaseService
 ) : LiveRoomScreenContract.ViewModel {
 
     private val strokeEvaluator: KanjiStrokeEvaluator = DefaultKanjiStrokeEvaluator()
@@ -55,6 +62,16 @@ class LiveRoomViewModel(
     private var writingDrawnStrokes: List<Path> = emptyList()
     private var writingCompletedCharsMistakes: MutableList<Int> = mutableListOf()
     private var writingIsEvaluating: Boolean = false
+
+    private var autoAdvancePlayingJob: Job? = null
+    private var autoAdvancedPlayingKey: String? = null
+    private var leaderboardEnteredKey: String? = null
+    private var leaderboardEnteredAt: Instant? = null
+    private var autoAdvancedLeaderboardKey: String? = null
+
+    private var testSaveState: LiveRoomScreenContract.TestSaveState = LiveRoomScreenContract.TestSaveState.Idle
+    private var sessionFinishedAtMillis: Long? = null
+    private var checkedExistingSaveForRoom: Boolean = false
 
     override fun initialize(roomId: String, isHost: Boolean) {
         if (initializedRoomId == roomId) return
@@ -88,6 +105,7 @@ class LiveRoomViewModel(
                         }
                     }
                     resetQuestionInputsIfAdvanced(bundle)
+                    checkAutoAdvanceOnAllAnswered(bundle)
                     publishActiveState()
                 }
             } catch (t: Throwable) {
@@ -103,7 +121,8 @@ class LiveRoomViewModel(
         timerJob = viewModelScope.launch {
             while (isActive) {
                 delay(250L)
-                if (latestBundle != null) {
+                latestBundle?.let { bundle ->
+                    checkAutoAdvanceOnAllAnswered(bundle)
                     publishActiveState()
                 }
             }
@@ -124,6 +143,69 @@ class LiveRoomViewModel(
             writingDrawnStrokes = emptyList()
             writingCompletedCharsMistakes.clear()
             writingIsEvaluating = false
+            autoAdvancePlayingJob?.cancel()
+            autoAdvancePlayingJob = null
+        }
+
+        if (room.parsedStatus == LiveRoomStatus.Leaderboard) {
+            val lbKey = "${room.id}:${room.currentIndex}:lb"
+            if (leaderboardEnteredKey != lbKey) {
+                leaderboardEnteredKey = lbKey
+                leaderboardEnteredAt = effectiveNow()
+            }
+        } else {
+            leaderboardEnteredKey = null
+            leaderboardEnteredAt = null
+        }
+
+        if (room.parsedStatus == LiveRoomStatus.Finished) {
+            if (sessionFinishedAtMillis == null) {
+                sessionFinishedAtMillis = Clock.System.now().toEpochMilliseconds()
+            }
+            if (!checkedExistingSaveForRoom) {
+                checkedExistingSaveForRoom = true
+                viewModelScope.launch {
+                    val existing = runCatching { testHistoryRepository.getByRoomId(room.id) }.getOrNull()
+                    if (existing != null && testSaveState == LiveRoomScreenContract.TestSaveState.Idle) {
+                        sessionFinishedAtMillis = existing.recordedAt.toEpochMilliseconds()
+                        testSaveState = LiveRoomScreenContract.TestSaveState.Saved(syncedToCloud = false)
+                        publishActiveState()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun checkAutoAdvanceOnAllAnswered(bundle: LiveRoomBundle) {
+        if (!isHostFlag || isBusy) return
+        val room = bundle.room
+        if (room.parsedStatus != LiveRoomStatus.Playing) return
+        if (room.parsedSubMode == LiveSubMode.Flashcard) return
+        if (bundle.participants.isEmpty()) return
+
+        val answeredIds = bundle.answers
+            .asSequence()
+            .filter { it.questionIndex == room.currentIndex }
+            .map { it.participantId }
+            .toSet()
+
+        if (!bundle.participants.all { it.id in answeredIds }) return
+
+        val key = "${room.id}:${room.currentIndex}"
+        if (autoAdvancedPlayingKey == key || autoAdvancePlayingJob?.isActive == true) return
+
+        autoAdvancePlayingJob = viewModelScope.launch {
+            delay(ALL_ANSWERED_DELAY_MS)
+            val current = latestBundle ?: return@launch
+            if (current.room.id == room.id &&
+                current.room.currentIndex == room.currentIndex &&
+                current.room.parsedStatus == LiveRoomStatus.Playing &&
+                !isBusy &&
+                autoAdvancedPlayingKey != key
+            ) {
+                autoAdvancedPlayingKey = key
+                advanceToLeaderboard()
+            }
         }
     }
 
@@ -137,6 +219,8 @@ class LiveRoomViewModel(
             startedAtIso = room.questionStartedAt,
             status = room.parsedStatus
         )
+
+        val leaderboardRemaining = computeLeaderboardTimer(bundle)
 
         val writingState = if (
             room.parsedStatus == LiveRoomStatus.Playing &&
@@ -167,12 +251,51 @@ class LiveRoomViewModel(
             shareUrl = repository.buildShareLink(room.code),
             remainingSeconds = remainingSec,
             isTimeUp = timeUp,
+            leaderboardRemainingSeconds = leaderboardRemaining,
+            leaderboardTotalSeconds = LEADERBOARD_AUTO_ADVANCE_SECONDS,
             hostParticipatesDraft = hostParticipatesDraft,
             hostNicknameDraft = hostNicknameDraft,
             actionError = actionError,
             isBusy = isBusy,
-            writingState = writingState
+            writingState = writingState,
+            testSaveState = testSaveState,
+            sessionFinishedAtMillis = sessionFinishedAtMillis,
+            appVersion = CoreBuildConfig.versionName
         )
+
+        if (isHostFlag &&
+            room.parsedStatus == LiveRoomStatus.Leaderboard &&
+            leaderboardRemaining == 0 &&
+            !isBusy
+        ) {
+            val lbKey = "${room.id}:${room.currentIndex}:lb"
+            if (autoAdvancedLeaderboardKey != lbKey) {
+                autoAdvancedLeaderboardKey = lbKey
+                advanceToNextQuestion()
+            }
+        }
+    }
+
+    private fun computeLeaderboardTimer(bundle: LiveRoomBundle): Int? {
+        val room = bundle.room
+        if (room.parsedStatus != LiveRoomStatus.Leaderboard) return null
+
+        val lbKey = "${room.id}:${room.currentIndex}:lb"
+        if (leaderboardEnteredKey != lbKey) {
+            leaderboardEnteredKey = lbKey
+            leaderboardEnteredAt = effectiveNow()
+        }
+
+        val now = effectiveNow()
+        val parsedUpdated = room.updatedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val anchor = parsedUpdated?.takeIf {
+            val diffSec = (now - it).inWholeSeconds
+            diffSec in -2..60
+        } ?: leaderboardEnteredAt ?: now
+
+        val elapsedSec = (now - anchor).inWholeSeconds.toInt().coerceAtLeast(0)
+        return (LEADERBOARD_AUTO_ADVANCE_SECONDS - elapsedSec)
+            .coerceIn(0, LEADERBOARD_AUTO_ADVANCE_SECONDS)
     }
 
     private fun effectiveNow(): Instant {
@@ -434,6 +557,9 @@ class LiveRoomViewModel(
 
     override fun advanceToLeaderboard() {
         val room = latestBundle?.room ?: return
+        autoAdvancePlayingJob?.cancel()
+        autoAdvancePlayingJob = null
+        autoAdvancedPlayingKey = "${room.id}:${room.currentIndex}"
         isBusy = true
         publishActiveState()
         viewModelScope.launch {
@@ -447,6 +573,9 @@ class LiveRoomViewModel(
 
     override fun advanceToNextQuestion() {
         val room = latestBundle?.room ?: return
+        autoAdvancePlayingJob?.cancel()
+        autoAdvancePlayingJob = null
+        autoAdvancedLeaderboardKey = "${room.id}:${room.currentIndex}:lb"
         val nextIndex = room.currentIndex + 1
         val nextStatus = if (nextIndex >= room.questions.size) {
             LiveRoomStatus.Finished
@@ -466,6 +595,8 @@ class LiveRoomViewModel(
 
     override fun finishSession() {
         val room = latestBundle?.room ?: return
+        autoAdvancePlayingJob?.cancel()
+        autoAdvancePlayingJob = null
         isBusy = true
         publishActiveState()
         viewModelScope.launch {
@@ -492,6 +623,81 @@ class LiveRoomViewModel(
         }
     }
 
+    override fun saveTestResultToAccount() {
+        val bundle = latestBundle ?: return
+        val currentSaveState = testSaveState
+        if (currentSaveState is LiveRoomScreenContract.TestSaveState.Saving ||
+            currentSaveState is LiveRoomScreenContract.TestSaveState.Saved
+        ) {
+            return
+        }
+
+        val room = bundle.room
+        val sortedParticipants = bundle.participants.sortedByDescending { it.score }
+        val me = bundle.myParticipant
+        val rank = if (me != null) {
+            val idx = sortedParticipants.indexOfFirst { it.id == me.id }
+            if (idx >= 0) idx + 1 else 0
+        } else {
+            0
+        }
+        val points = me?.score ?: 0
+        val finishedAtMs = sessionFinishedAtMillis ?: Clock.System.now().toEpochMilliseconds().also {
+            sessionFinishedAtMillis = it
+        }
+
+        val record = LiveTestHistoryRecord(
+            roomId = room.id,
+            roomCode = room.code,
+            roomName = room.roomName,
+            category = room.category,
+            subMode = room.subMode,
+            points = points,
+            rank = rank,
+            totalParticipants = sortedParticipants.size,
+            appVersion = CoreBuildConfig.versionName,
+            recordedAt = Instant.fromEpochMilliseconds(finishedAtMs)
+        )
+
+        testSaveState = LiveRoomScreenContract.TestSaveState.Saving
+        publishActiveState()
+
+        viewModelScope.launch {
+            val localSave = runCatching { testHistoryRepository.saveSession(record) }
+            localSave.onFailure { err ->
+                testSaveState = LiveRoomScreenContract.TestSaveState.Error(
+                    err.message ?: "Unable to save test result"
+                )
+                publishActiveState()
+                return@launch
+            }
+
+            if (supabaseService.state.value is SupabaseAuthState.SignedIn) {
+                val uploadResult = supabaseService.uploadBackup()
+                testSaveState = uploadResult.fold(
+                    onSuccess = {
+                        LiveRoomScreenContract.TestSaveState.Saved(syncedToCloud = true)
+                    },
+                    onFailure = { err ->
+                        LiveRoomScreenContract.TestSaveState.Saved(
+                            syncedToCloud = false,
+                            syncNote = err.message
+                        )
+                    }
+                )
+            } else {
+                testSaveState = LiveRoomScreenContract.TestSaveState.Saved(syncedToCloud = false)
+            }
+            publishActiveState()
+        }
+    }
+
+    override fun skipSavingTestResult() {
+        if (testSaveState is LiveRoomScreenContract.TestSaveState.Saving) return
+        testSaveState = LiveRoomScreenContract.TestSaveState.Skipped
+        publishActiveState()
+    }
+
     override fun dismissActionError() {
         actionError = null
         publishActiveState()
@@ -501,7 +707,13 @@ class LiveRoomViewModel(
         repository.fetchRoomBundle(roomId).onSuccess { bundle ->
             latestBundle = bundle
             resetQuestionInputsIfAdvanced(bundle)
+            checkAutoAdvanceOnAllAnswered(bundle)
         }
+    }
+
+    companion object {
+        private const val ALL_ANSWERED_DELAY_MS = 750L
+        private const val LEADERBOARD_AUTO_ADVANCE_SECONDS = 6
     }
 
 }

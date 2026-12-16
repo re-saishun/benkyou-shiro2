@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.app_data.data.JapaneseWord
 import ua.syt0r.kanji.core.app_data.data.formattedVocabDefinition
+import ua.syt0r.kanji.core.app_data.data.toFurigana
+import ua.syt0r.kanji.core.app_data.data.withEncodedText
 import ua.syt0r.kanji.core.japanese.KanaReading
 import ua.syt0r.kanji.presentation.common.FuriganaWordHeadline
 import ua.syt0r.kanji.presentation.common.JapaneseWordUI
@@ -39,6 +41,7 @@ import ua.syt0r.kanji.presentation.common.PaginationLoadLaunchedEffect
 import ua.syt0r.kanji.presentation.common.collectAsState
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.Dimens
+import ua.syt0r.kanji.presentation.common.ui.FuriganaText
 import ua.syt0r.kanji.presentation.common.ui.LocalOrientation
 import ua.syt0r.kanji.presentation.common.ui.Orientation
 import ua.syt0r.kanji.presentation.common.ui.TinyCircularProgressBar
@@ -48,6 +51,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAn
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.LetterPracticeScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeExampleWord
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPracticeReviewState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_letter.data.LetterPromptMode
 
 @Composable
 fun LetterPracticeReadingUI(
@@ -81,6 +85,9 @@ fun LetterPracticeReadingUI(
             prefetchDistance = LetterPracticeScreenContract.EXAMPLES_PRELOAD_DISTANCE
         ) { examples.loadMore() }
 
+        val maskCharacter = reviewState.itemData.character
+            .takeIf { reviewState.layout.questionMode != LetterPromptMode.Character }
+
         if (LocalOrientation.current == Orientation.Portrait) {
 
             LazyColumn(
@@ -99,6 +106,7 @@ fun LetterPracticeReadingUI(
                 addWordItems(
                     examples = examples,
                     revealed = reviewState.revealed,
+                    maskCharacter = maskCharacter,
                     onWordClick = onWordClick,
                     addWordToDeck = { wordToAddToVocabDeck = it }
                 )
@@ -125,6 +133,7 @@ fun LetterPracticeReadingUI(
                     addWordItems(
                         examples = examples,
                         revealed = reviewState.revealed,
+                        maskCharacter = maskCharacter,
                         onWordClick = onWordClick
                     ) { wordToAddToVocabDeck = it }
                 }
@@ -150,6 +159,7 @@ fun LetterPracticeReadingUI(
 private fun LazyListScope.addWordItems(
     examples: PaginateableState<LetterPracticeExampleWord>,
     revealed: MutableState<Boolean>,
+    maskCharacter: String?,
     onWordClick: (JapaneseWord) -> Unit,
     addWordToDeck: (JapaneseWord) -> Unit
 ) {
@@ -169,7 +179,7 @@ private fun LazyListScope.addWordItems(
     itemsIndexed(examples.list) { index, word ->
         JapaneseWordUI(
             index = index,
-            headline = { VocabExampleHeader(word, revealed.value) },
+            headline = { VocabExampleHeader(word, revealed.value, maskCharacter) },
             onClick = { onWordClick(word.word) }.takeIf { revealed.value },
             addWordToVocabDeckClick = { addWordToDeck(word.word) }.takeIf { revealed.value }
         )
@@ -193,7 +203,8 @@ private fun LazyListScope.addWordItems(
 @Composable
 private fun VocabExampleHeader(
     word: LetterPracticeExampleWord,
-    revealed: Boolean
+    revealed: Boolean,
+    maskCharacter: String?
 ) {
     when {
         revealed && word.romaji != null -> {
@@ -209,8 +220,24 @@ private fun VocabExampleHeader(
             )
         }
 
-        word.romaji != null -> {
+        maskCharacter != null -> {
+            val encodedText = word.word.reading
+                .run { kanjiReading ?: kanaReading }
+                .toFurigana()
+                .withEncodedText(maskCharacter)
+            FuriganaText(encodedText)
+        }
+
+        word.romaji != null && maskCharacter == null -> {
             Text(word.romaji)
+        }
+
+        word.romaji != null -> {
+            val encodedText = word.word.reading
+                .run { kanjiReading ?: kanaReading }
+                .toFurigana()
+                .withEncodedText(maskCharacter!!)
+            FuriganaText(encodedText)
         }
 
         else -> {

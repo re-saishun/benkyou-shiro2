@@ -49,7 +49,8 @@ open class PrepareAssetsTask : DefaultTask() {
     enum class SourceSet(val assetLocation: AssetLocation) {
 
         Common(AppAssets.CommonAssetsLocation),
-        Android(AppAssets.AndroidAssetsLocation);
+        Android(AppAssets.AndroidAssetsLocation),
+        Jvm(AppAssets.DesktopAssetsLocation);
 
         val title: String = "${name.lowercase()}Main"
 

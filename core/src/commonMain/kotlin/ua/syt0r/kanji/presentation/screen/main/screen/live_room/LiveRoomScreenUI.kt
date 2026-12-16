@@ -44,12 +44,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,6 +93,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
+import kotlinx.datetime.toLocalDateTime
 import ua.syt0r.kanji.core.multiplayer.LiveAnswer
 import ua.syt0r.kanji.core.multiplayer.LiveParticipant
 import ua.syt0r.kanji.core.multiplayer.LiveQuestion
@@ -99,6 +105,7 @@ import ua.syt0r.kanji.core.multiplayer.LiveRoom
 import ua.syt0r.kanji.core.multiplayer.LiveRoomStatus
 import ua.syt0r.kanji.core.multiplayer.LiveSubMode
 import ua.syt0r.kanji.core.multiplayer.QrCodeCanvas
+import ua.syt0r.kanji.presentation.common.CommonDateTimeFormat
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.resources.string.LiveTestStrings
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
@@ -133,6 +140,8 @@ fun LiveRoomScreenUI(
     onAdvanceToLeaderboard: () -> Unit,
     onAdvanceToNextQuestion: () -> Unit,
     onFinishSession: () -> Unit,
+    onSaveTestResult: () -> Unit,
+    onSkipSaveTestResult: () -> Unit,
     onDismissError: () -> Unit
 ) {
     val appColors = MaterialTheme.appColors
@@ -304,6 +313,8 @@ fun LiveRoomScreenUI(
                                         isFinal = status == LiveRoomStatus.Finished,
                                         onNextQuestion = onAdvanceToNextQuestion,
                                         onFinishSession = onFinishSession,
+                                        onSaveTestResult = onSaveTestResult,
+                                        onSkipSaveTestResult = onSkipSaveTestResult,
                                         onBackHome = onBackHome
                                     )
                                 }
@@ -1099,6 +1110,21 @@ private fun VersusFlashcardContent(
                     color = appColors.progressTrack,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
+                if (question.correctAnswer.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = appColors.accent.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "${strings.answerPromptLabel}: ${question.correctAnswer}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = appColors.accent,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
                 if (question.reading.isNotBlank()) {
                     Text(
                         text = question.reading,
@@ -1380,11 +1406,21 @@ private fun StandingsContent(
     isFinal: Boolean,
     onNextQuestion: () -> Unit,
     onFinishSession: () -> Unit,
+    onSaveTestResult: () -> Unit,
+    onSkipSaveTestResult: () -> Unit,
     onBackHome: () -> Unit
 ) {
     val appColors = MaterialTheme.appColors
     val sortedParticipants = state.participants.sortedByDescending { it.score }
     val maxScore = (sortedParticipants.firstOrNull()?.score ?: 0).coerceAtLeast(1)
+    val hasNext = state.room.currentIndex + 1 < state.room.questions.size
+    val lbRemaining = state.leaderboardRemainingSeconds ?: state.leaderboardTotalSeconds
+    val lbTotal = state.leaderboardTotalSeconds.coerceAtLeast(1)
+    val animatedCountdownFraction by animateFloatAsState(
+        targetValue = (lbRemaining.toFloat() / lbTotal.toFloat()).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "lb_countdown_fraction"
+    )
 
     var revealed by remember(state.room.id, isFinal, state.room.currentIndex) { mutableStateOf(false) }
     LaunchedEffect(state.room.id, isFinal, state.room.currentIndex) {
@@ -1416,32 +1452,94 @@ private fun StandingsContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = if (isFinal) strings.finalStandingsTitle else strings.leaderboardTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = appColors.textPrimary
-            )
-            if (!isFinal) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .alpha(pulseAlpha)
-                            .clip(CircleShape)
-                            .background(appColors.accent)
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isFinal) strings.finalStandingsTitle else strings.leaderboardTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = appColors.textPrimary
+                )
+                if (!isFinal) {
                     Text(
-                        text = if (state.isHost) {
-                            "${state.room.currentIndex + 1}/${state.room.questions.size}"
-                        } else {
-                            strings.waitingForHostMessage.substringBefore('.')
-                        },
+                        text = strings.questionCounter(
+                            state.room.currentIndex + 1,
+                            state.room.questions.size.coerceAtLeast(1)
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = appColors.textMuted
+                    )
+                }
+            }
+            if (!isFinal) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = appColors.accent.copy(alpha = 0.12f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .alpha(pulseAlpha)
+                                .clip(CircleShape)
+                                .background(appColors.accent)
+                        )
+                        Text(
+                            text = strings.timeRemainingSeconds(lbRemaining),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = appColors.accent
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!isFinal) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = appColors.card,
+                border = appCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_leaderboard_countdown_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (hasNext) {
+                                strings.leaderboardCountdownNext(lbRemaining)
+                            } else {
+                                strings.leaderboardCountdownFinish(lbRemaining)
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = appColors.textPrimary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { animatedCountdownFraction },
+                        color = appColors.accent,
+                        trackColor = appColors.progressTrack,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
                     )
                 }
             }
@@ -1454,6 +1552,14 @@ private fun StandingsContent(
             sortedParticipants.forEachIndexed { rankIdx, p ->
                 key(p.id) {
                     val isMe = p.id == state.myParticipant?.id
+                    val rankColor = when (rankIdx) {
+                        0 -> appColors.accent
+                        1 -> MaterialTheme.colorScheme.secondary
+                        2 -> MaterialTheme.colorScheme.tertiary
+                        else -> appColors.textMuted
+                    }
+                    val isPodium = rankIdx < 3
+
                     val animatedScore by animateIntAsState(
                         targetValue = if (revealed) p.score else 0,
                         animationSpec = tween(
@@ -1484,12 +1590,17 @@ private fun StandingsContent(
                         )
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isMe) appColors.accent.copy(alpha = 0.08f) else appColors.card,
-                            border = if (isMe || rankIdx == 0) {
-                                BorderStroke(1.dp, appColors.accent.copy(alpha = if (isMe) 0.55f else 0.35f))
-                            } else {
-                                appCardBorder()
+                            shape = RoundedCornerShape(14.dp),
+                            color = when {
+                                isMe -> appColors.accent.copy(alpha = 0.09f)
+                                rankIdx == 0 -> appColors.accent.copy(alpha = 0.05f)
+                                else -> appColors.card
+                            },
+                            border = when {
+                                isMe -> BorderStroke(1.5.dp, appColors.accent.copy(alpha = 0.6f))
+                                rankIdx == 0 -> BorderStroke(1.2.dp, rankColor.copy(alpha = 0.45f))
+                                isPodium -> BorderStroke(1.dp, rankColor.copy(alpha = 0.25f))
+                                else -> appCardBorder()
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1504,19 +1615,29 @@ private fun StandingsContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = "#${rankIdx + 1}",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (rankIdx == 0) appColors.accent else appColors.textMuted
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isPodium) {
+                                            rankColor.copy(alpha = 0.16f)
+                                        } else {
+                                            appColors.progressTrack
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "#${rankIdx + 1}",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.Bold,
+                                            color = rankColor,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (isMe) "${p.nickname} (You)" else p.nickname,
                                             style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
+                                            fontWeight = if (isMe || rankIdx == 0) FontWeight.Bold else FontWeight.SemiBold,
                                             color = appColors.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1525,7 +1646,7 @@ private fun StandingsContent(
                                             Text(
                                                 text = strings.streakLabel(p.streak),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = appColors.accent
+                                                color = rankColor
                                             )
                                         }
                                     }
@@ -1536,23 +1657,23 @@ private fun StandingsContent(
                                             fontFeatureSettings = "tnum"
                                         ),
                                         fontWeight = FontWeight.Bold,
-                                        color = appColors.accent
+                                        color = if (isPodium) rankColor else appColors.accent
                                     )
                                 }
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(5.dp)
+                                        .height(6.dp)
                                         .clip(CircleShape)
                                         .background(appColors.progressTrack)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedBarFraction)
-                                            .height(5.dp)
+                                            .height(6.dp)
                                             .clip(CircleShape)
-                                            .background(appColors.accent)
+                                            .background(if (isPodium) rankColor else appColors.accent)
                                     )
                                 }
                             }
@@ -1563,6 +1684,14 @@ private fun StandingsContent(
         }
 
         if (isFinal) {
+            SaveTestResultCard(
+                state = state,
+                sortedParticipants = sortedParticipants,
+                strings = strings,
+                onSave = onSaveTestResult,
+                onSkip = onSkipSaveTestResult
+            )
+
             Button(
                 onClick = onBackHome,
                 colors = ButtonDefaults.buttonColors(
@@ -1578,7 +1707,6 @@ private fun StandingsContent(
                 Text(strings.backToHomeButton, fontWeight = FontWeight.SemiBold)
             }
         } else if (state.isHost) {
-            val hasNext = state.room.currentIndex + 1 < state.room.questions.size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1594,24 +1722,268 @@ private fun StandingsContent(
                 ) {
                     Text(strings.finishButton)
                 }
-                if (hasNext) {
-                    Button(
-                        onClick = onNextQuestion,
-                        enabled = !state.isBusy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = appColors.accent,
-                            contentColor = appColors.onAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("live_leaderboard_next_button")
+                Button(
+                    onClick = onNextQuestion,
+                    enabled = !state.isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = appColors.accent,
+                        contentColor = appColors.onAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("live_leaderboard_next_button")
+                ) {
+                    Text(
+                        text = if (hasNext) strings.nextButton else strings.finishButton,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveTestResultCard(
+    state: LiveRoomScreenContract.ScreenState.Active,
+    sortedParticipants: List<LiveParticipant>,
+    strings: LiveTestStrings,
+    onSave: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val appColors = MaterialTheme.appColors
+    val saveState = state.testSaveState
+    val me = state.myParticipant
+    val myRank = if (me != null) {
+        val idx = sortedParticipants.indexOfFirst { it.id == me.id }
+        if (idx >= 0) idx + 1 else 0
+    } else {
+        0
+    }
+    val formattedDate = state.sessionFinishedAtMillis?.let { ts ->
+        Instant.fromEpochMilliseconds(ts)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
+            .format(CommonDateTimeFormat)
+    } ?: "-"
+    val scoreRankText = if (me != null && myRank > 0) {
+        strings.saveResultScoreRankValue(me.score, myRank, sortedParticipants.size)
+    } else {
+        strings.saveResultHostSpectatorValue(sortedParticipants.size)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = appColors.card,
+        border = appCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("live_results_save_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = strings.saveResultPromptTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = appColors.textPrimary
+                )
+                Text(
+                    text = strings.saveResultPromptSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.textMuted
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = appColors.progressTrack.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SaveMetadataRow(
+                        label = strings.saveResultDateLabel,
+                        value = formattedDate
+                    )
+                    SaveMetadataRow(
+                        label = strings.saveResultRoomCodeLabel,
+                        value = state.room.code,
+                        monospace = true
+                    )
+                    SaveMetadataRow(
+                        label = strings.saveResultScoreRankLabel,
+                        value = scoreRankText
+                    )
+                    SaveMetadataRow(
+                        label = strings.saveResultAppVersionLabel,
+                        value = state.appVersion.ifBlank { "-" }
+                    )
+                }
+            }
+
+            when (saveState) {
+                is LiveRoomScreenContract.TestSaveState.Saved -> {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = appColors.accent.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(strings.nextButton, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = strings.saveResultPromptTitle,
+                                tint = appColors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = saveState.syncNote?.let {
+                                    "${strings.savedToAccountLocalMessage} ($it)"
+                                } ?: if (saveState.syncedToCloud) {
+                                    strings.savedToAccountSyncedMessage
+                                } else {
+                                    strings.savedToAccountLocalMessage
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = appColors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                LiveRoomScreenContract.TestSaveState.Skipped -> {
+                    Text(
+                        text = strings.skippedSaveMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColors.textMuted
+                    )
+                }
+
+                LiveRoomScreenContract.TestSaveState.Idle,
+                LiveRoomScreenContract.TestSaveState.Saving,
+                is LiveRoomScreenContract.TestSaveState.Error -> {
+                    if (saveState is LiveRoomScreenContract.TestSaveState.Error) {
+                        Text(
+                            text = saveState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    val isSaving = saveState is LiveRoomScreenContract.TestSaveState.Saving
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("live_results_skip_save_button")
+                        ) {
+                            Text(
+                                text = strings.skipSaveResultButton,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = onSave,
+                            enabled = !isSaving,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = appColors.accent,
+                                contentColor = appColors.onAccent
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("live_results_save_button")
+                        ) {
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = appColors.onAccent,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = strings.savingResultLabel,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudUpload,
+                                    contentDescription = strings.saveResultButton,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.saveResultButton,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SaveMetadataRow(
+    label: String,
+    value: String,
+    monospace: Boolean = false
+) {
+    val appColors = MaterialTheme.appColors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = appColors.textMuted
+        )
+        Text(
+            text = value,
+            style = if (monospace) {
+                MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+            } else {
+                MaterialTheme.typography.labelLarge.copy(
+                    fontFeatureSettings = "tnum"
+                )
+            },
+            fontWeight = FontWeight.SemiBold,
+            color = appColors.textPrimary
+        )
     }
 }

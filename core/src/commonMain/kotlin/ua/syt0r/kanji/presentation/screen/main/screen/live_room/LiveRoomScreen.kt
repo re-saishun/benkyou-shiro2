@@ -92,6 +92,8 @@ fun LiveRoomScreen(
         onAdvanceToLeaderboard = viewModel::advanceToLeaderboard,
         onAdvanceToNextQuestion = viewModel::advanceToNextQuestion,
         onFinishSession = viewModel::finishSession,
+        onSaveTestResult = viewModel::saveTestResultToAccount,
+        onSkipSaveTestResult = viewModel::skipSavingTestResult,
         onDismissError = viewModel::dismissActionError
     )
 }

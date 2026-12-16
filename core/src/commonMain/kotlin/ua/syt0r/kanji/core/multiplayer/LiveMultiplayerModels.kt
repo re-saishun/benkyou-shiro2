@@ -50,7 +50,15 @@ enum class LiveRoomStatus(val apiValue: String) {
 }
 
 enum class LiveVocabPromptMode(val apiValue: String) {
+    Word("word"),
     Kana("kana"),
+    Romaji("romaji"),
+    Meaning("meaning")
+}
+
+enum class LiveLetterPromptMode(val apiValue: String) {
+    Character("character"),
+    Reading("reading"),
     Romaji("romaji"),
     Meaning("meaning")
 }
@@ -121,7 +129,9 @@ data class LiveRoom(
     val questions: List<LiveQuestion> = emptyList(),
     @SerialName("versus_state")
     val versusState: LiveVersusState? = null,
-    val settings: JsonObject? = null
+    val settings: JsonObject? = null,
+    @SerialName("updated_at")
+    val updatedAt: String? = null
 ) {
     val parsedStatus: LiveRoomStatus
         get() = LiveRoomStatus.fromApi(status)
@@ -196,7 +206,10 @@ data class LiveTestSetupConfig(
     val subMode: LiveSubMode,
     val questionCount: Int,
     val timerSeconds: Int,
-    val vocabPromptMode: LiveVocabPromptMode,
+    val vocabPromptMode: LiveVocabPromptMode = LiveVocabPromptMode.Meaning,
+    val vocabAnswerMode: LiveVocabPromptMode = LiveVocabPromptMode.Word,
+    val letterQuestionMode: LiveLetterPromptMode = LiveLetterPromptMode.Meaning,
+    val letterAnswerMode: LiveLetterPromptMode = LiveLetterPromptMode.Reading,
     val shuffle: Boolean = true,
     val useRomajiForKanaWords: Boolean = false,
     val showMeaning: Boolean = false,
