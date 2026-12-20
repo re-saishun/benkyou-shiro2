@@ -69,6 +69,7 @@ private fun ScreenPreview(
                 state = rememberUpdatedState(newValue = state),
                 mergeDecks = { },
                 sortDecks = { },
+                deleteDecks = { },
                 navigateToDeckDetails = {},
                 navigateToDeckEdit = {},
                 startQuickPractice = { _, _, _ -> },
