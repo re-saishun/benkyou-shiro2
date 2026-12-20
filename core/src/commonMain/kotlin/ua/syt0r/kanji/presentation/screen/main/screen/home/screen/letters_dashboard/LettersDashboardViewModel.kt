@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import ua.syt0r.kanji.core.RefreshableData
 import ua.syt0r.kanji.core.analytics.AnalyticsManager
 import ua.syt0r.kanji.core.logger.Logger
+import ua.syt0r.kanji.core.user_data.database.LetterPracticeRepository
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.LifecycleAwareViewModel
 import ua.syt0r.kanji.presentation.LifecycleState
@@ -35,6 +36,7 @@ class LettersDashboardViewModel(
     private val updateSortUseCase: LettersDashboardScreenContract.UpdateSortUseCase,
     private val appPreferences: PreferencesContract.AppPreferences,
     private val mergeDecksUseCase: LettersDashboardScreenContract.MergeDecksUseCase,
+    private val letterPracticeRepository: LetterPracticeRepository,
     private val analyticsManager: AnalyticsManager
 ) : LettersDashboardScreenContract.ViewModel, LifecycleAwareViewModel {
 
@@ -115,6 +117,14 @@ class LettersDashboardViewModel(
         Logger.d("data[$data]")
         state.value = ScreenState.Loading
         viewModelScope.launch { sortRequestsChannel.send(data) }
+    }
+
+    override fun deleteDecks(deckIds: List<Long>) {
+        if (deckIds.isEmpty()) return
+        state.value = ScreenState.Loading
+        viewModelScope.launch {
+            deckIds.distinct().forEach { id -> letterPracticeRepository.deleteDeck(id) }
+        }
     }
 
 }

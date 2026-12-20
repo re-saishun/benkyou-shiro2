@@ -19,6 +19,7 @@ interface LettersDashboardScreenContract {
 
         fun mergeDecks(data: DecksMergeRequestData)
         fun sortDecks(data: DecksSortRequestData)
+        fun deleteDecks(deckIds: List<Long>)
 
     }
 

@@ -9,6 +9,7 @@ val grammarPracticeScreenModule = module {
         GrammarPracticeViewModel(
             viewModelScope = it.component1(),
             grammarRepository = get(),
+            grammarTestGenerator = get(),
             srsCardRepository = get(),
             srsScheduler = get(),
             reviewHistoryRepository = get(),

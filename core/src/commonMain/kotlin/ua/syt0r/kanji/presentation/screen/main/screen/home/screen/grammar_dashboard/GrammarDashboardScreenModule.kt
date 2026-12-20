@@ -10,7 +10,9 @@ val grammarDashboardScreenModule = module {
             viewModelScope = it.component1(),
             grammarSrsManager = get(),
             catalogService = get(),
-            repository = get()
+            repository = get(),
+            reviewHistoryRepository = get(),
+            appPreferences = get()
         )
     }
 

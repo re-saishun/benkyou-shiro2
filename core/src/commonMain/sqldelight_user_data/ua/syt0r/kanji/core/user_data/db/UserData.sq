@@ -362,6 +362,24 @@ SELECT * FROM grammar_point WHERE deck_id = :deckId ORDER BY id ASC;
 getAllGrammarPoints:
 SELECT * FROM grammar_point ORDER BY id ASC;
 
+CREATE TABLE IF NOT EXISTS grammar_test_cache (
+    deck_id INTEGER PRIMARY KEY NOT NULL,
+    questions_json TEXT NOT NULL,
+    generated_at INTEGER NOT NULL,
+    generated_by TEXT NOT NULL DEFAULT 'system',
+    FOREIGN KEY(deck_id) REFERENCES grammar_deck(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+
+getGrammarTestCache:
+SELECT * FROM grammar_test_cache WHERE deck_id = :deckId LIMIT 1;
+
+upsertGrammarTestCache:
+INSERT OR REPLACE INTO grammar_test_cache(deck_id, questions_json, generated_at, generated_by)
+VALUES (?,?,?,?);
+
+deleteGrammarTestCache:
+DELETE FROM grammar_test_cache WHERE deck_id = :deckId;
+
 ------- LIVE TEST HISTORY (SAVEDATA) -------
 
 CREATE TABLE IF NOT EXISTS live_test_history (

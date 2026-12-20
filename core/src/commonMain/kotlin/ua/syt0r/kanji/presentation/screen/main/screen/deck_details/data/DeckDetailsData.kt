@@ -76,7 +76,8 @@ sealed interface DeckDetailsItemData {
         val meaning: String,
         val card: SavedVocabCard,
         val positionInPractice: Int,
-        val srsStatus: Map<ScreenVocabPracticeType, SrsItemStatus>
+        val srsStatus: Map<ScreenVocabPracticeType, SrsItemStatus>,
+        val summaryMap: Map<ScreenVocabPracticeType, PracticeItemSummary>
     ) : DeckDetailsItemData
 
 }

@@ -220,6 +220,19 @@ class AppPreferences(
         initialValue = { false }
     )
 
+    override val grammarDashboardSortByTime: SuspendedProperty<Boolean> = createProperty(
+        type = BooleanSuspendedPropertyType,
+        key = "grammar_dashboard_sort_by_time",
+        initialValue = { false }
+    )
+
+    override val grammarGeminiApiKey: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "grammar_gemini_api_key",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
     override val dailyResetTime: SuspendedProperty<LocalTime> = createProperty(
         type = LocalTimeSuspendedPropertyType,
         key = "daily_reset_time",

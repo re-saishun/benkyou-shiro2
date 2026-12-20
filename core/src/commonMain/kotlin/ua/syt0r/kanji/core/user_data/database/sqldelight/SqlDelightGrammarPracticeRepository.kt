@@ -9,6 +9,7 @@ import ua.syt0r.kanji.core.user_data.database.GrammarPoint
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
+import ua.syt0r.kanji.core.user_data.database.GrammarTestCacheEntry
 import ua.syt0r.kanji.core.user_data.database.ObservableRepository
 import ua.syt0r.kanji.core.user_data.database.ObservableUserDataRepository
 import ua.syt0r.kanji.core.user_data.database.UserDataDatabaseContract
@@ -100,14 +101,90 @@ class SqlDelightGrammarPracticeRepository(
     }
 
     override suspend fun deleteDeck(id: Long) {
-        writeTransaction { deleteGrammarDeck(id) }
+        writeTransaction {
+            deleteGrammarTestCache(id)
+            deleteGrammarDeck(id)
+        }
     }
+
+    override suspend fun mergeDecks(newDeckTitle: String, deckIdsToMerge: List<Long>): Long =
+        writeTransaction {
+            val remoteId = "merged-${Clock.System.now().toEpochMilliseconds()}"
+            val distinctIds = deckIdsToMerge.distinct()
+            val decks = distinctIds.mapNotNull { getGrammarDeckById(it).executeAsOneOrNull() }
+            val mergedLevel = decks.mapNotNull { it.level.takeIf(String::isNotBlank) }
+                .distinct()
+                .joinToString(", ")
+            insertGrammarDeck(remoteId, newDeckTitle.trim(), mergedLevel, "", "", 1L)
+            val newDeckId = getLastInsertRowId().executeAsOne()
+
+            var keyCounter = 0
+            val seenKeys = mutableSetOf<String>()
+            decks.forEach { srcDeck ->
+                val points = getGrammarPointsForDeck(srcDeck.id).executeAsList()
+                points.forEach { pt ->
+                    val candidateKey = "${srcDeck.remote_id}_${pt.point_key}"
+                    val uniqueKey = if (seenKeys.add(candidateKey)) {
+                        candidateKey
+                    } else {
+                        "${candidateKey}_${++keyCounter}"
+                    }
+                    insertOrReplaceGrammarPoint(
+                        newDeckId,
+                        uniqueKey,
+                        pt.title,
+                        pt.structure,
+                        pt.meaning,
+                        pt.nuance,
+                        pt.examples_json,
+                        pt.quiz_question,
+                        pt.quiz_options_json,
+                        pt.quiz_correct_index,
+                        pt.quiz_explanation
+                    )
+                }
+            }
+
+            distinctIds.forEach { deckId ->
+                deleteGrammarTestCache(deckId)
+                deleteGrammarDeck(deckId)
+            }
+            newDeckId
+        }
 
     override suspend fun updateDeckPositions(deckIdToPositionMap: Map<Long, Int>) {
         writeTransaction {
             deckIdToPositionMap.forEach { (deckId, position) ->
                 updateGrammarDeckPosition(position.toLong(), deckId)
             }
+        }
+    }
+
+    override suspend fun getTestCache(deckId: Long): GrammarTestCacheEntry? = readTransaction {
+        getGrammarTestCache(deckId).executeAsOneOrNull()?.let { row ->
+            GrammarTestCacheEntry(
+                deckId = row.deck_id,
+                questionsJson = row.questions_json,
+                generatedAt = row.generated_at,
+                generatedBy = row.generated_by
+            )
+        }
+    }
+
+    override suspend fun saveTestCache(
+        deckId: Long,
+        questionsJson: String,
+        generatedAt: Long,
+        generatedBy: String
+    ) {
+        writeTransaction {
+            upsertGrammarTestCache(deckId, questionsJson, generatedAt, generatedBy)
+        }
+    }
+
+    override suspend fun deleteTestCache(deckId: Long) {
+        writeTransaction {
+            deleteGrammarTestCache(deckId)
         }
     }
 

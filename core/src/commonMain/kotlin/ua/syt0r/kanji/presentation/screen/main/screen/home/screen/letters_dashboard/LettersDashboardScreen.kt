@@ -19,6 +19,7 @@ fun LettersDashboardScreen(
         state = viewModel.state,
         mergeDecks = { viewModel.mergeDecks(it) },
         sortDecks = { viewModel.sortDecks(it) },
+        deleteDecks = { viewModel.deleteDecks(it) },
         navigateToDeckDetails = {
             val configuration = DeckDetailsScreenConfiguration.LetterDeck(it.deckId)
             mainNavigationState.navigate(MainDestination.DeckDetails(configuration))

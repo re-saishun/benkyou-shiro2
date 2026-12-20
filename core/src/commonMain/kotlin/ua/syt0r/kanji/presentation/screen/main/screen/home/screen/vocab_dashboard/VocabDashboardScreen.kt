@@ -21,6 +21,7 @@ fun VocabDashboardScreen(
         screenState = viewModel.screenState.collectAsState(),
         mergeDecks = { viewModel.mergeDecks(it) },
         sortDecks = { viewModel.sortDecks(it) },
+        deleteDecks = { viewModel.deleteDecks(it) },
         createDeck = {
             val destination = MainDestination.DeckPicker(DeckPickerScreenConfiguration.Vocab)
             mainNavigationState.navigate(destination)

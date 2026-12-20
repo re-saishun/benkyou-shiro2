@@ -80,6 +80,10 @@ sealed interface DeckDashboardListMode {
         val sortByReviewTime: MutableState<Boolean>
     ) : DeckDashboardListMode
 
+    data class SelectMode(
+        val selected: MutableState<Set<Long>>
+    ) : DeckDashboardListMode
+
 }
 
 data class DecksMergeRequestData(

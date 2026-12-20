@@ -29,6 +29,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_comm
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DecksSortRequestData
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.VocabDeckDashboardItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addMergeItems
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addSelectItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addSortItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.deckDashboardListModeButtons
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.vocab_dashboard.VocabDashboardScreenContract.ScreenState
@@ -40,6 +41,7 @@ fun VocabDashboardScreenUI(
     screenState: State<ScreenState>,
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
+    deleteDecks: (List<Long>) -> Unit,
     navigateToDeckDetails: (VocabDeckDashboardItem) -> Unit,
     navigateToDeckEdit: (VocabDeckDashboardItem) -> Unit,
     startQuickPractice: (VocabDeckDashboardItem, ScreenVocabPracticeType, List<Long>) -> Unit,
@@ -69,13 +71,12 @@ fun VocabDashboardScreenUI(
                         }
                         DeckDashboardLoadedStateContainer(extraListSpacerState) {
 
-                            if (screenState.listState.items.size > 1) {
-                                deckDashboardListModeButtons(
-                                    listState = screenState.listState,
-                                    mergeDecks = mergeDecks,
-                                    sortDecks = sortDecks
-                                )
-                            }
+                            deckDashboardListModeButtons(
+                                listState = screenState.listState,
+                                mergeDecks = mergeDecks,
+                                sortDecks = sortDecks,
+                                deleteDecks = deleteDecks
+                            )
 
                             when (val currentMode = screenState.listState.mode.value) {
                                 is DeckDashboardListMode.Browsing -> {
@@ -98,6 +99,13 @@ fun VocabDashboardScreenUI(
 
                                 is DeckDashboardListMode.SortMode -> {
                                     screenState.listState.addSortItems(
+                                        scope = this,
+                                        listMode = currentMode
+                                    )
+                                }
+
+                                is DeckDashboardListMode.SelectMode -> {
+                                    screenState.listState.addSelectItems(
                                         scope = this,
                                         listMode = currentMode
                                     )

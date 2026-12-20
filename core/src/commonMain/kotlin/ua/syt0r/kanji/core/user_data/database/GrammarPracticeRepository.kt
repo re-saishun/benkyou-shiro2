@@ -49,6 +49,13 @@ data class GrammarPoint(
     val data: GrammarPointData
 )
 
+data class GrammarTestCacheEntry(
+    val deckId: Long,
+    val questionsJson: String,
+    val generatedAt: Long,
+    val generatedBy: String
+)
+
 interface GrammarPracticeRepository : ObservableRepository {
     suspend fun getDecks(): List<GrammarDeck>
     suspend fun getDeck(id: Long): GrammarDeck?
@@ -66,7 +73,16 @@ interface GrammarPracticeRepository : ObservableRepository {
     ): Long
 
     suspend fun deleteDeck(id: Long)
+    suspend fun mergeDecks(newDeckTitle: String, deckIdsToMerge: List<Long>): Long
     suspend fun updateDeckPositions(deckIdToPositionMap: Map<Long, Int>)
+    suspend fun getTestCache(deckId: Long): GrammarTestCacheEntry?
+    suspend fun saveTestCache(
+        deckId: Long,
+        questionsJson: String,
+        generatedAt: Long,
+        generatedBy: String
+    )
+    suspend fun deleteTestCache(deckId: Long)
 }
 
 fun buildGrammarItemKey(deckRemoteId: String, pointKey: String): String {

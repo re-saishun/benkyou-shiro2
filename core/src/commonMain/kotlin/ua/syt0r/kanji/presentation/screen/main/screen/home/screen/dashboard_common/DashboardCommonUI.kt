@@ -33,10 +33,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mediation
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -46,6 +51,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import ua.syt0r.kanji.presentation.common.MultiplatformDialog
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -304,41 +311,121 @@ fun <T> List<T>.withSwappedItems(index1: Int, index2: Int): List<T> {
     }
 }
 
+fun DeckDashboardListState.addSelectItems(
+    scope: LazyListScope,
+    listMode: DeckDashboardListMode.SelectMode,
+) = scope.apply {
+    var selected by listMode.selected
+    val allIds = items.map { it.deckId }.toSet()
+
+    item {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "${selected.size} selected",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = {
+                    selected = if (selected.size == allIds.size) emptySet() else allIds
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(if (selected.size == allIds.size) "Clear" else "All")
+            }
+        }
+    }
+
+    val listModeKey = DeckDashboardListMode.SelectMode::class.simpleName
+    items(
+        items = items,
+        key = { listModeKey to it.deckId }
+    ) { item ->
+        val isSelected = selected.contains(item.deckId)
+        val toggle = {
+            selected = if (isSelected) selected - item.deckId else selected + item.deckId
+        }
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .clip(MaterialTheme.shapes.large)
+                .clickable(onClick = toggle)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (isSelected) Icons.Default.CheckBox
+                else Icons.Default.CheckBoxOutlineBlank,
+                contentDescription = null,
+                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
 fun LazyListScope.deckDashboardListModeButtons(
     listState: DeckDashboardListState,
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
+    deleteDecks: (List<Long>) -> Unit = {},
+    onSettingsClick: (() -> Unit)? = null,
 ) = item {
+    DashboardSubheaderBar(
+        listState = listState,
+        mergeDecks = mergeDecks,
+        sortDecks = sortDecks,
+        deleteDecks = deleteDecks,
+        onSettingsClick = onSettingsClick
+    )
+}
 
+@Composable
+fun DashboardSubheaderBar(
+    listState: DeckDashboardListState,
+    mergeDecks: (DecksMergeRequestData) -> Unit,
+    sortDecks: (DecksSortRequestData) -> Unit,
+    deleteDecks: (List<Long>) -> Unit = {},
+    onSettingsClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     Row(
-        modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = 20.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
             .clip(MaterialTheme.shapes.large)
     ) {
         AnimatedContent(
             targetState = listState.mode.value,
             transitionSpec = { fadeIn() togetherWith fadeOut() }
-        ) {
-
+        ) { mode ->
             val strings = resolveString { commonDashboard }
-
             Row(
-                modifier = Modifier.height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                when (it) {
+                when (mode) {
                     is DeckDashboardListMode.Browsing -> {
-                        OptionButton(
-                            title = strings.mergeButton,
-                            icon = Icons.Default.Mediation,
-                            onClick = {
-                                listState.mode.value = DeckDashboardListMode.MergeMode(
-                                    selected = mutableStateOf(emptySet()),
-                                    title = mutableStateOf("")
-                                )
-                            },
-                            alignment = Alignment.Start
-                        )
+                        val canGroup = listState.items.size > 1
                         OptionButton(
                             title = strings.sortButton,
                             icon = Icons.AutoMirrored.Filled.Sort,
@@ -348,8 +435,52 @@ fun LazyListScope.deckDashboardListModeButtons(
                                     sortByReviewTime = mutableStateOf(listState.sortByReviewTime)
                                 )
                             },
-                            alignment = Alignment.End
+                            alignment = Alignment.Start,
+                            enabled = listState.items.isNotEmpty()
                         )
+                        OptionButton(
+                            title = "Group",
+                            icon = Icons.Default.Mediation,
+                            onClick = {
+                                listState.mode.value = DeckDashboardListMode.MergeMode(
+                                    selected = mutableStateOf(emptySet()),
+                                    title = mutableStateOf("")
+                                )
+                            },
+                            alignment = Alignment.CenterHorizontally,
+                            enabled = canGroup
+                        )
+                        OptionButton(
+                            title = "Select",
+                            icon = Icons.Default.SelectAll,
+                            onClick = {
+                                listState.mode.value = DeckDashboardListMode.SelectMode(
+                                    selected = mutableStateOf(emptySet())
+                                )
+                            },
+                            alignment = if (onSettingsClick != null) Alignment.CenterHorizontally else Alignment.End,
+                            enabled = listState.items.isNotEmpty()
+                        )
+                        if (onSettingsClick != null) {
+                            IconButton(
+                                onClick = onSettingsClick,
+                                modifier = Modifier
+                                    .background(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = RoundedCornerShape(
+                                            topEnd = modeButtonCornerRadius,
+                                            bottomEnd = modeButtonCornerRadius
+                                        )
+                                    )
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
 
                     is DeckDashboardListMode.MergeMode -> {
@@ -357,7 +488,7 @@ fun LazyListScope.deckDashboardListModeButtons(
                         if (showConfirmationDialog.value) {
                             MergeConfirmationDialog(
                                 decks = listState.items,
-                                listMode = it,
+                                listMode = mode,
                                 onDismissRequest = { showConfirmationDialog.value = false },
                                 onConfirmed = mergeDecks
                             )
@@ -370,8 +501,7 @@ fun LazyListScope.deckDashboardListModeButtons(
                         )
                         val mergeButtonEnabled = remember {
                             derivedStateOf {
-                                it.title.value.isNotEmpty() &&
-                                        it.selected.value.size > 1
+                                mode.title.value.isNotEmpty() && mode.selected.value.size > 1
                             }
                         }
                         OptionButton(
@@ -396,12 +526,68 @@ fun LazyListScope.deckDashboardListModeButtons(
                             onClick = {
                                 sortDecks(
                                     DecksSortRequestData(
-                                        reorderedList = it.reorderedList.value,
-                                        sortByTime = it.sortByReviewTime.value
+                                        reorderedList = mode.reorderedList.value,
+                                        sortByTime = mode.sortByReviewTime.value
                                     )
                                 )
                             },
                             alignment = Alignment.End
+                        )
+                    }
+
+                    is DeckDashboardListMode.SelectMode -> {
+                        var showDeleteDialog by remember { mutableStateOf(false) }
+                        val selectedIds = mode.selected.value
+                        if (showDeleteDialog) {
+                            MultiplatformDialog(
+                                onDismissRequest = { showDeleteDialog = false },
+                                title = { Text("Delete selected decks?") },
+                                content = {
+                                    Text("Delete ${selectedIds.size} selected deck(s)? This cannot be undone.")
+                                },
+                                buttons = {
+                                    TextButton(onClick = { showDeleteDialog = false }) {
+                                        Text(strings.mergeCancelButton)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            showDeleteDialog = false
+                                            deleteDecks(selectedIds.toList())
+                                            listState.mode.value = DeckDashboardListMode.Browsing
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Delete",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        OptionButton(
+                            title = strings.mergeCancelButton,
+                            icon = Icons.Default.Clear,
+                            onClick = { listState.mode.value = DeckDashboardListMode.Browsing },
+                            alignment = Alignment.Start
+                        )
+                        OptionButton(
+                            title = "Group",
+                            icon = Icons.Default.Mediation,
+                            onClick = {
+                                listState.mode.value = DeckDashboardListMode.MergeMode(
+                                    selected = mutableStateOf(selectedIds),
+                                    title = mutableStateOf("")
+                                )
+                            },
+                            alignment = Alignment.CenterHorizontally,
+                            enabled = selectedIds.size > 1
+                        )
+                        OptionButton(
+                            title = "Delete",
+                            icon = Icons.Default.DeleteOutline,
+                            onClick = { showDeleteDialog = true },
+                            alignment = Alignment.End,
+                            enabled = selectedIds.isNotEmpty()
                         )
                     }
                 }
@@ -431,27 +617,34 @@ private fun RowScope.OptionButton(
             bottomStart = modeButtonCornerRadius
         )
 
-        else -> throw IllegalStateException("Unsupported alignment")
+        Alignment.CenterHorizontally -> RoundedCornerShape(2.dp)
+
+        else -> RoundedCornerShape(2.dp)
     }
     Button(
         onClick = onClick,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp),
         shape = buttonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        enabled = enabled
+        enabled = enabled,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.align(Alignment.CenterVertically)
-                .padding(end = 8.dp)
+            modifier = Modifier
+                .align(Alignment.CenterVertically)
+                .padding(end = 4.dp)
         )
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
             modifier = Modifier.align(Alignment.CenterVertically)
         )
     }

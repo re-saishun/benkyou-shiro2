@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,10 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,9 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
+import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.presentation.common.AppListItem
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
@@ -49,6 +54,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeTo
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeToolbarState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.ReviewStep
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.ScreenState
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarReadMode
 
 @Composable
 fun GrammarPracticeScreenUI(
@@ -56,7 +62,8 @@ fun GrammarPracticeScreenUI(
     onReveal: () -> Unit,
     onGrade: (PracticeAnswer) -> Unit,
     onQuizOptionSelected: (Int) -> Unit,
-    onTestSubmit: (String) -> Unit,
+    onTestOptionSelected: (Int) -> Unit,
+    onRetryTestGeneration: () -> Unit,
     onNext: () -> Unit,
     onFinishPractice: () -> Unit,
     navigateBack: () -> Unit
@@ -100,8 +107,20 @@ fun GrammarPracticeScreenUI(
         ) {
             when (val screenState = state.value) {
                 ScreenState.Loading -> {
-                    // Intentionally empty, data loads from local database almost instantly
+                    CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
+
+                is ScreenState.GeneratingTest -> GeneratingTestContent(
+                    deckTitle = screenState.deckTitle
+                )
+
+                is ScreenState.TestError -> TestErrorContent(
+                    message = screenState.message,
+                    onRetry = onRetryTestGeneration,
+                    onClose = navigateBack
+                )
 
                 ScreenState.Empty -> EmptyContent(onCloseClick = navigateBack)
 
@@ -110,7 +129,7 @@ fun GrammarPracticeScreenUI(
                     onReveal = onReveal,
                     onGrade = onGrade,
                     onQuizOptionSelected = onQuizOptionSelected,
-                    onTestSubmit = onTestSubmit,
+                    onTestOptionSelected = onTestOptionSelected,
                     onNext = onNext
                 )
 
@@ -140,6 +159,72 @@ private fun derivedToolbarState(
 }
 
 @Composable
+private fun GeneratingTestContent(deckTitle: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .wrapContentSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CircularProgressIndicator()
+        Text(
+            text = "Preparing AI Test",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "Analyzing your quiz statistics for \"$deckTitle\" and generating tailored multiple-choice questions...",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp)
+        )
+    }
+}
+
+@Composable
+private fun TestErrorContent(
+    message: String,
+    onRetry: () -> Unit,
+    onClose: () -> Unit
+) {
+    val strings = resolveString { grammar }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .wrapContentSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Unable to generate AI Test",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = onClose) {
+                Text(strings.closeButton)
+            }
+            Button(onClick = onRetry) {
+                Text("Retry")
+            }
+        }
+    }
+}
+
+@Composable
 private fun EmptyContent(onCloseClick: () -> Unit) {
     val strings = resolveString { grammar }
     Column(
@@ -163,7 +248,7 @@ private fun ReviewContent(
     onReveal: () -> Unit,
     onGrade: (PracticeAnswer) -> Unit,
     onQuizOptionSelected: (Int) -> Unit,
-    onTestSubmit: (String) -> Unit,
+    onTestOptionSelected: (Int) -> Unit,
     onNext: () -> Unit
 ) {
 
@@ -175,43 +260,76 @@ private fun ReviewContent(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .wrapContentSize(Alignment.TopCenter)
-                .widthIn(max = 500.dp)
+                .widthIn(max = 520.dp)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
 
-            Text(
-                text = resolveString(state.practiceType.titleResolver),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.outline
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = buildString {
+                        append(resolveString(state.practiceType.titleResolver))
+                        if (state.readMode == GrammarReadMode.Notebook &&
+                            state.step is ReviewStep.Read
+                        ) {
+                            append(" · Notebook")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                if (state.totalQuestions > 0 && state.questionNumber > 0) {
+                    Text(
+                        text = "${state.questionNumber} / ${state.totalQuestions}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
 
             when (val step = state.step) {
                 is ReviewStep.Read -> ReadBody(state.point, step.revealed)
 
-                ReviewStep.QuizQuestion -> QuizBody(
-                    point = state.point,
-                    selectedIndex = null,
-                    onOptionSelected = onQuizOptionSelected
-                )
+                ReviewStep.QuizQuestion -> state.activeQuiz?.let { quiz ->
+                    QuizBody(
+                        point = state.point,
+                        quiz = quiz,
+                        selectedIndex = null,
+                        onOptionSelected = onQuizOptionSelected
+                    )
+                }
 
-                is ReviewStep.QuizResult -> QuizBody(
-                    point = state.point,
-                    selectedIndex = step.selectedIndex,
-                    onOptionSelected = {}
-                )
+                is ReviewStep.QuizResult -> state.activeQuiz?.let { quiz ->
+                    QuizBody(
+                        point = state.point,
+                        quiz = quiz,
+                        selectedIndex = step.selectedIndex,
+                        onOptionSelected = {}
+                    )
+                }
 
-                ReviewStep.TestInput -> TestBody(
-                    point = state.point,
-                    result = null,
-                    onSubmit = onTestSubmit
-                )
+                ReviewStep.TestQuestion -> state.activeTestQuestion?.let { testQ ->
+                    TestMcqBody(
+                        question = testQ,
+                        point = state.point,
+                        selectedIndex = null,
+                        onOptionSelected = onTestOptionSelected
+                    )
+                }
 
-                is ReviewStep.TestResult -> TestBody(
-                    point = state.point,
-                    result = step,
-                    onSubmit = {}
-                )
+                is ReviewStep.TestResult -> state.activeTestQuestion?.let { testQ ->
+                    TestMcqBody(
+                        question = testQ,
+                        point = state.point,
+                        selectedIndex = step.selectedIndex,
+                        onOptionSelected = {}
+                    )
+                }
             }
 
         }
@@ -244,7 +362,7 @@ private fun NextButton(onClick: () -> Unit) {
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp)
+                .widthIn(max = 520.dp)
                 .padding(horizontal = 20.dp)
                 .padding(top = 4.dp),
             shape = MaterialTheme.shapes.medium
@@ -345,34 +463,94 @@ private fun ExampleCard(example: GrammarExample) {
 
 // endregion
 
-// region Quiz
+// region Quiz & Test MCQ
 
 @Composable
 private fun ColumnScope.QuizBody(
     point: GrammarPointData,
+    quiz: GrammarQuiz,
     selectedIndex: Int?,
     onOptionSelected: (Int) -> Unit
 ) {
-    val quiz = point.quiz ?: return
     val strings = resolveString { grammar }
+    McqOptionsSection(
+        headerTag = point.title,
+        questionText = quiz.question,
+        options = quiz.options,
+        correctIndex = quiz.correctIndex,
+        selectedIndex = selectedIndex,
+        explanation = quiz.explanation,
+        fallbackMeaning = point.meaning,
+        meaningLabel = strings.practiceMeaningLabel,
+        onOptionSelected = onOptionSelected
+    )
+}
+
+@Composable
+private fun ColumnScope.TestMcqBody(
+    question: GrammarTestQuestion,
+    point: GrammarPointData,
+    selectedIndex: Int?,
+    onOptionSelected: (Int) -> Unit
+) {
+    val strings = resolveString { grammar }
+    val tag = buildString {
+        append(question.focusArea.ifBlank { "AI Test" })
+        if (selectedIndex != null && point.title.isNotBlank()) {
+            append(" · ")
+            append(point.title)
+        }
+    }
+    McqOptionsSection(
+        headerTag = tag,
+        questionText = question.question,
+        options = question.options,
+        correctIndex = question.correctIndex,
+        selectedIndex = selectedIndex,
+        explanation = question.explanation,
+        fallbackMeaning = point.meaning,
+        meaningLabel = strings.practiceMeaningLabel,
+        onOptionSelected = onOptionSelected
+    )
+}
+
+@Composable
+private fun ColumnScope.McqOptionsSection(
+    headerTag: String,
+    questionText: String,
+    options: List<String>,
+    correctIndex: Int,
+    selectedIndex: Int?,
+    explanation: String,
+    fallbackMeaning: String,
+    meaningLabel: String,
+    onOptionSelected: (Int) -> Unit
+) {
     val success = MaterialTheme.extraColorScheme.success
     val error = MaterialTheme.colorScheme.error
 
-    Text(
-        text = point.title,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.outline
-    )
+    if (headerTag.isNotBlank()) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.small
+        ) {
+            Text(
+                text = headerTag,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
 
     Text(
-        text = quiz.question,
+        text = questionText,
         style = MaterialTheme.typography.headlineSmall
     )
 
-    quiz.options.forEachIndexed { index, option ->
-
+    options.forEachIndexed { index, option ->
         val answered = selectedIndex != null
-        val isCorrectOption = index == quiz.correctIndex
+        val isCorrectOption = index == correctIndex
         val isWrongSelection = answered && index == selectedIndex && !isCorrectOption
         val highlighted = answered && (isCorrectOption || isWrongSelection)
         val borderColor: Color = when {
@@ -397,20 +575,19 @@ private fun ColumnScope.QuizBody(
                 modifier = Modifier.padding(16.dp)
             )
         }
-
     }
 
     if (selectedIndex != null) {
-        val isCorrect = selectedIndex == quiz.correctIndex
+        val isCorrect = selectedIndex == correctIndex
         ResultLabel(isCorrect)
-        if (quiz.explanation.isNotBlank()) {
+        if (explanation.isNotBlank()) {
             Text(
-                text = quiz.explanation,
+                text = explanation,
                 style = MaterialTheme.typography.bodyMedium
             )
         }
-        if (!isCorrect) {
-            LabeledSection(strings.practiceMeaningLabel, point.meaning)
+        if (!isCorrect && fallbackMeaning.isNotBlank()) {
+            LabeledSection(meaningLabel, fallbackMeaning)
         }
     }
 }
@@ -429,50 +606,6 @@ private fun ResultLabel(isCorrect: Boolean) {
 
 // endregion
 
-// region Test
-
-@Composable
-private fun ColumnScope.TestBody(
-    point: GrammarPointData,
-    result: ReviewStep.TestResult?,
-    onSubmit: (String) -> Unit
-) {
-    val strings = resolveString { grammar }
-    var input by remember(point.key) { mutableStateOf("") }
-
-    Text(
-        text = point.title,
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold
-    )
-
-    OutlinedTextField(
-        value = if (result != null) result.input else input,
-        onValueChange = { if (result == null) input = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(strings.practiceTestInputHint) },
-        readOnly = result != null,
-        singleLine = true
-    )
-
-    if (result == null) {
-        Button(
-            onClick = { onSubmit(input) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = input.isNotBlank(),
-            shape = MaterialTheme.shapes.medium
-        ) {
-            Text(strings.practiceTestCheckButton)
-        }
-    } else {
-        ResultLabel(result.isCorrect)
-        LabeledSection(strings.practiceMeaningLabel, point.meaning)
-        LabeledSection(strings.practiceStructureLabel, point.structure)
-    }
-}
-
-// endregion
-
 // region Summary
 
 @Composable
@@ -485,6 +618,36 @@ private fun SummaryContent(
         summaryItemsCount = state.reviewsCount,
         onFinishClick = onFinishClick
     ) {
+        if (state.correctCount != null && state.totalCount != null && state.totalCount > 0) {
+            val pct = ((state.correctCount.toDouble() / state.totalCount) * 100).toInt()
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Score",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "${state.correctCount} / ${state.totalCount} ($pct%)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
         if (state.items.isEmpty()) {
             PracticeSummaryEmptyList()
         } else {

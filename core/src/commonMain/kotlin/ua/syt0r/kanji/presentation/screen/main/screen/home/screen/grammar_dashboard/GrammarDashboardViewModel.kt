@@ -18,6 +18,8 @@ import ua.syt0r.kanji.core.refreshableDataProducerFlow
 import ua.syt0r.kanji.core.srs.GrammarPracticeType
 import ua.syt0r.kanji.core.srs.GrammarSrsManager
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
+import ua.syt0r.kanji.core.user_data.database.ReviewHistoryRepository
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.LifecycleAwareViewModel
 import ua.syt0r.kanji.presentation.LifecycleState
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
@@ -29,7 +31,9 @@ class GrammarDashboardViewModel(
     private val viewModelScope: CoroutineScope,
     private val grammarSrsManager: GrammarSrsManager,
     private val catalogService: GrammarCatalogService,
-    private val repository: GrammarPracticeRepository
+    private val repository: GrammarPracticeRepository,
+    private val reviewHistoryRepository: ReviewHistoryRepository,
+    private val appPreferences: PreferencesContract.AppPreferences
 ) : GrammarDashboardScreenContract.ViewModel,
     LifecycleAwareViewModel {
 
@@ -41,9 +45,16 @@ class GrammarDashboardViewModel(
     private val _catalogState = MutableStateFlow<CatalogState>(CatalogState.Idle)
     override val catalogState: StateFlow<CatalogState> = _catalogState
 
+    private val _geminiApiKey = MutableStateFlow("")
+    override val geminiApiKey: StateFlow<String> = _geminiApiKey
+
     private var catalogJob: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _geminiApiKey.value = appPreferences.grammarGeminiApiKey.get()
+        }
+
         refreshableDataProducerFlow<ScreenState.Loaded>(
             dataChangeFlow = grammarSrsManager.dataChangeFlow,
             lifecycleState = lifecycleState,
@@ -87,7 +98,6 @@ class GrammarDashboardViewModel(
             val result = withContext(Dispatchers.IO) { catalogService.downloadPack(pack) }
 
             if (result.isSuccess) {
-                // Refresh pack statuses (Downloaded / UpdateAvailable) from local encrypted catalog cache
                 val refreshed = withContext(Dispatchers.IO) {
                     catalogService.fetchCatalog(forceRefresh = false)
                 }
@@ -125,18 +135,73 @@ class GrammarDashboardViewModel(
         }
     }
 
+    override fun deleteDecks(deckIds: List<Long>) {
+        if (deckIds.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            deckIds.distinct().forEach { repository.deleteDeck(it) }
+        }
+    }
+
+    override fun mergeDecks(title: String, deckIds: List<Long>) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty() || deckIds.size < 2) return
+        _screenState.value = ScreenState.Loading
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.mergeDecks(trimmed, deckIds)
+        }
+    }
+
+    override fun sortDecks(reorderedDeckIds: List<Long>, sortByReviewTime: Boolean) {
+        _screenState.value = ScreenState.Loading
+        viewModelScope.launch(Dispatchers.IO) {
+            appPreferences.grammarDashboardSortByTime.set(sortByReviewTime)
+            if (!sortByReviewTime && reorderedDeckIds.isNotEmpty()) {
+                val maxPos = reorderedDeckIds.size
+                val positionMap = reorderedDeckIds.mapIndexed { index, id ->
+                    id to (maxPos - index)
+                }.toMap()
+                repository.updateDeckPositions(positionMap)
+            }
+            val updated = produceState()
+            _screenState.value = updated
+        }
+    }
+
+    override fun saveGeminiApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        _geminiApiKey.value = trimmed
+        viewModelScope.launch(Dispatchers.IO) {
+            appPreferences.grammarGeminiApiKey.set(trimmed)
+        }
+    }
+
     private suspend fun produceState(): ScreenState.Loaded {
         val decksData = grammarSrsManager.getDecks()
+        val sortByTime = appPreferences.grammarDashboardSortByTime.get()
+        val allPracticeTypeIds = GrammarPracticeType.entries.map { it.srsPracticeType.value }
 
-        val items = decksData.decks.map { srsDeck ->
-            GrammarDeckItem(
+        val deckEntries = decksData.decks.map { srsDeck ->
+            val quizProgress = srsDeck.progressMap.getValue(GrammarPracticeType.Quiz)
+            val isQuizCompleted = quizProgress.itemsData.isNotEmpty() && quizProgress.new.isEmpty()
+            val hasCachedTest = repository.getTestCache(srsDeck.id) != null
+            val lastReview = if (sortByTime) {
+                reviewHistoryRepository.getDeckLastReview(srsDeck.id, allPracticeTypeIds)
+            } else {
+                null
+            }
+
+            val item = GrammarDeckItem(
                 deckId = srsDeck.id,
                 title = srsDeck.title,
                 level = srsDeck.deck.level,
                 description = srsDeck.deck.description,
                 pointCount = srsDeck.items.size,
+                position = srsDeck.position,
+                isQuizCompletedForChapter = isQuizCompleted,
+                hasCachedTest = hasCachedTest,
                 practiceItems = GrammarPracticeType.entries.map { practiceType ->
                     val progress = srsDeck.progressMap.getValue(practiceType)
+                    val totalReps = progress.itemsData.values.sumOf { it.repeats }
                     GrammarDeckPracticeItem(
                         practiceType = ScreenGrammarPracticeType.from(practiceType),
                         newCards = progress.dailyNew.map {
@@ -144,13 +209,28 @@ class GrammarDashboardViewModel(
                         },
                         dueCards = progress.dailyDue.map {
                             GrammarPracticeScreenConfiguration.Card(it, srsDeck.id)
-                        }
+                        },
+                        allCards = progress.itemsData.keys.map {
+                            GrammarPracticeScreenConfiguration.Card(it, srsDeck.id)
+                        },
+                        totalReps = totalReps
                     )
                 }
             )
+            item to lastReview
         }
 
-        return ScreenState.Loaded(items)
+        val sortedItems = if (sortByTime) {
+            deckEntries.sortedByDescending { it.second?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+                .map { it.first }
+        } else {
+            deckEntries.map { it.first }
+        }
+
+        return ScreenState.Loaded(
+            decks = sortedItems,
+            sortByReviewTime = sortByTime
+        )
     }
 
 }

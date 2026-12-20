@@ -166,7 +166,30 @@ private fun WordItem(
             }
         },
         headlineContent = { Text(vocab.data.reading) },
-        supportingContent = { Text(vocab.data.meaning) },
+        supportingContent = {
+            val summary = vocab.data.summaryMap.getValue(practiceType)
+            val strings = resolveString { deckDetails }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(vocab.data.meaning)
+                Text(
+                    text = strings.lastReviewDate(summary.lastReviewDate),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = strings.repetitions(summary.repeats),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = strings.lapses(summary.lapses),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
         trailingContent = {
             if (selectionMode) {
                 Icon(

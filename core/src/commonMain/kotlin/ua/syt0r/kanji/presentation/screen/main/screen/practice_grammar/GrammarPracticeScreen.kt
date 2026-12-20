@@ -23,7 +23,8 @@ fun GrammarPracticeScreen(
         onReveal = { viewModel.reveal() },
         onGrade = { viewModel.submitGrade(it) },
         onQuizOptionSelected = { viewModel.selectQuizOption(it) },
-        onTestSubmit = { viewModel.submitTestInput(it) },
+        onTestOptionSelected = { viewModel.selectTestOption(it) },
+        onRetryTestGeneration = { viewModel.retryTestGeneration() },
         onNext = { viewModel.next() },
         onFinishPractice = { viewModel.finishPractice() },
         navigateBack = { mainNavigationState.navigateBack() }

@@ -20,6 +20,8 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -29,6 +31,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -124,6 +128,44 @@ class DefaultLiveMultiplayerRepository(
 
     private val clientIdMutex = Mutex()
     private var cachedClientId: String? = null
+    private val questionsCacheMutex = Mutex()
+    private val cachedRoomQuestions = mutableMapOf<String, List<LiveQuestion>>()
+
+    @Serializable
+    private data class LiveRoomMeta(
+        val id: String,
+        val code: String,
+        @SerialName("room_name") val roomName: String,
+        @SerialName("host_client_id") val hostClientId: String,
+        val category: String,
+        @SerialName("sub_mode") val subMode: String,
+        val status: String,
+        @SerialName("host_plays") val hostPlays: Boolean = false,
+        @SerialName("timer_seconds") val timerSeconds: Int = 20,
+        @SerialName("current_index") val currentIndex: Int = 0,
+        @SerialName("question_started_at") val questionStartedAt: String? = null,
+        @SerialName("versus_state") val versusState: LiveVersusState? = null,
+        val settings: JsonObject? = null,
+        @SerialName("updated_at") val updatedAt: String? = null
+    ) {
+        fun toLiveRoom(questions: List<LiveQuestion>): LiveRoom = LiveRoom(
+            id = id,
+            code = code,
+            roomName = roomName,
+            hostClientId = hostClientId,
+            category = category,
+            subMode = subMode,
+            status = status,
+            hostPlays = hostPlays,
+            timerSeconds = timerSeconds,
+            currentIndex = currentIndex,
+            questionStartedAt = questionStartedAt,
+            questions = questions,
+            versusState = versusState,
+            settings = settings,
+            updatedAt = updatedAt
+        )
+    }
 
     override suspend fun getOrCreateClientId(): String {
         cachedClientId?.let { return it }
@@ -314,59 +356,83 @@ class DefaultLiveMultiplayerRepository(
     override suspend fun fetchRoomBundle(roomId: String): Result<LiveRoomBundle> = runCatching {
         val cfg = requireConfig()
         val clientId = getOrCreateClientId()
+        val encodedRoomId = roomId.encodeURLParameter()
+        val cachedQuestions = questionsCacheMutex.withLock { cachedRoomQuestions[roomId] }
+        val roomSelect = if (cachedQuestions != null) LIGHT_ROOM_SELECT else "*"
 
-        val roomResp = networkClients.unauthenticatedClient.get(
-            "${cfg.url}/rest/v1/live_rooms?id=eq.${roomId.encodeURLParameter()}&select=*"
-        ) {
-            header("apikey", cfg.anonKey)
-            header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
-        }
-        val roomBody = roomResp.bodyAsText()
-        if (!roomResp.status.isSuccess()) {
-            throw IllegalStateException(extractSupabaseError(roomResp, roomBody))
-        }
-        val rooms = json.decodeFromString<List<LiveRoom>>(roomBody)
-        val room = rooms.firstOrNull() ?: throw IllegalStateException("Live room not found")
+        coroutineScope {
+            val roomDeferred = async(Dispatchers.IO) {
+                val roomResp = networkClients.unauthenticatedClient.get(
+                    "${cfg.url}/rest/v1/live_rooms?id=eq.$encodedRoomId&select=$roomSelect"
+                ) {
+                    header("apikey", cfg.anonKey)
+                    header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
+                }
+                val roomBody = roomResp.bodyAsText()
+                if (!roomResp.status.isSuccess()) {
+                    throw IllegalStateException(extractSupabaseError(roomResp, roomBody))
+                }
+                val room = if (cachedQuestions != null) {
+                    val meta = json.decodeFromString<List<LiveRoomMeta>>(roomBody).firstOrNull()
+                        ?: throw IllegalStateException("Live room not found")
+                    meta.toLiveRoom(cachedQuestions)
+                } else {
+                    val fullRoom = json.decodeFromString<List<LiveRoom>>(roomBody).firstOrNull()
+                        ?: throw IllegalStateException("Live room not found")
+                    questionsCacheMutex.withLock { cachedRoomQuestions[roomId] = fullRoom.questions }
+                    fullRoom
+                }
+                room to roomResp.headers[HttpHeaders.Date]
+            }
 
-        val partResp = networkClients.unauthenticatedClient.get(
-            "${cfg.url}/rest/v1/live_participants?room_id=eq.${roomId.encodeURLParameter()}&order=score.desc,joined_at.asc&select=*"
-        ) {
-            header("apikey", cfg.anonKey)
-            header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
-        }
-        val partBody = partResp.bodyAsText()
-        if (!partResp.status.isSuccess()) {
-            throw IllegalStateException(extractSupabaseError(partResp, partBody))
-        }
-        val participants = json.decodeFromString<List<LiveParticipant>>(partBody)
+            val participantsDeferred = async(Dispatchers.IO) {
+                val partResp = networkClients.unauthenticatedClient.get(
+                    "${cfg.url}/rest/v1/live_participants?room_id=eq.$encodedRoomId&order=score.desc,joined_at.asc&select=*"
+                ) {
+                    header("apikey", cfg.anonKey)
+                    header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
+                }
+                val partBody = partResp.bodyAsText()
+                if (!partResp.status.isSuccess()) {
+                    throw IllegalStateException(extractSupabaseError(partResp, partBody))
+                }
+                json.decodeFromString<List<LiveParticipant>>(partBody)
+            }
 
-        val ansResp = networkClients.unauthenticatedClient.get(
-            "${cfg.url}/rest/v1/live_answers?room_id=eq.${roomId.encodeURLParameter()}&select=*"
-        ) {
-            header("apikey", cfg.anonKey)
-            header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
-        }
-        val ansBody = ansResp.bodyAsText()
-        if (!ansResp.status.isSuccess()) {
-            throw IllegalStateException(extractSupabaseError(ansResp, ansBody))
-        }
-        val answers = json.decodeFromString<List<LiveAnswer>>(ansBody)
+            val answersDeferred = async(Dispatchers.IO) {
+                val ansResp = networkClients.unauthenticatedClient.get(
+                    "${cfg.url}/rest/v1/live_answers?room_id=eq.$encodedRoomId&select=*"
+                ) {
+                    header("apikey", cfg.anonKey)
+                    header(HttpHeaders.Authorization, "Bearer ${cfg.anonKey}")
+                }
+                val ansBody = ansResp.bodyAsText()
+                if (!ansResp.status.isSuccess()) {
+                    throw IllegalStateException(extractSupabaseError(ansResp, ansBody))
+                }
+                json.decodeFromString<List<LiveAnswer>>(ansBody)
+            }
 
-        val myParticipant = participants.firstOrNull { it.clientId == clientId }
-        val serverNow = parseHttpDateHeader(roomResp.headers[HttpHeaders.Date])
-        val offsetMs = if (serverNow != null) {
-            (Clock.System.now() - serverNow).inWholeMilliseconds
-        } else {
-            0L
-        }
+            val (room, dateHeader) = roomDeferred.await()
+            val participants = participantsDeferred.await()
+            val answers = answersDeferred.await()
 
-        LiveRoomBundle(
-            room = room,
-            participants = participants,
-            answers = answers,
-            myParticipant = myParticipant,
-            serverClockOffsetMs = offsetMs
-        )
+            val myParticipant = participants.firstOrNull { it.clientId == clientId }
+            val serverNow = parseHttpDateHeader(dateHeader)
+            val offsetMs = if (serverNow != null) {
+                (Clock.System.now() - serverNow).inWholeMilliseconds
+            } else {
+                0L
+            }
+
+            LiveRoomBundle(
+                room = room,
+                participants = participants,
+                answers = answers,
+                myParticipant = myParticipant,
+                serverClockOffsetMs = offsetMs
+            )
+        }
     }
 
     override fun observeRoomBundle(roomId: String): Flow<LiveRoomBundle> = channelFlow {
@@ -454,6 +520,7 @@ class DefaultLiveMultiplayerRepository(
                                 }
                             }
 
+                            var debounceJob: Job? = null
                             try {
                                 for (frame in incoming) {
                                     val text = (frame as? Frame.Text)?.readText() ?: continue
@@ -461,10 +528,15 @@ class DefaultLiveMultiplayerRepository(
                                         ?: continue
                                     val event = msg["event"]?.jsonPrimitive?.contentOrNull
                                     if (event == "postgres_changes") {
-                                        emitLatest()
+                                        debounceJob?.cancel()
+                                        debounceJob = launch {
+                                            delay(WS_DEBOUNCE_MS)
+                                            emitLatest()
+                                        }
                                     }
                                 }
                             } finally {
+                                debounceJob?.cancel()
                                 heartbeatJob.cancel()
                             }
                         }
@@ -542,6 +614,9 @@ class DefaultLiveMultiplayerRepository(
     companion object {
         private const val CLIENT_ID_KEY = "live_multiplayer_client_id"
         private const val WEB_GUEST_BASE_URL = "https://re-saishun.github.io/benkyou-shiro2/"
+        private const val WS_DEBOUNCE_MS = 120L
+        private const val LIGHT_ROOM_SELECT =
+            "id,code,room_name,host_client_id,category,sub_mode,status,host_plays,timer_seconds,current_index,question_started_at,versus_state,settings,created_at,updated_at"
     }
 
 }

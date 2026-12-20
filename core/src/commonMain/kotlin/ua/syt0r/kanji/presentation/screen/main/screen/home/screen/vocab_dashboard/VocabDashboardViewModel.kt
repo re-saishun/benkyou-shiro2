@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import ua.syt0r.kanji.core.RefreshableData
 import ua.syt0r.kanji.core.analytics.AnalyticsManager
+import ua.syt0r.kanji.core.user_data.database.VocabPracticeRepository
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.LifecycleAwareViewModel
 import ua.syt0r.kanji.presentation.LifecycleState
@@ -35,6 +36,7 @@ class VocabDashboardViewModel(
     private val mergeVocabDecksUseCase: MergeVocabDecksUseCase,
     private val updateDecksOrderUseCase: UpdateVocabDecksOrderUseCase,
     private val preferencesRepository: PreferencesContract.AppPreferences,
+    private val vocabPracticeRepository: VocabPracticeRepository,
     private val analyticsManager: AnalyticsManager
 ) : VocabDashboardScreenContract.ViewModel, LifecycleAwareViewModel {
 
@@ -115,6 +117,14 @@ class VocabDashboardViewModel(
     override fun sortDecks(data: DecksSortRequestData) {
         _screenState.value = ScreenState.Loading
         viewModelScope.launch { sortRequestsChannel.send(data) }
+    }
+
+    override fun deleteDecks(deckIds: List<Long>) {
+        if (deckIds.isEmpty()) return
+        _screenState.value = ScreenState.Loading
+        viewModelScope.launch {
+            deckIds.distinct().forEach { id -> vocabPracticeRepository.deleteDeck(id) }
+        }
     }
 
 }

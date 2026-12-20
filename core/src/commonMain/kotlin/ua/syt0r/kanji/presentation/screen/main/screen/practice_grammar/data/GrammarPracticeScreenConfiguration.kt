@@ -5,9 +5,18 @@ import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationCard
 
 @Serializable
+enum class GrammarReadMode {
+    Flashcard,
+    Notebook
+}
+
+@Serializable
 data class GrammarPracticeScreenConfiguration(
     val cards: List<Card>,
-    val practiceType: ScreenGrammarPracticeType
+    val practiceType: ScreenGrammarPracticeType,
+    val readMode: GrammarReadMode = GrammarReadMode.Flashcard,
+    val deckId: Long? = null,
+    val isReplay: Boolean = false
 ) {
 
     @Serializable

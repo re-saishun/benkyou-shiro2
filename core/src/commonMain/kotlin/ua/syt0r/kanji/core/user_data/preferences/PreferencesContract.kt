@@ -55,6 +55,9 @@ interface PreferencesContract {
         val vocabDashboardPracticeType: SuspendedProperty<PreferencesVocabPracticeType>
         val vocabDashboardSortByTime: SuspendedProperty<Boolean>
 
+        val grammarDashboardSortByTime: SuspendedProperty<Boolean>
+        val grammarGeminiApiKey: SuspendedProperty<String>
+
         val dailyResetTime: SuspendedProperty<LocalTime>
         val contentLanguage: SuspendedProperty<PreferencesContentLanguage>
         val dailyStreak: SuspendedProperty<DailyStreakData>

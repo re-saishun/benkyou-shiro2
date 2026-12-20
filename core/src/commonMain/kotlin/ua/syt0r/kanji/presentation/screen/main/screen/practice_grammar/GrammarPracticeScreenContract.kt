@@ -1,12 +1,15 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar
 
 import kotlinx.coroutines.flow.StateFlow
+import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
+import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswers
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeQueueProgress
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarPracticeScreenConfiguration
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarReadMode
 import kotlin.time.Duration
 
 interface GrammarPracticeScreenContract {
@@ -26,8 +29,11 @@ interface GrammarPracticeScreenContract {
         /** Quiz mode: pick one of the options */
         fun selectQuizOption(index: Int)
 
-        /** Test mode: check typed answer */
-        fun submitTestInput(input: String)
+        /** Test mode: pick one of the AI-generated multiple-choice options */
+        fun selectTestOption(index: Int)
+
+        /** Test mode: retry AI question generation after an error */
+        fun retryTestGeneration()
 
         /** Quiz / Test mode: continue after the result was shown */
         fun next()
@@ -40,19 +46,35 @@ interface GrammarPracticeScreenContract {
 
         data object Loading : ScreenState
 
+        data class GeneratingTest(
+            val deckTitle: String
+        ) : ScreenState
+
+        data class TestError(
+            val message: String
+        ) : ScreenState
+
         data object Empty : ScreenState
 
         data class Review(
             val point: GrammarPointData,
             val practiceType: ScreenGrammarPracticeType,
+            val readMode: GrammarReadMode,
             val progress: PracticeQueueProgress,
             val answers: PracticeAnswers,
-            val step: ReviewStep
+            val step: ReviewStep,
+            val activeQuiz: GrammarQuiz? = null,
+            val activeTestQuestion: GrammarTestQuestion? = null,
+            val questionNumber: Int = 0,
+            val totalQuestions: Int = 0,
+            val isCachedTest: Boolean = false
         ) : ScreenState
 
         data class Summary(
             val practiceDuration: Duration,
             val reviewsCount: Int,
+            val correctCount: Int? = null,
+            val totalCount: Int? = null,
             val items: List<SummaryItem>
         ) : ScreenState
 
@@ -69,10 +91,10 @@ interface GrammarPracticeScreenContract {
             val isCorrect: Boolean
         ) : ReviewStep
 
-        data object TestInput : ReviewStep
+        data object TestQuestion : ReviewStep
 
         data class TestResult(
-            val input: String,
+            val selectedIndex: Int,
             val isCorrect: Boolean
         ) : ReviewStep
 

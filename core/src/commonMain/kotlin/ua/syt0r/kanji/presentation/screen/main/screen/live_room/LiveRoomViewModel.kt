@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import ua.syt0r.kanji.CoreBuildConfig
+import ua.syt0r.kanji.core.multiplayer.LiveAnswer
 import ua.syt0r.kanji.core.multiplayer.LiveMultiplayerRepository
 import ua.syt0r.kanji.core.multiplayer.LiveQuestion
 import ua.syt0r.kanji.core.multiplayer.LiveRating
@@ -72,6 +73,7 @@ class LiveRoomViewModel(
     private var testSaveState: LiveRoomScreenContract.TestSaveState = LiveRoomScreenContract.TestSaveState.Idle
     private var sessionFinishedAtMillis: Long? = null
     private var checkedExistingSaveForRoom: Boolean = false
+    private var lastTimerKey: Triple<Int?, Boolean, Int?>? = null
 
     override fun initialize(roomId: String, isHost: Boolean) {
         if (initializedRoomId == roomId) return
@@ -123,7 +125,16 @@ class LiveRoomViewModel(
                 delay(250L)
                 latestBundle?.let { bundle ->
                     checkAutoAdvanceOnAllAnswered(bundle)
-                    publishActiveState()
+                    val (remainingSec, timeUp) = computeTimer(
+                        timerSeconds = bundle.room.timerSeconds,
+                        startedAtIso = bundle.room.questionStartedAt,
+                        status = bundle.room.parsedStatus
+                    )
+                    val leaderboardRemaining = computeLeaderboardTimer(bundle)
+                    val nextKey = Triple(remainingSec, timeUp, leaderboardRemaining)
+                    if (nextKey != lastTimerKey) {
+                        publishActiveState()
+                    }
                 }
             }
         }
@@ -221,6 +232,7 @@ class LiveRoomViewModel(
         )
 
         val leaderboardRemaining = computeLeaderboardTimer(bundle)
+        lastTimerKey = Triple(remainingSec, timeUp, leaderboardRemaining)
 
         val writingState = if (
             room.parsedStatus == LiveRoomStatus.Playing &&
@@ -408,7 +420,16 @@ class LiveRoomViewModel(
         }
         val responseMs = currentResponseMs()
 
-        isBusy = true
+        val previousBundle = latestBundle
+        val optimisticAnswer = LiveAnswer(
+            id = "optimistic-${me.id}-${room.currentIndex}",
+            roomId = room.id,
+            participantId = me.id,
+            questionIndex = room.currentIndex,
+            isCorrect = isCorrect,
+            responseMs = responseMs
+        )
+        latestBundle = bundle.copy(answers = bundle.answers + optimisticAnswer)
         actionError = null
         publishActiveState()
         viewModelScope.launch {
@@ -419,13 +440,20 @@ class LiveRoomViewModel(
                 answerText = optionText,
                 isCorrect = isCorrect,
                 responseMs = responseMs
-            ).onSuccess {
-                refreshOnce(room.id)
+            ).onSuccess { saved ->
+                latestBundle?.let { cur ->
+                    val replaced = cur.answers
+                        .filterNot { it.id == optimisticAnswer.id || (it.participantId == saved.participantId && it.questionIndex == saved.questionIndex) } + saved
+                    latestBundle = cur.copy(answers = replaced)
+                    checkAutoAdvanceOnAllAnswered(latestBundle!!)
+                    publishActiveState()
+                }
+                launch { refreshOnce(room.id); publishActiveState() }
             }.onFailure {
+                latestBundle = previousBundle
                 actionError = it.message
+                publishActiveState()
             }
-            isBusy = false
-            publishActiveState()
         }
     }
 
@@ -479,9 +507,23 @@ class LiveRoomViewModel(
                 writingIsEvaluating = false
                 publishActiveState()
             } else {
-                // Final stroke of the entire question -> auto-submit answer once!
+                // Final stroke of the entire question -> auto-submit answer once with optimistic UI update!
                 val isCorrect = evaluateQuestionCorrectness(currentQ, writingCompletedCharsMistakes)
                 val responseMs = currentResponseMs()
+                val previousBundle = latestBundle
+                val curBundle = latestBundle ?: bundle
+                val optimisticAnswer = LiveAnswer(
+                    id = "optimistic-${me.id}-${room.currentIndex}",
+                    roomId = room.id,
+                    participantId = me.id,
+                    questionIndex = room.currentIndex,
+                    isCorrect = isCorrect,
+                    responseMs = responseMs
+                )
+                latestBundle = curBundle.copy(answers = curBundle.answers + optimisticAnswer)
+                writingIsEvaluating = false
+                publishActiveState()
+
                 repository.submitAnswer(
                     roomId = room.id,
                     participantId = me.id,
@@ -489,13 +531,20 @@ class LiveRoomViewModel(
                     answerText = currentQ.correctAnswer,
                     isCorrect = isCorrect,
                     responseMs = responseMs
-                ).onSuccess {
-                    refreshOnce(room.id)
+                ).onSuccess { saved ->
+                    latestBundle?.let { cur ->
+                        val replaced = cur.answers
+                            .filterNot { it.id == optimisticAnswer.id || (it.participantId == saved.participantId && it.questionIndex == saved.questionIndex) } + saved
+                        latestBundle = cur.copy(answers = replaced)
+                        checkAutoAdvanceOnAllAnswered(latestBundle!!)
+                        publishActiveState()
+                    }
+                    viewModelScope.launch { refreshOnce(room.id); publishActiveState() }
                 }.onFailure {
+                    latestBundle = previousBundle
                     actionError = it.message
+                    publishActiveState()
                 }
-                writingIsEvaluating = false
-                publishActiveState()
             }
         }
     }
@@ -528,15 +577,28 @@ class LiveRoomViewModel(
     override fun revealVersusCard() {
         val bundle = latestBundle ?: return
         val me = bundle.myParticipant ?: return
-        isBusy = true
+        val previousBundle = bundle
+        bundle.room.versusState?.let { vs ->
+            latestBundle = bundle.copy(
+                room = bundle.room.copy(versusState = vs.copy(answerRevealed = true))
+            )
+        }
         actionError = null
         publishActiveState()
         viewModelScope.launch {
             repository.versusRevealCard(bundle.room.id, me.id)
-                .onSuccess { refreshOnce(bundle.room.id) }
-                .onFailure { actionError = it.message }
-            isBusy = false
-            publishActiveState()
+                .onSuccess { updatedRoom ->
+                    latestBundle?.let { cur ->
+                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                        publishActiveState()
+                    }
+                    launch { refreshOnce(bundle.room.id); publishActiveState() }
+                }
+                .onFailure {
+                    latestBundle = previousBundle
+                    actionError = it.message
+                    publishActiveState()
+                }
         }
     }
 
@@ -548,7 +610,12 @@ class LiveRoomViewModel(
         publishActiveState()
         viewModelScope.launch {
             repository.versusGradeTurn(bundle.room.id, me.id, rating)
-                .onSuccess { refreshOnce(bundle.room.id) }
+                .onSuccess { updatedRoom ->
+                    latestBundle?.let { cur ->
+                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                    }
+                    launch { refreshOnce(bundle.room.id); publishActiveState() }
+                }
                 .onFailure { actionError = it.message }
             isBusy = false
             publishActiveState()
@@ -556,23 +623,41 @@ class LiveRoomViewModel(
     }
 
     override fun advanceToLeaderboard() {
-        val room = latestBundle?.room ?: return
+        val bundle = latestBundle ?: return
+        val room = bundle.room
         autoAdvancePlayingJob?.cancel()
         autoAdvancePlayingJob = null
         autoAdvancedPlayingKey = "${room.id}:${room.currentIndex}"
-        isBusy = true
+        val previousBundle = bundle
+        latestBundle = bundle.copy(
+            room = room.copy(
+                status = LiveRoomStatus.Leaderboard.apiValue,
+                updatedAt = effectiveNow().toString()
+            )
+        )
+        resetQuestionInputsIfAdvanced(latestBundle!!)
         publishActiveState()
         viewModelScope.launch {
             repository.advanceRoom(room.id, LiveRoomStatus.Leaderboard, room.currentIndex)
-                .onSuccess { refreshOnce(room.id) }
-                .onFailure { actionError = it.message }
-            isBusy = false
-            publishActiveState()
+                .onSuccess { updatedRoom ->
+                    latestBundle?.let { cur ->
+                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                        publishActiveState()
+                    }
+                    launch { refreshOnce(room.id); publishActiveState() }
+                }
+                .onFailure {
+                    latestBundle = previousBundle
+                    resetQuestionInputsIfAdvanced(previousBundle)
+                    actionError = it.message
+                    publishActiveState()
+                }
         }
     }
 
     override fun advanceToNextQuestion() {
-        val room = latestBundle?.room ?: return
+        val bundle = latestBundle ?: return
+        val room = bundle.room
         autoAdvancePlayingJob?.cancel()
         autoAdvancePlayingJob = null
         autoAdvancedLeaderboardKey = "${room.id}:${room.currentIndex}:lb"
@@ -582,14 +667,33 @@ class LiveRoomViewModel(
         } else {
             LiveRoomStatus.Playing
         }
-        isBusy = true
+        val previousBundle = bundle
+        latestBundle = bundle.copy(
+            room = room.copy(
+                status = nextStatus.apiValue,
+                currentIndex = nextIndex,
+                questionStartedAt = if (nextStatus == LiveRoomStatus.Playing) effectiveNow().toString() else room.questionStartedAt,
+                updatedAt = effectiveNow().toString()
+            )
+        )
+        resetQuestionInputsIfAdvanced(latestBundle!!)
         publishActiveState()
         viewModelScope.launch {
             repository.advanceRoom(room.id, nextStatus, nextIndex)
-                .onSuccess { refreshOnce(room.id) }
-                .onFailure { actionError = it.message }
-            isBusy = false
-            publishActiveState()
+                .onSuccess { updatedRoom ->
+                    latestBundle?.let { cur ->
+                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                        resetQuestionInputsIfAdvanced(latestBundle!!)
+                        publishActiveState()
+                    }
+                    launch { refreshOnce(room.id); publishActiveState() }
+                }
+                .onFailure {
+                    latestBundle = previousBundle
+                    resetQuestionInputsIfAdvanced(previousBundle)
+                    actionError = it.message
+                    publishActiveState()
+                }
         }
     }
 
@@ -712,7 +816,7 @@ class LiveRoomViewModel(
     }
 
     companion object {
-        private const val ALL_ANSWERED_DELAY_MS = 750L
+        private const val ALL_ANSWERED_DELAY_MS = 450L
         private const val LEADERBOARD_AUTO_ADVANCE_SECONDS = 6
     }
 

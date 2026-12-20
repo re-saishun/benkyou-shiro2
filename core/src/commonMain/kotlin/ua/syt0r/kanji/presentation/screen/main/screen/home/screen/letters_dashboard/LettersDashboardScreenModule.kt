@@ -33,6 +33,7 @@ val lettersDashboardScreenModule = module {
             mergeDecksUseCase = get(),
             updateSortUseCase = get(),
             appPreferences = get(),
+            letterPracticeRepository = get(),
             analyticsManager = get()
         )
     }

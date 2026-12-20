@@ -17,6 +17,8 @@ import ua.syt0r.kanji.core.feedback.DefaultFeedbackManager
 import ua.syt0r.kanji.core.feedback.DefaultFeedbackUserDataProvider
 import ua.syt0r.kanji.core.feedback.FeedbackManager
 import ua.syt0r.kanji.core.feedback.FeedbackUserDataProvider
+import ua.syt0r.kanji.core.grammar.DefaultGrammarTestGenerator
+import ua.syt0r.kanji.core.grammar.GrammarTestGenerator
 import ua.syt0r.kanji.core.japanese.CharacterClassifier
 import ua.syt0r.kanji.core.japanese.DefaultCharacterClassifier
 import ua.syt0r.kanji.core.multiplayer.DefaultLiveMultiplayerRepository
@@ -175,6 +177,14 @@ val coreModule = module {
             httpClientEngineFactory = get(),
             secureStorage = get(),
             appPreferences = get()
+        )
+    }
+
+    single<GrammarTestGenerator> {
+        DefaultGrammarTestGenerator(
+            networkClients = get(),
+            appPreferences = get(),
+            supabaseService = get()
         )
     }
 

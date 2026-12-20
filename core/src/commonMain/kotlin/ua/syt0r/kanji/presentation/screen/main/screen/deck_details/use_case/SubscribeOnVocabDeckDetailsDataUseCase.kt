@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.RefreshableData
@@ -20,6 +22,7 @@ import ua.syt0r.kanji.presentation.common.ScreenVocabPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.data.DeckDetailsData
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.data.DeckDetailsItemData
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.data.DeckDetailsScreenConfiguration
+import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.data.PracticeItemSummary
 import ua.syt0r.kanji.vocab_card_missing_meaning
 import kotlin.coroutines.CoroutineContext
 
@@ -68,6 +71,8 @@ class DefaultSubscribeOnVocabDeckDetailsDataUseCase(
         val extraMeanings = appDataRepository.getWordSenses(wordsWithNoMeanings)
             .associateBy { it.wordId }
 
+        val timeZone = TimeZone.currentSystemDefault()
+
         DeckDetailsData.VocabDeckData(
             deckTitle = deckInfo.title,
             items = deckCards.mapIndexed { index, card ->
@@ -86,15 +91,26 @@ class DefaultSubscribeOnVocabDeckDetailsDataUseCase(
                     }
                     ?: getString(Res.string.vocab_card_missing_meaning)
 
+                val summaryMap = ScreenVocabPracticeType.entries.associateWith {
+                    val cardData = deckInfo.progressMap.getValue(it.dataType).itemsData
+                        .getValue(card.cardId)
+                    PracticeItemSummary(
+                        firstReviewDate = cardData.firstReview?.toLocalDateTime(timeZone),
+                        lastReviewDate = cardData.lastReview?.toLocalDateTime(timeZone),
+                        expectedReviewDate = cardData.expectedReviewDate,
+                        lapses = cardData.lapses,
+                        repeats = cardData.repeats,
+                        srsItemStatus = cardData.status
+                    )
+                }
+
                 DeckDetailsItemData.VocabData(
                     reading = reading,
                     meaning = meaning,
                     card = card,
                     positionInPractice = index,
-                    srsStatus = ScreenVocabPracticeType.entries.associateWith {
-                        deckInfo.progressMap.getValue(it.dataType).itemsData
-                            .getValue(card.cardId).status
-                    }
+                    srsStatus = summaryMap.mapValues { it.value.srsItemStatus },
+                    summaryMap = summaryMap
                 )
             }
         )

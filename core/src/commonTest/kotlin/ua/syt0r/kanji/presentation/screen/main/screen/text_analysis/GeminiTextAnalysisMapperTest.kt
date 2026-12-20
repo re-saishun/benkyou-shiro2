@@ -138,6 +138,8 @@ class GeminiTextAnalysisMapperTest {
             override val letterDashboardSortByTime: SuspendedProperty<Boolean> get() = error("Unused")
             override val vocabDashboardPracticeType: SuspendedProperty<PreferencesVocabPracticeType> get() = error("Unused")
             override val vocabDashboardSortByTime: SuspendedProperty<Boolean> get() = error("Unused")
+            override val grammarDashboardSortByTime: SuspendedProperty<Boolean> get() = error("Unused")
+            override val grammarGeminiApiKey: SuspendedProperty<String> get() = error("Unused")
             override val dailyResetTime: SuspendedProperty<LocalTime> get() = error("Unused")
             override val contentLanguage: SuspendedProperty<PreferencesContentLanguage> get() = error("Unused")
             override val dailyStreak: SuspendedProperty<DailyStreakData> get() = error("Unused")

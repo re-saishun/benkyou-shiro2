@@ -1,0 +1,9 @@
+PRAGMA user_version = 15;
+
+CREATE TABLE IF NOT EXISTS grammar_test_cache (
+    deck_id INTEGER PRIMARY KEY NOT NULL,
+    questions_json TEXT NOT NULL,
+    generated_at INTEGER NOT NULL,
+    generated_by TEXT NOT NULL DEFAULT 'system',
+    FOREIGN KEY(deck_id) REFERENCES grammar_deck(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);

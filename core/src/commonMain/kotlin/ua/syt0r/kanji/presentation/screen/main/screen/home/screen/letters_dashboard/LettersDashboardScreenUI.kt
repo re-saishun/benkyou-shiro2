@@ -29,6 +29,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_comm
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DecksSortRequestData
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.LetterDeckDashboardItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addMergeItems
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addSelectItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addSortItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.deckDashboardListModeButtons
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.letters_dashboard.LettersDashboardScreenContract.ScreenState
@@ -39,6 +40,7 @@ fun LettersDashboardScreenUI(
     state: State<ScreenState>,
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
+    deleteDecks: (List<Long>) -> Unit,
     navigateToDeckDetails: (LetterDeckDashboardItem) -> Unit,
     navigateToDeckEdit: (LetterDeckDashboardItem) -> Unit,
     startQuickPractice: (LetterDeckDashboardItem, ScreenLetterPracticeType, List<String>) -> Unit,
@@ -67,13 +69,12 @@ fun LettersDashboardScreenUI(
                         }
                         DeckDashboardLoadedStateContainer(extraListSpacerState) {
 
-                            if (screenState.listState.items.size > 1) {
-                                deckDashboardListModeButtons(
-                                    listState = screenState.listState,
-                                    mergeDecks = mergeDecks,
-                                    sortDecks = sortDecks
-                                )
-                            }
+                            deckDashboardListModeButtons(
+                                listState = screenState.listState,
+                                mergeDecks = mergeDecks,
+                                sortDecks = sortDecks,
+                                deleteDecks = deleteDecks
+                            )
 
                             when (val currentMode = screenState.listState.mode.value) {
                                 is DeckDashboardListMode.Browsing -> {
@@ -96,6 +97,13 @@ fun LettersDashboardScreenUI(
 
                                 is DeckDashboardListMode.SortMode -> {
                                     screenState.listState.addSortItems(
+                                        scope = this,
+                                        listMode = currentMode
+                                    )
+                                }
+
+                                is DeckDashboardListMode.SelectMode -> {
+                                    screenState.listState.addSelectItems(
                                         scope = this,
                                         listMode = currentMode
                                     )

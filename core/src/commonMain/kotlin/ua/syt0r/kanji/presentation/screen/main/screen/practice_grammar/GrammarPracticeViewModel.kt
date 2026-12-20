@@ -8,15 +8,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
+import ua.syt0r.kanji.core.grammar.GrammarPointQuizStat
+import ua.syt0r.kanji.core.grammar.GrammarQuizAutoGenerator
+import ua.syt0r.kanji.core.grammar.GrammarTestGenerator
+import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
 import ua.syt0r.kanji.core.srs.SrsAnswer
 import ua.syt0r.kanji.core.srs.SrsAnswers
 import ua.syt0r.kanji.core.srs.SrsCard
 import ua.syt0r.kanji.core.srs.SrsCardKey
 import ua.syt0r.kanji.core.srs.SrsCardRepository
+import ua.syt0r.kanji.core.srs.SrsPracticeType
 import ua.syt0r.kanji.core.srs.SrsScheduler
 import ua.syt0r.kanji.core.time.TimeUtils
 import ua.syt0r.kanji.core.user_data.database.GrammarPoint
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
+import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryItem
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryRepository
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
@@ -27,12 +33,15 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPr
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.ScreenState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.SummaryItem
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarPracticeScreenConfiguration
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarReadMode
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.days
 
 class GrammarPracticeViewModel(
     private val viewModelScope: CoroutineScope,
     private val grammarRepository: GrammarPracticeRepository,
+    private val grammarTestGenerator: GrammarTestGenerator,
     private val srsCardRepository: SrsCardRepository,
     private val srsScheduler: SrsScheduler,
     private val reviewHistoryRepository: ReviewHistoryRepository,
@@ -43,13 +52,17 @@ class GrammarPracticeViewModel(
         val point: GrammarPoint,
         val srsKey: SrsCardKey,
         val card: SrsCard,
-        val repeats: Int = 0
+        val repeats: Int = 0,
+        val quiz: GrammarQuiz? = null,
+        val testQuestion: GrammarTestQuestion? = null
     ) {
         fun copyAfterAnswer(answer: SrsAnswer) = QueueItem(
             point = point,
             srsKey = srsKey,
             card = answer.card,
-            repeats = repeats + 1
+            repeats = repeats + 1,
+            quiz = quiz,
+            testQuestion = testQuestion
         )
     }
 
@@ -63,44 +76,242 @@ class GrammarPracticeViewModel(
     override val state: StateFlow<ScreenState> = _state
 
     private var initialized = false
+    private lateinit var configuration: GrammarPracticeScreenConfiguration
     private lateinit var practiceType: ScreenGrammarPracticeType
+    private var readMode: GrammarReadMode = GrammarReadMode.Flashcard
     private lateinit var practiceStart: Instant
     private lateinit var reviewStart: Instant
 
     private val queue = mutableListOf<QueueItem>()
     private val summary = linkedMapOf<String, SummaryEntry>()
     private var totalReviews = 0
+    private var totalSessionQuestions = 0
+    private var correctAnswersCount = 0
+    private var answeredQuestionsCount = 0
+    private var isCachedTest = false
     private var currentAnswers: SrsAnswers? = null
 
     override fun initialize(configuration: GrammarPracticeScreenConfiguration) {
         if (initialized) return
         initialized = true
+        this.configuration = configuration
         practiceType = configuration.practiceType
+        readMode = configuration.readMode
         practiceStart = timeUtils.now()
 
+        startSession()
+    }
+
+    override fun retryTestGeneration() {
+        if (!initialized || practiceType != ScreenGrammarPracticeType.Test) return
+        startSession()
+    }
+
+    private fun startSession() {
+        queue.clear()
+        summary.clear()
+        totalReviews = 0
+        correctAnswersCount = 0
+        answeredQuestionsCount = 0
+        totalSessionQuestions = 0
+        isCachedTest = false
+
         viewModelScope.launch {
-            val items = withContext(Dispatchers.IO) { loadQueue(configuration) }
-            queue.addAll(items)
-            if (queue.isEmpty()) _state.value = ScreenState.Empty
-            else presentCurrent()
+            when (practiceType) {
+                ScreenGrammarPracticeType.Read -> {
+                    _state.value = ScreenState.Loading
+                    val items = withContext(Dispatchers.IO) { loadReadQueue() }
+                    queue.addAll(items)
+                    totalSessionQuestions = items.size
+                    if (queue.isEmpty()) _state.value = ScreenState.Empty
+                    else presentCurrent()
+                }
+
+                ScreenGrammarPracticeType.Quiz -> {
+                    _state.value = ScreenState.Loading
+                    val items = withContext(Dispatchers.IO) { loadQuizQueue() }
+                    queue.addAll(items)
+                    totalSessionQuestions = items.size
+                    if (queue.isEmpty()) _state.value = ScreenState.Empty
+                    else presentCurrent()
+                }
+
+                ScreenGrammarPracticeType.Test -> {
+                    loadOrGenerateTestSession()
+                }
+            }
         }
     }
 
-    private suspend fun loadQueue(
-        configuration: GrammarPracticeScreenConfiguration
-    ): List<QueueItem> {
-        val pointsByKey = grammarRepository.getAllPoints().associateBy { it.itemKey }
-        return configuration.cards.mapNotNull { card ->
-            val point = pointsByKey[card.itemKey] ?: return@mapNotNull null
-            // Quiz mode can't be done for points without quiz data
-            if (practiceType == ScreenGrammarPracticeType.Quiz && point.data.quiz == null) {
-                return@mapNotNull null
+    private suspend fun loadReadQueue(): List<QueueItem> {
+        val targetDeckId = configuration.deckId ?: configuration.cards.firstOrNull()?.deckId
+        val points = when {
+            configuration.isReplay && targetDeckId != null -> grammarRepository.getPoints(targetDeckId)
+            configuration.cards.isNotEmpty() -> {
+                val pointsByKey = grammarRepository.getAllPoints().associateBy { it.itemKey }
+                configuration.cards.mapNotNull { pointsByKey[it.itemKey] }
             }
-            val key = practiceType.dataType.toSrsKey(point.itemKey)
+            targetDeckId != null -> grammarRepository.getPoints(targetDeckId)
+            else -> emptyList()
+        }
+
+        // Both Flashcard and Notebook modes intentionally map to the exact same SRS type (GrammarRead)
+        return points.map { point ->
+            val key = ScreenGrammarPracticeType.Read.dataType.toSrsKey(point.itemKey)
             QueueItem(
                 point = point,
                 srsKey = key,
                 card = srsCardRepository.get(key) ?: srsScheduler.newCard()
+            )
+        }
+    }
+
+    private suspend fun loadQuizQueue(): List<QueueItem> {
+        val allPoints = grammarRepository.getAllPoints()
+        val pointsByKey = allPoints.associateBy { it.itemKey }
+        val targetDeckId = configuration.deckId ?: configuration.cards.firstOrNull()?.deckId
+        val deckPoints = when {
+            targetDeckId != null -> allPoints.filter { it.deckId == targetDeckId }
+            else -> configuration.cards.mapNotNull { pointsByKey[it.itemKey] }
+        }
+        if (deckPoints.isEmpty()) return emptyList()
+
+        val generatedItems = GrammarQuizAutoGenerator.buildQuizSession(
+            deckPoints = deckPoints,
+            allPoints = allPoints,
+            targetCount = GrammarQuizAutoGenerator.DEFAULT_QUIZ_QUESTION_COUNT
+        )
+
+        val cardCache = mutableMapOf<String, SrsCard>()
+        return generatedItems.map { generated ->
+            val key = ScreenGrammarPracticeType.Quiz.dataType.toSrsKey(generated.point.itemKey)
+            val card = cardCache.getOrPut(generated.point.itemKey) {
+                srsCardRepository.get(key) ?: srsScheduler.newCard()
+            }
+            QueueItem(
+                point = generated.point,
+                srsKey = key,
+                card = card,
+                quiz = generated.quiz
+            )
+        }
+    }
+
+    private suspend fun loadOrGenerateTestSession() {
+        val targetDeckId = configuration.deckId ?: configuration.cards.firstOrNull()?.deckId
+        if (targetDeckId == null) {
+            _state.value = ScreenState.Empty
+            return
+        }
+
+        val deck = withContext(Dispatchers.IO) { grammarRepository.getDeck(targetDeckId) }
+        val deckPoints = withContext(Dispatchers.IO) { grammarRepository.getPoints(targetDeckId) }
+        if (deck == null || deckPoints.isEmpty()) {
+            _state.value = ScreenState.Empty
+            return
+        }
+
+        val cached = withContext(Dispatchers.IO) { grammarRepository.getTestCache(targetDeckId) }
+        val cachedQuestions = cached?.let {
+            grammarTestGenerator.decodeCachedQuestions(it.questionsJson)
+        }.orEmpty()
+
+        val questions = if (cachedQuestions.isNotEmpty()) {
+            isCachedTest = true
+            cachedQuestions
+        } else {
+            _state.value = ScreenState.GeneratingTest(deckTitle = deck.title)
+            val stats = withContext(Dispatchers.IO) { buildChapterQuizStats(targetDeckId, deckPoints) }
+            val result = grammarTestGenerator.generateTest(
+                deckTitle = deck.title,
+                stats = stats,
+                questionCount = GrammarTestGenerator.DEFAULT_QUESTION_COUNT
+            )
+            val generated = result.getOrElse { err ->
+                _state.value = ScreenState.TestError(
+                    err.message ?: "Failed to generate AI grammar test."
+                )
+                return
+            }
+            withContext(Dispatchers.IO) {
+                grammarRepository.saveTestCache(
+                    deckId = targetDeckId,
+                    questionsJson = generated.serializedJson,
+                    generatedAt = timeUtils.now().toEpochMilliseconds(),
+                    generatedBy = generated.generatedBy
+                )
+            }
+            isCachedTest = false
+            generated.questions
+        }
+
+        val items = withContext(Dispatchers.IO) {
+            val pointsByShortKey = deckPoints.associateBy { it.data.key }
+            val pointsByItemKey = deckPoints.associateBy { it.itemKey }
+            val fallbackPoint = deckPoints.first()
+            val cardCache = mutableMapOf<String, SrsCard>()
+
+            questions.map { q ->
+                val matchedPoint = pointsByShortKey[q.pointKey]
+                    ?: pointsByItemKey[q.pointKey]
+                    ?: fallbackPoint
+                val key = ScreenGrammarPracticeType.Test.dataType.toSrsKey(matchedPoint.itemKey)
+                val card = cardCache.getOrPut(matchedPoint.itemKey) {
+                    srsCardRepository.get(key) ?: srsScheduler.newCard()
+                }
+                QueueItem(
+                    point = matchedPoint,
+                    srsKey = key,
+                    card = card,
+                    testQuestion = q
+                )
+            }
+        }
+
+        queue.addAll(items)
+        totalSessionQuestions = items.size
+        if (queue.isEmpty()) _state.value = ScreenState.Empty
+        else presentCurrent()
+    }
+
+    private suspend fun buildChapterQuizStats(
+        deckId: Long,
+        deckPoints: List<GrammarPoint>
+    ): List<GrammarPointQuizStat> {
+        val now = timeUtils.now()
+        val quizReviews = reviewHistoryRepository.getReviews(
+            start = Instant.fromEpochMilliseconds(0),
+            end = now
+        ).filter { it.deckId == deckId && it.practiceType == SrsPracticeType.GrammarQuiz.value }
+
+        val reviewsByKey = quizReviews.groupBy { it.key }
+
+        return deckPoints.map { point ->
+            val pointReviews = reviewsByKey[point.itemKey].orEmpty()
+            val totalAttempts = pointReviews.size
+            val mistakes = pointReviews.sumOf { it.mistakes }
+            val incorrectReviews = pointReviews.count { it.mistakes > 0 || it.grade == 0 }
+            val quizSrsKey = ScreenGrammarPracticeType.Quiz.dataType.toSrsKey(point.itemKey)
+            val srsCard = srsCardRepository.get(quizSrsKey)
+            val lapses = srsCard?.fsrsCard?.lapses ?: 0
+            val accuracyPercent = if (totalAttempts > 0) {
+                (((totalAttempts - incorrectReviews).toDouble() / totalAttempts) * 100.0)
+                    .roundToInt()
+                    .coerceIn(0, 100)
+            } else {
+                0
+            }
+            GrammarPointQuizStat(
+                pointKey = point.data.key,
+                title = point.data.title,
+                structure = point.data.structure,
+                meaning = point.data.meaning,
+                nuance = point.data.nuance,
+                examples = point.data.examples,
+                totalAttempts = totalAttempts,
+                mistakes = mistakes,
+                lapses = lapses,
+                accuracyPercent = accuracyPercent
             )
         }
     }
@@ -116,13 +327,17 @@ class GrammarPracticeViewModel(
         val review = _state.value as? ScreenState.Review ?: return
         val step = review.step as? ReviewStep.Read ?: return
         if (!step.revealed) return
-        recordAnswer(answer.srsAnswer, mistakes = if (answer.srsAnswer == currentAnswers?.again) 1 else 0)
+        recordAnswer(
+            answer = answer.srsAnswer,
+            mistakes = if (answer.srsAnswer == currentAnswers?.again) 1 else 0,
+            requeueShortTerm = true
+        )
     }
 
     override fun selectQuizOption(index: Int) {
         val review = _state.value as? ScreenState.Review ?: return
         if (review.step != ReviewStep.QuizQuestion) return
-        val quiz = review.point.quiz ?: return
+        val quiz = review.activeQuiz ?: return
         _state.value = review.copy(
             step = ReviewStep.QuizResult(
                 selectedIndex = index,
@@ -131,15 +346,16 @@ class GrammarPracticeViewModel(
         )
     }
 
-    override fun submitTestInput(input: String) {
+    override fun selectTestOption(index: Int) {
         val review = _state.value as? ScreenState.Review ?: return
-        if (review.step != ReviewStep.TestInput) return
-        val data = review.point
-        val isCorrect = isTestAnswerCorrect(
-            input = input,
-            candidates = listOf(data.meaning, data.structure)
+        if (review.step != ReviewStep.TestQuestion) return
+        val testQ = review.activeTestQuestion ?: return
+        _state.value = review.copy(
+            step = ReviewStep.TestResult(
+                selectedIndex = index,
+                isCorrect = index == testQ.correctIndex
+            )
         )
-        _state.value = review.copy(step = ReviewStep.TestResult(input, isCorrect))
     }
 
     override fun next() {
@@ -150,15 +366,24 @@ class GrammarPracticeViewModel(
             is ReviewStep.TestResult -> step.isCorrect
             else -> return
         }
-        if (isCorrect) recordAnswer(answers.good, mistakes = 0)
-        else recordAnswer(answers.again, mistakes = 1)
+        answeredQuestionsCount++
+        if (isCorrect) {
+            correctAnswersCount++
+            recordAnswer(answers.good, mistakes = 0, requeueShortTerm = false)
+        } else {
+            recordAnswer(answers.again, mistakes = 1, requeueShortTerm = false)
+        }
     }
 
     override fun finishPractice() {
         _state.value = buildSummary()
     }
 
-    private fun recordAnswer(answer: SrsAnswer, mistakes: Int) {
+    private fun recordAnswer(
+        answer: SrsAnswer,
+        mistakes: Int,
+        requeueShortTerm: Boolean
+    ) {
         val item = queue.removeFirstOrNull() ?: return
         val now = timeUtils.now()
         val duration = now - reviewStart
@@ -173,13 +398,11 @@ class GrammarPracticeViewModel(
             card = answer.card
         )
 
-        // Items that are still "short term" come back in this session
-        if (answer.card.interval < 1.days) {
+        if (requeueShortTerm && answer.card.interval < 1.days) {
             val position = min(queue.size, REPEAT_QUEUE_POSITION)
             queue.add(position, updated)
         }
 
-        // Persist outside of the UI flow
         val historyItem = ReviewHistoryItem(
             key = item.srsKey.itemKey,
             practiceType = item.srsKey.practiceType,
@@ -209,13 +432,18 @@ class GrammarPracticeViewModel(
         currentAnswers = answers
         reviewStart = now
 
+        val isMcq = practiceType != ScreenGrammarPracticeType.Read
+        val qNum = if (isMcq) (answeredQuestionsCount + 1).coerceAtMost(totalSessionQuestions) else 0
+
         _state.value = ScreenState.Review(
             point = item.point.data,
             practiceType = practiceType,
+            readMode = readMode,
             progress = PracticeQueueProgress(
                 pending = queue.count { it.repeats == 0 },
                 repeats = queue.count { it.repeats > 0 },
-                completed = summary.values.count { it.card.interval >= 1.days }
+                completed = if (isMcq) answeredQuestionsCount
+                else summary.values.count { it.card.interval >= 1.days }
             ),
             answers = PracticeAnswers(
                 again = PracticeAnswer(answers.again),
@@ -224,17 +452,27 @@ class GrammarPracticeViewModel(
                 easy = PracticeAnswer(answers.easy)
             ),
             step = when (practiceType) {
-                ScreenGrammarPracticeType.Read -> ReviewStep.Read(revealed = false)
+                ScreenGrammarPracticeType.Read -> ReviewStep.Read(
+                    revealed = readMode == GrammarReadMode.Notebook
+                )
                 ScreenGrammarPracticeType.Quiz -> ReviewStep.QuizQuestion
-                ScreenGrammarPracticeType.Test -> ReviewStep.TestInput
-            }
+                ScreenGrammarPracticeType.Test -> ReviewStep.TestQuestion
+            },
+            activeQuiz = item.quiz,
+            activeTestQuestion = item.testQuestion,
+            questionNumber = qNum,
+            totalQuestions = totalSessionQuestions,
+            isCachedTest = isCachedTest
         )
     }
 
     private fun buildSummary(): ScreenState.Summary {
+        val isMcq = practiceType != ScreenGrammarPracticeType.Read
         return ScreenState.Summary(
             practiceDuration = timeUtils.now() - practiceStart,
             reviewsCount = totalReviews,
+            correctCount = if (isMcq) correctAnswersCount else null,
+            totalCount = if (isMcq) answeredQuestionsCount else null,
             items = summary.values.map {
                 SummaryItem(
                     title = it.title,
@@ -246,29 +484,7 @@ class GrammarPracticeViewModel(
     }
 
     companion object {
-
         private const val REPEAT_QUEUE_POSITION = 3
-
-        private val IgnoredCharacters = Regex("[\\s.,;:!?'\"()\\[\\]{}\\-_+*/\\\\|<>=~`@#$%^&、。・「」『』（）〜～！？，．]")
-        private val AlternativesSeparator = Regex("[;/／、,]")
-
-        /**
-         * Typed answer is correct if it matches (ignoring case, spaces and punctuation)
-         * one of the candidates or one of the candidate's alternatives separated by ; / , 、
-         */
-        internal fun isTestAnswerCorrect(input: String, candidates: List<String>): Boolean {
-            val normalizedInput = input.normalizeForComparison()
-            if (normalizedInput.isEmpty()) return false
-            return candidates.any { candidate ->
-                val alternatives = candidate.split(AlternativesSeparator) + candidate
-                alternatives.any { it.normalizeForComparison() == normalizedInput }
-            }
-        }
-
-        private fun String.normalizeForComparison(): String {
-            return lowercase().replace(IgnoredCharacters, "")
-        }
-
     }
 
 }
