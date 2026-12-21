@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.syt0r.kanji.core.app_data.WordClassification
 import ua.syt0r.kanji.core.japanese.CharacterClassification
+import ua.syt0r.kanji.core.learn.PackSourceTab
 import ua.syt0r.kanji.core.packs.RemoteStudyPack
 import ua.syt0r.kanji.core.packs.StudyPackStatus
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
@@ -79,6 +80,7 @@ import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract.PacksCatalogState
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScreenContract.ScreenState
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.PackSourceTabs
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerCategory
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerDeck
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.LetterDeckPickerDeck
@@ -93,6 +95,8 @@ private val listHeadingButtonTextStyle: TextStyle
 fun DeckPickerScreenUI(
     state: State<ScreenState>,
     packsCatalogState: State<PacksCatalogState>,
+    packSource: State<PackSourceTab>,
+    onSelectPackSource: (PackSourceTab) -> Unit,
     onUpButtonClick: () -> Unit,
     createEmpty: () -> Unit,
     onPacksCatalogOpened: () -> Unit,
@@ -106,9 +110,11 @@ fun DeckPickerScreenUI(
     var showPacksDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showPacksDialog) {
-        LaunchedEffect(Unit) { onPacksCatalogOpened() }
+        LaunchedEffect(packSource.value) { onPacksCatalogOpened() }
         StudyPacksCatalogDialog(
             catalogState = packsCatalogState,
+            selectedSource = packSource.value,
+            onSelectSource = onSelectPackSource,
             onDismissRequest = { showPacksDialog = false },
             onRefresh = onPacksCatalogRefresh,
             onDownloadPack = onDownloadPack
@@ -449,6 +455,8 @@ private val JlptPackOrder = listOf("N5", "N4", "N3", "N2", "N1")
 @Composable
 private fun StudyPacksCatalogDialog(
     catalogState: State<PacksCatalogState>,
+    selectedSource: PackSourceTab,
+    onSelectSource: (PackSourceTab) -> Unit,
     onDismissRequest: () -> Unit,
     onRefresh: () -> Unit,
     onDownloadPack: (RemoteStudyPack) -> Unit
@@ -456,7 +464,7 @@ private fun StudyPacksCatalogDialog(
     val strings = resolveString { deckPicker }
     val appColors = MaterialTheme.appColors
     val state = catalogState.value
-    val expandedLevels = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedLevels = remember(selectedSource) { mutableStateMapOf<String, Boolean>() }
 
     val groupedPacks = remember(state, strings.packsOtherCategory) {
         if (state !is PacksCatalogState.Loaded) {
@@ -518,6 +526,10 @@ private fun StudyPacksCatalogDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                PackSourceTabs(
+                    selectedSource = selectedSource,
+                    onSelectSource = onSelectSource
+                )
                 when (state) {
                     PacksCatalogState.Idle -> Unit
 
@@ -562,7 +574,11 @@ private fun StudyPacksCatalogDialog(
                         }
                         if (groupedPacks.isEmpty()) {
                             Text(
-                                text = strings.packsEmptyMessage,
+                                text = if (selectedSource == PackSourceTab.Sharing) {
+                                    "No shared decks yet. Share a deck from its menu to publish it here!"
+                                } else {
+                                    strings.packsEmptyMessage
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -662,12 +678,20 @@ private fun StudyPackRow(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (entry.creator.isNotBlank()) {
+                    Text(
+                        text = "by ${entry.creator}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
             when {
                 isDownloading -> Text(
                     text = strings.packsLoading,
@@ -702,11 +726,12 @@ private fun StudyPackRow(
             StudyPackStatus.Downloaded -> strings.packsStatusDownloaded
             StudyPackStatus.UpdateAvailable -> strings.packsStatusUpdateAvailable
         }
-        val metaText = if (entry.itemCount > 0) {
-            listOf(strings.packsItemCount(entry.itemCount), statusText).joinToString(" · ")
-        } else {
-            statusText
+        val metaParts = buildList {
+            if (entry.isGroup) add("Group")
+            if (entry.itemCount > 0) add(strings.packsItemCount(entry.itemCount))
+            add(statusText)
         }
+        val metaText = metaParts.joinToString(" · ")
         Text(
             text = metaText,
             style = MaterialTheme.typography.labelSmall,

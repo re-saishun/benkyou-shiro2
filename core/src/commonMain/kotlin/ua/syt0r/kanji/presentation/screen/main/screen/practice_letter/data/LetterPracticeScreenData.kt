@@ -27,6 +27,9 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.Select
 data class LetterPracticeScreenConfiguration(
     val practiceType: ScreenLetterPracticeType,
     val cards: List<Card>,
+    val deckTitle: String = "",
+    val creatorName: String = "",
+    val isShared: Boolean = false
 ) {
 
     @Serializable

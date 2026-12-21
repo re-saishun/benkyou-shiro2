@@ -11,6 +11,7 @@ val grammarDashboardScreenModule = module {
             grammarSrsManager = get(),
             catalogService = get(),
             repository = get(),
+            deckOrganizationRepository = get(),
             reviewHistoryRepository = get(),
             appPreferences = get()
         )

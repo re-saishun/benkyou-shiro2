@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mediation
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -385,6 +387,8 @@ fun LazyListScope.deckDashboardListModeButtons(
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
     deleteDecks: (List<Long>) -> Unit = {},
+    showArchived: Boolean = false,
+    onToggleArchivedView: (() -> Unit)? = null,
     onSettingsClick: (() -> Unit)? = null,
 ) = item {
     DashboardSubheaderBar(
@@ -392,6 +396,8 @@ fun LazyListScope.deckDashboardListModeButtons(
         mergeDecks = mergeDecks,
         sortDecks = sortDecks,
         deleteDecks = deleteDecks,
+        showArchived = showArchived,
+        onToggleArchivedView = onToggleArchivedView,
         onSettingsClick = onSettingsClick
     )
 }
@@ -402,6 +408,8 @@ fun DashboardSubheaderBar(
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
     deleteDecks: (List<Long>) -> Unit = {},
+    showArchived: Boolean = false,
+    onToggleArchivedView: (() -> Unit)? = null,
     onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -425,7 +433,7 @@ fun DashboardSubheaderBar(
             ) {
                 when (mode) {
                     is DeckDashboardListMode.Browsing -> {
-                        val canGroup = listState.items.size > 1
+                        val canGroup = listState.items.size > 1 && !showArchived
                         OptionButton(
                             title = strings.sortButton,
                             icon = Icons.AutoMirrored.Filled.Sort,
@@ -458,9 +466,45 @@ fun DashboardSubheaderBar(
                                     selected = mutableStateOf(emptySet())
                                 )
                             },
-                            alignment = if (onSettingsClick != null) Alignment.CenterHorizontally else Alignment.End,
+                            alignment = if (onSettingsClick != null || onToggleArchivedView != null) {
+                                Alignment.CenterHorizontally
+                            } else {
+                                Alignment.End
+                            },
                             enabled = listState.items.isNotEmpty()
                         )
+                        if (onToggleArchivedView != null) {
+                            IconButton(
+                                onClick = onToggleArchivedView,
+                                modifier = Modifier
+                                    .background(
+                                        color = if (showArchived) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        shape = if (onSettingsClick != null) {
+                                            RoundedCornerShape(2.dp)
+                                        } else {
+                                            RoundedCornerShape(
+                                                topEnd = modeButtonCornerRadius,
+                                                bottomEnd = modeButtonCornerRadius
+                                            )
+                                        }
+                                    )
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                    contentDescription = if (showArchived) "Show active decks" else "Show archived decks",
+                                    tint = if (showArchived) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
                         if (onSettingsClick != null) {
                             IconButton(
                                 onClick = onSettingsClick,

@@ -85,7 +85,7 @@ object EnglishStrings : Strings {
 object EnglishHomeStrings : HomeStrings {
     override val screenTitle: String = "勉強 Shiro!"
     override val generalDashboardTabLabel: String = "Home"
-    override val grammarDashboardTabLabel: String = "Grammar"
+    override val grammarDashboardTabLabel: String = "Learn"
     override val memorizeDashboardTabLabel: String = "Memorize"
     override val speakTabLabel: String = "Speak"
     override val lettersDashboardTabLabel: String = "Letters"

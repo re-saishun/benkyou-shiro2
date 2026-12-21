@@ -85,7 +85,7 @@ object IndonesianStrings : Strings {
 object IndonesianHomeStrings : HomeStrings {
     override val screenTitle: String = "勉強 Shiro!"
     override val generalDashboardTabLabel: String = "Beranda"
-    override val grammarDashboardTabLabel: String = "Tata Bahasa"
+    override val grammarDashboardTabLabel: String = "Belajar"
     override val memorizeDashboardTabLabel: String = "Hafalan"
     override val speakTabLabel: String = "Bicara"
     override val lettersDashboardTabLabel: String = "Karakter"

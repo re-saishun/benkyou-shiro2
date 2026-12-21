@@ -4,10 +4,21 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
-type PackCatalogType = "grammar" | "letters" | "vocab";
+type PackCatalogType = "grammar" | "general" | "culture" | "letters" | "vocab";
+type PackSource = "general" | "sharing";
+
+const MAX_SHARE_PAYLOAD_BYTES = 512 * 1024;
+const ALLOWED_TYPES: ReadonlySet<string> = new Set([
+  "grammar",
+  "general",
+  "culture",
+  "letters",
+  "vocab",
+]);
 
 interface CatalogConfig {
   packType: PackCatalogType;
+  source: PackSource;
   catalogUrl: string;
   repoRootRawUrl: string;
   baseRawUrl: string;
@@ -26,9 +37,14 @@ function jsonResponse(status: number, body: Record<string, unknown>) {
 }
 
 function normalizePackType(raw: string | null): PackCatalogType {
-  if (raw === "letters") return "letters";
-  if (raw === "vocab") return "vocab";
+  const value = (raw ?? "").trim().toLowerCase();
+  if (ALLOWED_TYPES.has(value)) return value as PackCatalogType;
   return "grammar";
+}
+
+function normalizeSource(raw: string | null): PackSource {
+  const value = (raw ?? "").trim().toLowerCase();
+  return value === "sharing" ? "sharing" : "general";
 }
 
 function parseGithubRawOrBlobUrl(rawUrl: string): {
@@ -87,12 +103,19 @@ function withCatalogPath(config: CatalogConfig, catalogPath: string): CatalogCon
   };
 }
 
-function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
+function resolveCatalogConfig(
+  packType: PackCatalogType,
+  source: PackSource
+): CatalogConfig {
   const specificCatalogUrlEnv =
     packType === "letters"
       ? Deno.env.get("GITHUB_LETTERS_CATALOG_URL")?.trim() ?? ""
       : packType === "vocab"
       ? Deno.env.get("GITHUB_VOCAB_CATALOG_URL")?.trim() ?? ""
+      : packType === "general"
+      ? Deno.env.get("GITHUB_GENERAL_CATALOG_URL")?.trim() ?? ""
+      : packType === "culture"
+      ? Deno.env.get("GITHUB_CULTURE_CATALOG_URL")?.trim() ?? ""
       : "";
   const rawCatalogUrl =
     specificCatalogUrlEnv ||
@@ -139,9 +162,40 @@ function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
     ? grammarDir.slice(0, grammarDir.lastIndexOf("/"))
     : "";
 
+  const sharedRoot = Deno.env.get("GITHUB_SHARED_ROOT")?.trim().replace(/^\/+|\/+$/g, "") || "shared";
+
   let candidateCatalogPaths: string[];
-  if (packType === "grammar") {
-    candidateCatalogPaths = uniquePaths([grammarCatalogPath]);
+  if (source === "sharing") {
+    candidateCatalogPaths = uniquePaths([
+      `${sharedRoot}/${packType}/catalog.json`,
+      `shared/${packType}/catalog.json`,
+    ]);
+  } else if (packType === "grammar") {
+    candidateCatalogPaths = uniquePaths([
+      grammarCatalogPath,
+      `learn/grammar/catalog.json`,
+      `grammar/catalog.json`,
+    ]);
+  } else if (packType === "general" || packType === "culture") {
+    const envSpecificPath =
+      packType === "general"
+        ? Deno.env.get("GITHUB_GENERAL_CATALOG_PATH")?.trim() ?? ""
+        : Deno.env.get("GITHUB_CULTURE_CATALOG_PATH")?.trim() ?? "";
+
+    const candidates: string[] = [];
+    if (specificCatalogPathFromUrl) candidates.push(specificCatalogPathFromUrl);
+    if (envSpecificPath) candidates.push(envSpecificPath);
+    if (grammarDir) {
+      if (grammarDir === "grammar" || grammarDir.endsWith("/grammar")) {
+        const siblingPrefix = grammarParentDir ? `${grammarParentDir}/` : "";
+        candidates.push(`${siblingPrefix}${packType}/catalog.json`);
+      }
+      candidates.push(`${grammarDir}/${packType}/catalog.json`);
+    }
+    candidates.push(`learn/${packType}/catalog.json`);
+    candidates.push(`${packType}/catalog.json`);
+    candidates.push(`packs/${packType}/catalog.json`);
+    candidateCatalogPaths = uniquePaths(candidates);
   } else {
     const envSpecificPath =
       packType === "letters"
@@ -167,6 +221,7 @@ function resolveCatalogConfig(packType: PackCatalogType): CatalogConfig {
   const repoRootRawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
   const baseConfig: CatalogConfig = {
     packType,
+    source,
     catalogUrl: `${repoRootRawUrl}/${catalogPath}`,
     repoRootRawUrl,
     baseRawUrl: repoRootRawUrl,
@@ -196,7 +251,7 @@ function sanitizePackPath(rawPath: string, config: CatalogConfig): string {
       parsed.protocol !== "https:" ||
       parsed.hostname !== "raw.githubusercontent.com"
     ) {
-      throw new Error("Pack path outside allowed private repository host.");
+      throw new Error("Pack path outside allowed repository host.");
     }
     const prefix = `/${config.owner}/${config.repo}/`;
     if (!parsed.pathname.startsWith(prefix)) {
@@ -238,12 +293,62 @@ function sanitizePackPath(rawPath: string, config: CatalogConfig): string {
   if (
     catalogDir &&
     !candidate.startsWith(`${catalogDir}/`) &&
+    config.source === "sharing" &&
+    !candidate.startsWith("shared/")
+  ) {
+    return `${config.baseRawUrl}/${candidate}`;
+  }
+  if (
+    catalogDir &&
+    !candidate.startsWith(`${catalogDir}/`) &&
     config.packType !== "grammar" &&
-    !candidate.startsWith(`${config.packType}/`)
+    !candidate.startsWith(`${config.packType}/`) &&
+    !candidate.startsWith(`learn/${config.packType}/`)
   ) {
     return `${config.baseRawUrl}/${candidate}`;
   }
   return `${config.repoRootRawUrl}/${candidate}`;
+}
+
+function sanitizeSlug(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/[\s_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return cleaned || "shared-deck";
+}
+
+function sanitizeDisplayText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function base64ToUtf8(b64: string): string {
+  const clean = b64.replace(/\s+/g, "");
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 async function fetchPrivateGithubFile(url: string, token: string): Promise<Response> {
@@ -255,6 +360,63 @@ async function fetchPrivateGithubFile(url: string, token: string): Promise<Respo
     headers["Authorization"] = `Bearer ${token}`;
   }
   return await fetch(url, { headers });
+}
+
+async function githubGetContent(
+  config: CatalogConfig,
+  repoPath: string,
+  token: string
+): Promise<{ exists: boolean; sha?: string; contentText?: string }> {
+  const apiUrl = `https://api.github.com/repos/${config.owner}/${config.repo}/contents/${repoPath}?ref=${encodeURIComponent(config.branch)}`;
+  const resp = await fetch(apiUrl, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "User-Agent": "Benkyou-Shiro-Edge/1.0",
+    },
+  });
+  if (resp.status === 404) {
+    return { exists: false };
+  }
+  if (!resp.ok) {
+    throw new Error(`GitHub read failed (${resp.status}).`);
+  }
+  const data = await resp.json();
+  const contentText = typeof data?.content === "string" ? base64ToUtf8(data.content) : "";
+  return {
+    exists: true,
+    sha: typeof data?.sha === "string" ? data.sha : undefined,
+    contentText,
+  };
+}
+
+async function githubPutContent(
+  config: CatalogConfig,
+  repoPath: string,
+  contentText: string,
+  commitMessage: string,
+  token: string,
+  sha?: string
+): Promise<Response> {
+  const apiUrl = `https://api.github.com/repos/${config.owner}/${config.repo}/contents/${repoPath}`;
+  const body: Record<string, unknown> = {
+    message: commitMessage,
+    content: utf8ToBase64(contentText),
+    branch: config.branch,
+  };
+  if (sha) {
+    body.sha = sha;
+  }
+  return await fetch(apiUrl, {
+    method: "PUT",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "User-Agent": "Benkyou-Shiro-Edge/1.0",
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 Deno.serve(async (req: Request) => {
@@ -269,23 +431,30 @@ Deno.serve(async (req: Request) => {
   let action = url.searchParams.get("action") ?? "catalog";
   let packPath = url.searchParams.get("path") ?? "";
   let rawType = url.searchParams.get("type");
+  let rawSource = url.searchParams.get("source");
+  let requestBody: Record<string, unknown> = {};
 
   if (req.method === "POST") {
     try {
-      const body = await req.json();
-      if (typeof body.action === "string") action = body.action;
-      if (typeof body.path === "string") packPath = body.path;
-      if (typeof body.type === "string") rawType = body.type;
+      const parsed = await req.json();
+      if (parsed && typeof parsed === "object") {
+        requestBody = parsed as Record<string, unknown>;
+      }
+      if (typeof requestBody.action === "string") action = requestBody.action;
+      if (typeof requestBody.path === "string") packPath = requestBody.path;
+      if (typeof requestBody.type === "string") rawType = requestBody.type;
+      if (typeof requestBody.source === "string") rawSource = requestBody.source;
     } catch {
       // Optional POST body
     }
   }
 
   const packType = normalizePackType(rawType);
+  const source = normalizeSource(rawSource);
 
   let config: CatalogConfig;
   try {
-    config = resolveCatalogConfig(packType);
+    config = resolveCatalogConfig(packType, source);
   } catch (err) {
     return jsonResponse(500, {
       error: err instanceof Error ? err.message : "Packs catalog not configured.",
@@ -320,6 +489,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!ghResponse || !ghResponse.ok) {
+      // Empty catalog gracefully for sharing tabs that haven't received submissions yet
+      if (source === "sharing" && ghResponse?.status === 404) {
+        return jsonResponse(200, { packs: [] });
+      }
       const status = ghResponse?.status ?? 502;
       const checked = config.candidateCatalogPaths.join(", ");
       return jsonResponse(status === 404 ? 404 : 502, {
@@ -400,6 +573,144 @@ Deno.serve(async (req: Request) => {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+  }
+
+  if (action === "share") {
+    if (req.method !== "POST") {
+      return jsonResponse(405, { error: "POST method is required for share." });
+    }
+    if (!githubToken) {
+      return jsonResponse(500, {
+        error: "Server is missing GITHUB_TOKEN secret with repository write permission.",
+      });
+    }
+
+    const title = sanitizeDisplayText(requestBody.title, 80);
+    const creator = sanitizeDisplayText(requestBody.creator, 48);
+    const description = sanitizeDisplayText(requestBody.description, 240);
+    const level = sanitizeDisplayText(requestBody.level, 32);
+    const isGroup = Boolean(requestBody.isGroup);
+    const itemCount =
+      typeof requestBody.itemCount === "number" && Number.isFinite(requestBody.itemCount)
+        ? Math.max(0, Math.floor(requestBody.itemCount))
+        : 0;
+    const rawPayload = requestBody.payload;
+
+    if (!title) {
+      return jsonResponse(400, { error: "Deck title is required." });
+    }
+    if (!creator) {
+      return jsonResponse(400, { error: "Creator name is required." });
+    }
+    if (!rawPayload || typeof rawPayload !== "object") {
+      return jsonResponse(400, { error: "Valid JSON payload object is required." });
+    }
+
+    const payloadJson = JSON.stringify(rawPayload, null, 2);
+    if (new TextEncoder().encode(payloadJson).byteLength > MAX_SHARE_PAYLOAD_BYTES) {
+      return jsonResponse(413, { error: "Shared deck payload exceeds 512 KB limit." });
+    }
+
+    const sharedRoot = Deno.env.get("GITHUB_SHARED_ROOT")?.trim().replace(/^\/+|\/+$/g, "") || "shared";
+    const sharingConfig = resolveCatalogConfig(packType, "sharing");
+    const shortId = `${sanitizeSlug(title)}-${Date.now().toString(36)}`;
+    const deckRepoPath = `${sharedRoot}/${packType}/${shortId}.json`;
+    const catalogRepoPath = `${sharedRoot}/${packType}/catalog.json`;
+
+    const enrichedPayload = {
+      ...(rawPayload as Record<string, unknown>),
+      id: shortId,
+      title,
+      creator,
+      isShared: true,
+      isGroup,
+      contentType: packType,
+      sharedAt: new Date().toISOString(),
+    };
+    const finalDeckContent = JSON.stringify(enrichedPayload, null, 2);
+
+    try {
+      const writeDeckResp = await githubPutContent(
+        sharingConfig,
+        deckRepoPath,
+        finalDeckContent,
+        `Share ${packType} deck: ${shortId}`,
+        githubToken
+      );
+      if (!writeDeckResp.ok) {
+        return jsonResponse(502, {
+          error: `Failed to save shared deck to repository (${writeDeckResp.status}).`,
+        });
+      }
+
+      // Upsert catalog entry (retry once on SHA conflict)
+      const newEntry = {
+        id: shortId,
+        title,
+        level: level || (packType === "general" || packType === "culture" ? "Good to Know" : ""),
+        description,
+        version: 1,
+        url: deckRepoPath,
+        itemCount,
+        pointCount: itemCount,
+        creator,
+        contentType: packType,
+        isGroup,
+        isShared: true,
+      };
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const existingCatalog = await githubGetContent(
+          sharingConfig,
+          catalogRepoPath,
+          githubToken
+        );
+        let packs: Record<string, unknown>[] = [];
+        if (existingCatalog.exists && existingCatalog.contentText) {
+          try {
+            const parsed = JSON.parse(existingCatalog.contentText);
+            if (Array.isArray(parsed?.packs)) {
+              packs = parsed.packs.filter(
+                (p: Record<string, unknown>) => p?.id !== shortId
+              );
+            }
+          } catch {
+            packs = [];
+          }
+        }
+        packs.unshift(newEntry);
+        const updatedCatalogJson = JSON.stringify({ packs }, null, 2);
+        const putCatalogResp = await githubPutContent(
+          sharingConfig,
+          catalogRepoPath,
+          updatedCatalogJson,
+          `Update shared ${packType} catalog for ${shortId}`,
+          githubToken,
+          existingCatalog.sha
+        );
+        if (putCatalogResp.ok) {
+          return jsonResponse(200, {
+            ok: true,
+            id: shortId,
+            path: deckRepoPath,
+            entry: newEntry,
+          });
+        }
+        if (putCatalogResp.status !== 409) {
+          return jsonResponse(502, {
+            error: `Shared deck uploaded, but failed to update catalog (${putCatalogResp.status}).`,
+          });
+        }
+      }
+
+      return jsonResponse(409, {
+        error: "Catalog was modified concurrently. Please try again.",
+      });
+    } catch (err) {
+      return jsonResponse(502, {
+        error: err instanceof Error ? err.message : "Failed to publish shared deck.",
+      });
+    }
   }
 
   return jsonResponse(400, { error: `Unknown action: ${action}` });

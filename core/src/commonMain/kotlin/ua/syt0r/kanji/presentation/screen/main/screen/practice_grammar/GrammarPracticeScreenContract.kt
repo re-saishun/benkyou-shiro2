@@ -2,6 +2,7 @@ package ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar
 
 import kotlinx.coroutines.flow.StateFlow
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
@@ -20,11 +21,19 @@ interface GrammarPracticeScreenContract {
 
         fun initialize(configuration: GrammarPracticeScreenConfiguration)
 
+        fun dismissCreatorCredit()
+
         /** Read mode: show the answer side of the card */
         fun reveal()
 
-        /** Read mode: grade the card (Again / Hard / Good / Easy) */
+        /** Read mode: grade the card (kept for compatibility) */
         fun submitGrade(answer: PracticeAnswer)
+
+        /** Read mode: step backward */
+        fun previousReadItem()
+
+        /** Read mode: step forward or finish on last item */
+        fun nextReadItem()
 
         /** Quiz mode: pick one of the options */
         fun selectQuizOption(index: Int)
@@ -46,6 +55,11 @@ interface GrammarPracticeScreenContract {
 
         data object Loading : ScreenState
 
+        data class CreatorCredit(
+            val deckTitle: String,
+            val creatorName: String
+        ) : ScreenState
+
         data class GeneratingTest(
             val deckTitle: String
         ) : ScreenState
@@ -60,6 +74,7 @@ interface GrammarPracticeScreenContract {
             val point: GrammarPointData,
             val practiceType: ScreenGrammarPracticeType,
             val readMode: GrammarReadMode,
+            val contentType: LearnContentType = LearnContentType.Grammar,
             val progress: PracticeQueueProgress,
             val answers: PracticeAnswers,
             val step: ReviewStep,
@@ -67,7 +82,9 @@ interface GrammarPracticeScreenContract {
             val activeTestQuestion: GrammarTestQuestion? = null,
             val questionNumber: Int = 0,
             val totalQuestions: Int = 0,
-            val isCachedTest: Boolean = false
+            val isCachedTest: Boolean = false,
+            val canGoPrevious: Boolean = false,
+            val isLastReadItem: Boolean = false
         ) : ScreenState
 
         data class Summary(

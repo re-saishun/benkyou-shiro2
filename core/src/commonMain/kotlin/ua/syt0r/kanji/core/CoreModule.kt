@@ -188,4 +188,10 @@ val coreModule = module {
         )
     }
 
+    single<ua.syt0r.kanji.core.deck_organization.DeckOrganizationRepository> {
+        ua.syt0r.kanji.core.deck_organization.DefaultDeckOrganizationRepository(
+            appPreferences = get()
+        )
+    }
+
 }

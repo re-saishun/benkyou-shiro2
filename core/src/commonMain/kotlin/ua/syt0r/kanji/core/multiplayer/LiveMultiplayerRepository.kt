@@ -130,6 +130,8 @@ class DefaultLiveMultiplayerRepository(
     private var cachedClientId: String? = null
     private val questionsCacheMutex = Mutex()
     private val cachedRoomQuestions = mutableMapOf<String, List<LiveQuestion>>()
+    private val clockOffsetMutex = Mutex()
+    private val cachedClockOffsetMs = mutableMapOf<String, Long>()
 
     @Serializable
     private data class LiveRoomMeta(
@@ -419,10 +421,21 @@ class DefaultLiveMultiplayerRepository(
 
             val myParticipant = participants.firstOrNull { it.clientId == clientId }
             val serverNow = parseHttpDateHeader(dateHeader)
-            val offsetMs = if (serverNow != null) {
+            val rawOffsetMs = if (serverNow != null) {
                 (Clock.System.now() - serverNow).inWholeMilliseconds
             } else {
-                0L
+                null
+            }
+            val offsetMs = clockOffsetMutex.withLock {
+                val prev = cachedClockOffsetMs[roomId]
+                val next = when {
+                    rawOffsetMs == null -> prev ?: 0L
+                    prev == null -> rawOffsetMs
+                    kotlin.math.abs(rawOffsetMs - prev) > 8_000L -> rawOffsetMs
+                    else -> ((prev * 4L) + rawOffsetMs) / 5L
+                }
+                cachedClockOffsetMs[roomId] = next
+                next
             }
 
             LiveRoomBundle(

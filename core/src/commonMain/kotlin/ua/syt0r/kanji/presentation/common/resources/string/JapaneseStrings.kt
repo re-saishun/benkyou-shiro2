@@ -82,7 +82,7 @@ object JapaneseStrings : Strings {
 object JapaneseHomeStrings : HomeStrings {
     override val screenTitle: String = JapaneseStrings.appName
     override val generalDashboardTabLabel: String = "ホーム"
-    override val grammarDashboardTabLabel: String = "文法"
+    override val grammarDashboardTabLabel: String = "学習"
     override val memorizeDashboardTabLabel: String = "暗記"
     override val speakTabLabel: String = "会話"
     override val lettersDashboardTabLabel: String = "文字"

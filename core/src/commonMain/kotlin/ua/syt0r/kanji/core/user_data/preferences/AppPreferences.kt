@@ -346,4 +346,11 @@ class AppPreferences(
         enableBackup = false
     )
 
+    override val deckOrganizationJson: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "deck_organization_json",
+        initialValue = { "" },
+        affectSync = true
+    )
+
 }

@@ -1,0 +1,208 @@
+package ua.syt0r.kanji.core.learn
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import ua.syt0r.kanji.core.user_data.database.GrammarExample
+
+@Serializable
+enum class LearnContentType(
+    val apiValue: String,
+    val label: String,
+    val badge: String,
+    val subtitle: String,
+    val deckScope: String
+) {
+    General(
+        apiValue = "general",
+        label = "General",
+        badge = "読",
+        subtitle = "Short readings & quick clues with Read, Quiz, and Test",
+        deckScope = "learn_general"
+    ),
+    Grammar(
+        apiValue = "grammar",
+        label = "Grammar",
+        badge = "文",
+        subtitle = "Structures, meanings, nuances, and sentence examples",
+        deckScope = "learn_grammar"
+    ),
+    Culture(
+        apiValue = "culture",
+        label = "Culture",
+        badge = "化",
+        subtitle = "Real situations, Do's & Don'ts, notes, and examples",
+        deckScope = "learn_culture"
+    );
+
+    companion object {
+        fun fromApiValue(raw: String?): LearnContentType {
+            val normalized = raw?.trim()?.lowercase() ?: return Grammar
+            return entries.firstOrNull { it.apiValue == normalized } ?: Grammar
+        }
+    }
+}
+
+@Serializable
+enum class PackSourceTab(val apiValue: String, val label: String) {
+    General("general", "General"),
+    Sharing("sharing", "Sharing Deck")
+}
+
+/**
+ * Structured extra fields for General and Culture Learn points, stored safely
+ * inside `grammar_point.nuance` with [META_PREFIX] so existing databases stay
+ * fully compatible without schema breaking changes.
+ */
+@Serializable
+data class LearnPointExtras(
+    val contentType: String = LearnContentType.Grammar.apiValue,
+    val read: String = "",
+    val clue: String = "",
+    val situation: String = "",
+    val dos: List<String> = emptyList(),
+    val donts: List<String> = emptyList(),
+    val note: String = ""
+) {
+    val parsedType: LearnContentType
+        get() = LearnContentType.fromApiValue(contentType)
+
+    companion object {
+        private const val META_PREFIX = "LEARN_META::"
+        private val codec = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        fun encode(extras: LearnPointExtras): String {
+            return META_PREFIX + codec.encodeToString(extras)
+        }
+
+        fun decode(rawNuance: String): LearnPointExtras? {
+            if (!rawNuance.startsWith(META_PREFIX)) return null
+            val payload = rawNuance.removePrefix(META_PREFIX)
+            return runCatching { codec.decodeFromString<LearnPointExtras>(payload) }.getOrNull()
+        }
+
+        fun plainTextPreview(rawNuance: String): String {
+            val decoded = decode(rawNuance) ?: return rawNuance
+            return when (decoded.parsedType) {
+                LearnContentType.General -> decoded.clue.ifBlank { decoded.read }
+                LearnContentType.Culture -> decoded.situation.ifBlank { decoded.note }
+                LearnContentType.Grammar -> decoded.note
+            }
+        }
+    }
+}
+
+/**
+ * Sort priority order for General & Culture urgency tiers (in English)
+ * and Grammar JLPT/JFT levels.
+ */
+fun learnLevelSortRank(level: String, contentType: LearnContentType): Int {
+    val normalized = level.trim().lowercase()
+    return when (contentType) {
+        LearnContentType.Grammar -> when {
+            normalized.contains("jft") && normalized.contains("a1") -> 0
+            normalized.contains("jft") && normalized.contains("a2") -> 1
+            normalized == "n5" || normalized.contains("jlpt n5") -> 2
+            normalized == "n4" || normalized.contains("jlpt n4") -> 3
+            normalized == "n3" || normalized.contains("jlpt n3") -> 4
+            normalized == "n2" || normalized.contains("jlpt n2") -> 5
+            normalized == "n1" || normalized.contains("jlpt n1") -> 6
+            else -> 99
+        }
+        LearnContentType.General,
+        LearnContentType.Culture -> when {
+            normalized.contains("essential") || normalized.contains("must know") || normalized.contains("critical") -> 0
+            normalized.contains("very useful") || normalized.contains("high") -> 1
+            normalized.contains("recommended") || normalized.contains("good to know") || normalized.contains("useful") -> 2
+            normalized.contains("nice to know") || normalized.contains("medium") -> 3
+            normalized.contains("optional") || normalized.contains("bonus") || normalized.contains("low") -> 4
+            else -> 99
+        }
+    }
+}
+
+@Serializable
+data class SharedLearnQuizDto(
+    val question: String = "",
+    val options: List<String> = emptyList(),
+    val correctIndex: Int = 0,
+    val explanation: String = ""
+)
+
+@Serializable
+data class SharedLearnPointDto(
+    val key: String = "",
+    val title: String = "",
+    // Grammar fields
+    val structure: String = "",
+    val meaning: String = "",
+    val nuance: String = "",
+    // General fields
+    val read: String = "",
+    val clue: String = "",
+    // Culture fields
+    val situation: String = "",
+    val dos: List<String> = emptyList(),
+    val donts: List<String> = emptyList(),
+    val note: String = "",
+    val examples: List<GrammarExample> = emptyList(),
+    val quiz: SharedLearnQuizDto? = null
+)
+
+@Serializable
+data class SharedLearnDeckDto(
+    val id: String = "",
+    val contentType: String = LearnContentType.Grammar.apiValue,
+    val title: String = "",
+    val level: String = "",
+    val description: String = "",
+    val creator: String = "",
+    val isShared: Boolean = true,
+    val version: Int = 1,
+    val points: List<SharedLearnPointDto> = emptyList()
+)
+
+@Serializable
+data class SharedLearnAccordionDto(
+    val schema: String = "benkyou-shiro-learn-accordion-v1",
+    val title: String = "",
+    val contentType: String = LearnContentType.Grammar.apiValue,
+    val creator: String = "",
+    val isShared: Boolean = true,
+    val decks: List<SharedLearnDeckDto> = emptyList()
+)
+
+@Serializable
+data class SharedStudyCardDeckDto(
+    val id: String = "",
+    val type: String = "letters",
+    val title: String = "",
+    val level: String = "",
+    val description: String = "",
+    val creator: String = "",
+    val isShared: Boolean = true,
+    val version: Int = 1,
+    val characters: List<String> = emptyList(),
+    val words: List<SharedVocabCardDto> = emptyList()
+)
+
+@Serializable
+data class SharedVocabCardDto(
+    val kanjiReading: String? = null,
+    val kanaReading: String = "",
+    val meaning: String = "",
+    val dictionaryId: Long? = null
+)
+
+@Serializable
+data class SharedStudyAccordionDto(
+    val schema: String = "benkyou-shiro-study-accordion-v1",
+    val type: String = "letters",
+    val title: String = "",
+    val creator: String = "",
+    val isShared: Boolean = true,
+    val decks: List<SharedStudyCardDeckDto> = emptyList()
+)

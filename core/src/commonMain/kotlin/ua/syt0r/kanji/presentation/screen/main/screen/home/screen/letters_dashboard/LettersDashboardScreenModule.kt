@@ -30,10 +30,11 @@ val lettersDashboardScreenModule = module {
         LettersDashboardViewModel(
             viewModelScope = it.component1(),
             loadDataUseCase = get(),
-            mergeDecksUseCase = get(),
             updateSortUseCase = get(),
             appPreferences = get(),
             letterPracticeRepository = get(),
+            deckOrganizationRepository = get(),
+            studyPacksService = get(),
             analyticsManager = get()
         )
     }

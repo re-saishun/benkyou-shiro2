@@ -12,6 +12,8 @@ import ua.syt0r.kanji.core.grammar.GrammarPointQuizStat
 import ua.syt0r.kanji.core.grammar.GrammarQuizAutoGenerator
 import ua.syt0r.kanji.core.grammar.GrammarTestGenerator
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.learn.LearnContentType
+import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.srs.SrsAnswer
 import ua.syt0r.kanji.core.srs.SrsAnswers
 import ua.syt0r.kanji.core.srs.SrsCard
@@ -78,11 +80,17 @@ class GrammarPracticeViewModel(
     private var initialized = false
     private lateinit var configuration: GrammarPracticeScreenConfiguration
     private lateinit var practiceType: ScreenGrammarPracticeType
-    private var readMode: GrammarReadMode = GrammarReadMode.Flashcard
+    private var readMode: GrammarReadMode = GrammarReadMode.Notebook
+    private var contentType: LearnContentType = LearnContentType.Grammar
     private lateinit var practiceStart: Instant
     private lateinit var reviewStart: Instant
 
     private val queue = mutableListOf<QueueItem>()
+    private val readItems = mutableListOf<QueueItem>()
+    private var readIndex = 0
+    private val recordedReadKeys = mutableSetOf<String>()
+    private var waitingForCreatorCredit = false
+
     private val summary = linkedMapOf<String, SummaryEntry>()
     private var totalReviews = 0
     private var totalSessionQuestions = 0
@@ -96,10 +104,26 @@ class GrammarPracticeViewModel(
         initialized = true
         this.configuration = configuration
         practiceType = configuration.practiceType
-        readMode = configuration.readMode
+        // Always use Notebook format for Learn
+        readMode = GrammarReadMode.Notebook
+        contentType = LearnContentType.fromApiValue(configuration.contentType)
         practiceStart = timeUtils.now()
 
+        waitingForCreatorCredit = practiceType == ScreenGrammarPracticeType.Read &&
+            configuration.isShared &&
+            configuration.creatorName.isNotBlank()
+
         startSession()
+    }
+
+    override fun dismissCreatorCredit() {
+        if (!waitingForCreatorCredit) return
+        waitingForCreatorCredit = false
+        if (practiceType == ScreenGrammarPracticeType.Read) {
+            presentCurrentReadItem()
+        } else {
+            presentCurrent()
+        }
     }
 
     override fun retryTestGeneration() {
@@ -109,6 +133,9 @@ class GrammarPracticeViewModel(
 
     private fun startSession() {
         queue.clear()
+        readItems.clear()
+        readIndex = 0
+        recordedReadKeys.clear()
         summary.clear()
         totalReviews = 0
         correctAnswersCount = 0
@@ -121,10 +148,18 @@ class GrammarPracticeViewModel(
                 ScreenGrammarPracticeType.Read -> {
                     _state.value = ScreenState.Loading
                     val items = withContext(Dispatchers.IO) { loadReadQueue() }
-                    queue.addAll(items)
+                    readItems.addAll(items)
                     totalSessionQuestions = items.size
-                    if (queue.isEmpty()) _state.value = ScreenState.Empty
-                    else presentCurrent()
+                    if (readItems.isEmpty()) {
+                        _state.value = ScreenState.Empty
+                    } else if (waitingForCreatorCredit) {
+                        _state.value = ScreenState.CreatorCredit(
+                            deckTitle = configuration.deckTitle.ifBlank { "Shared Deck" },
+                            creatorName = configuration.creatorName
+                        )
+                    } else {
+                        presentCurrentReadItem()
+                    }
                 }
 
                 ScreenGrammarPracticeType.Quiz -> {
@@ -155,7 +190,6 @@ class GrammarPracticeViewModel(
             else -> emptyList()
         }
 
-        // Both Flashcard and Notebook modes intentionally map to the exact same SRS type (GrammarRead)
         return points.map { point ->
             val key = ScreenGrammarPracticeType.Read.dataType.toSrsKey(point.itemKey)
             QueueItem(
@@ -229,7 +263,7 @@ class GrammarPracticeViewModel(
             )
             val generated = result.getOrElse { err ->
                 _state.value = ScreenState.TestError(
-                    err.message ?: "Failed to generate AI grammar test."
+                    err.message ?: "Failed to generate AI test."
                 )
                 return
             }
@@ -301,12 +335,13 @@ class GrammarPracticeViewModel(
             } else {
                 0
             }
+            val cleanNuance = LearnPointExtras.plainTextPreview(point.data.nuance)
             GrammarPointQuizStat(
                 pointKey = point.data.key,
                 title = point.data.title,
                 structure = point.data.structure,
                 meaning = point.data.meaning,
-                nuance = point.data.nuance,
+                nuance = cleanNuance,
                 examples = point.data.examples,
                 totalAttempts = totalAttempts,
                 mistakes = mistakes,
@@ -324,13 +359,92 @@ class GrammarPracticeViewModel(
     }
 
     override fun submitGrade(answer: PracticeAnswer) {
-        val review = _state.value as? ScreenState.Review ?: return
-        val step = review.step as? ReviewStep.Read ?: return
-        if (!step.revealed) return
-        recordAnswer(
-            answer = answer.srsAnswer,
-            mistakes = if (answer.srsAnswer == currentAnswers?.again) 1 else 0,
-            requeueShortTerm = true
+        if (practiceType == ScreenGrammarPracticeType.Read) {
+            nextReadItem()
+        }
+    }
+
+    override fun previousReadItem() {
+        if (practiceType != ScreenGrammarPracticeType.Read || readItems.isEmpty()) return
+        if (readIndex <= 0) return
+        readIndex -= 1
+        presentCurrentReadItem()
+    }
+
+    override fun nextReadItem() {
+        if (practiceType != ScreenGrammarPracticeType.Read || readItems.isEmpty()) return
+        val currentItem = readItems.getOrNull(readIndex) ?: return
+        markReadCompletedQuietly(currentItem)
+        if (readIndex >= readItems.lastIndex) {
+            _state.value = buildSummary()
+        } else {
+            readIndex += 1
+            presentCurrentReadItem()
+        }
+    }
+
+    private fun markReadCompletedQuietly(item: QueueItem) {
+        if (!recordedReadKeys.add(item.srsKey.itemKey)) return
+        val now = timeUtils.now()
+        val duration = now - reviewStart
+        val goodAnswer = srsScheduler.answers(item.card, now).good
+
+        totalReviews++
+        summary[item.srsKey.itemKey] = SummaryEntry(
+            title = item.point.data.title,
+            reviews = 1,
+            card = goodAnswer.card
+        )
+
+        val historyItem = ReviewHistoryItem(
+            key = item.srsKey.itemKey,
+            practiceType = item.srsKey.practiceType,
+            timestamp = reviewStart,
+            duration = duration,
+            grade = goodAnswer.grade,
+            mistakes = 0,
+            deckId = item.point.deckId
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            srsCardRepository.update(item.srsKey, goodAnswer.card)
+            reviewHistoryRepository.addReview(historyItem)
+        }
+    }
+
+    private fun presentCurrentReadItem() {
+        val item = readItems.getOrNull(readIndex)
+        if (item == null) {
+            _state.value = buildSummary()
+            return
+        }
+        val now = timeUtils.now()
+        val answers = srsScheduler.answers(item.card, now)
+        currentAnswers = answers
+        reviewStart = now
+
+        val decodedType = LearnPointExtras.decode(item.point.data.nuance)?.parsedType ?: contentType
+
+        _state.value = ScreenState.Review(
+            point = item.point.data,
+            practiceType = ScreenGrammarPracticeType.Read,
+            readMode = GrammarReadMode.Notebook,
+            contentType = decodedType,
+            progress = PracticeQueueProgress(
+                pending = (readItems.size - readIndex - 1).coerceAtLeast(0),
+                repeats = 0,
+                completed = recordedReadKeys.size
+            ),
+            answers = PracticeAnswers(
+                again = PracticeAnswer(answers.again),
+                hard = PracticeAnswer(answers.hard),
+                good = PracticeAnswer(answers.good),
+                easy = PracticeAnswer(answers.easy)
+            ),
+            step = ReviewStep.Read(revealed = true),
+            questionNumber = readIndex + 1,
+            totalQuestions = readItems.size,
+            canGoPrevious = readIndex > 0,
+            isLastReadItem = readIndex >= readItems.lastIndex
         )
     }
 
@@ -434,11 +548,13 @@ class GrammarPracticeViewModel(
 
         val isMcq = practiceType != ScreenGrammarPracticeType.Read
         val qNum = if (isMcq) (answeredQuestionsCount + 1).coerceAtMost(totalSessionQuestions) else 0
+        val decodedType = LearnPointExtras.decode(item.point.data.nuance)?.parsedType ?: contentType
 
         _state.value = ScreenState.Review(
             point = item.point.data,
             practiceType = practiceType,
-            readMode = readMode,
+            readMode = GrammarReadMode.Notebook,
+            contentType = decodedType,
             progress = PracticeQueueProgress(
                 pending = queue.count { it.repeats == 0 },
                 repeats = queue.count { it.repeats > 0 },
@@ -452,9 +568,7 @@ class GrammarPracticeViewModel(
                 easy = PracticeAnswer(answers.easy)
             ),
             step = when (practiceType) {
-                ScreenGrammarPracticeType.Read -> ReviewStep.Read(
-                    revealed = readMode == GrammarReadMode.Notebook
-                )
+                ScreenGrammarPracticeType.Read -> ReviewStep.Read(revealed = true)
                 ScreenGrammarPracticeType.Quiz -> ReviewStep.QuizQuestion
                 ScreenGrammarPracticeType.Test -> ReviewStep.TestQuestion
             },

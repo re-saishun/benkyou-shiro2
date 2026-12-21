@@ -1,7 +1,6 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -29,8 +28,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -42,23 +43,23 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mediation
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -67,9 +68,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,20 +83,25 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ua.syt0r.kanji.core.grammar.GrammarPackStatus
+import kotlinx.coroutines.launch
 import ua.syt0r.kanji.core.grammar.RemoteGrammarPack
+import ua.syt0r.kanji.core.learn.LearnContentType
+import ua.syt0r.kanji.core.learn.PackSourceTab
 import ua.syt0r.kanji.presentation.common.AppDropdownMenu
 import ua.syt0r.kanji.presentation.common.AppDropdownMenuItem
+import ua.syt0r.kanji.presentation.common.MultiplatformBackHandler
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.common.ui.FancyLoading
+import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.rememberPracticeSharer
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.AccordionDeckGroupCard
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.ShareDeckDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.withSwappedItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.GrammarDashboardScreenContract.CatalogState
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.GrammarDashboardScreenContract.ScreenState
-import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarReadMode
 
 private sealed interface GrammarListMode {
     data object Browsing : GrammarListMode
@@ -104,34 +110,87 @@ private sealed interface GrammarListMode {
     data object Select : GrammarListMode
 }
 
+private sealed interface ShareTarget {
+    val title: String
+
+    data class Deck(val item: GrammarDeckItem) : ShareTarget {
+        override val title: String get() = item.title
+    }
+
+    data class Group(val item: GrammarAccordionGroupItem) : ShareTarget {
+        override val title: String get() = item.title
+    }
+}
+
 @Composable
 fun GrammarDashboardScreenUI(
     screenState: State<ScreenState>,
     catalogState: State<CatalogState>,
     geminiApiKey: State<String>,
+    selectedContentType: State<LearnContentType?>,
+    catalogSource: State<PackSourceTab>,
+    showArchived: State<Boolean>,
+    shareBusy: State<Boolean>,
+    shareMessage: State<String?>,
+    onSelectContentType: (LearnContentType?) -> Unit,
+    onSelectCatalogSource: (PackSourceTab) -> Unit,
+    onToggleArchivedView: () -> Unit,
     onCatalogOpened: () -> Unit,
     onCatalogRefresh: () -> Unit,
     onDownloadPack: (RemoteGrammarPack) -> Unit,
     onCreateEmptyDeck: (String) -> Unit,
     onDeleteDeck: (GrammarDeckItem) -> Unit,
     onDeleteDecks: (List<Long>) -> Unit,
-    onMergeDecks: (String, List<Long>) -> Unit,
+    onCreateAccordionGroup: (String, List<Long>) -> Unit,
+    onUngroupAccordion: (String) -> Unit,
+    onSetDeckArchived: (Long, Boolean) -> Unit,
+    onSetGroupArchived: (String, Boolean) -> Unit,
     onSortDecks: (List<Long>, Boolean) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
-    onStartPractice: (GrammarDeckItem, GrammarDeckPracticeItem, GrammarReadMode) -> Unit
+    onExportDeckJson: suspend (Long) -> String?,
+    onExportGroupJson: suspend (String) -> String?,
+    onShareDeckToDatabase: (Long, String, String) -> Unit,
+    onShareGroupToDatabase: (String, String, String) -> Unit,
+    onClearShareMessage: () -> Unit,
+    onStartPractice: (GrammarDeckItem, GrammarDeckPracticeItem) -> Unit,
+    onStartGroupRead: (GrammarAccordionGroupItem) -> Unit
 ) {
-
+    val activeCategory = selectedContentType.value
     var showCatalogDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var deckToDelete by remember { mutableStateOf<GrammarDeckItem?>(null) }
     var lockedTestDeckTitle by remember { mutableStateOf<String?>(null) }
-    var readModePickerTarget by remember { mutableStateOf<Pair<GrammarDeckItem, GrammarDeckPracticeItem>?>(null) }
     var listMode by remember { mutableStateOf<GrammarListMode>(GrammarListMode.Browsing) }
+    var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
 
-    if (showCatalogDialog) {
-        LaunchedEffect(Unit) { onCatalogOpened() }
-        GrammarCatalogDialog(
+    val snackbarHostState = remember { SnackbarHostState() }
+    val sharer = rememberPracticeSharer(snackbarHostState)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(shareMessage.value) {
+        val msg = shareMessage.value ?: return@LaunchedEffect
+        shareTarget = null
+        snackbarHostState.showSnackbar(msg)
+        onClearShareMessage()
+    }
+
+    if (activeCategory != null) {
+        MultiplatformBackHandler(onBack = {
+            if (listMode != GrammarListMode.Browsing) {
+                listMode = GrammarListMode.Browsing
+            } else {
+                onSelectContentType(null)
+            }
+        })
+    }
+
+    if (showCatalogDialog && activeCategory != null) {
+        LaunchedEffect(activeCategory, catalogSource.value) { onCatalogOpened() }
+        LearnCatalogDialog(
+            contentType = activeCategory,
+            selectedSource = catalogSource.value,
             catalogState = catalogState,
+            onSelectSource = onSelectCatalogSource,
             onDismissRequest = { showCatalogDialog = false },
             onRefresh = onCatalogRefresh,
             onDownloadPack = onDownloadPack,
@@ -153,13 +212,30 @@ fun GrammarDashboardScreenUI(
         )
     }
 
-    readModePickerTarget?.let { (deck, practiceItem) ->
-        ReadModePickerDialog(
-            deckTitle = deck.title,
-            onDismissRequest = { readModePickerTarget = null },
-            onSelect = { mode ->
-                readModePickerTarget = null
-                onStartPractice(deck, practiceItem, mode)
+    shareTarget?.let { target ->
+        ShareDeckDialog(
+            initialTitle = target.title,
+            isGroup = target is ShareTarget.Group,
+            isSubmitting = shareBusy.value,
+            onDismiss = { shareTarget = null },
+            onExportJson = {
+                coroutineScope.launch {
+                    val jsonText = when (target) {
+                        is ShareTarget.Deck -> onExportDeckJson(target.item.deckId)
+                        is ShareTarget.Group -> onExportGroupJson(target.item.id)
+                    }
+                    if (!jsonText.isNullOrBlank()) {
+                        sharer.share(jsonText)
+                    } else {
+                        snackbarHostState.showSnackbar("Failed to export JSON")
+                    }
+                }
+            },
+            onShareToDatabase = { title, creator ->
+                when (target) {
+                    is ShareTarget.Deck -> onShareDeckToDatabase(target.item.deckId, title, creator)
+                    is ShareTarget.Group -> onShareGroupToDatabase(target.item.id, title, creator)
+                }
             }
         )
     }
@@ -201,152 +277,209 @@ fun GrammarDashboardScreenUI(
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (activeCategory != null && listMode == GrammarListMode.Browsing && !showArchived.value) {
+                FloatingActionButton(
+                    onClick = { showCatalogDialog = true },
+                    modifier = Modifier.testTag("grammar_add_pack_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = resolveString { grammar.addPackButton })
+                }
+            }
+        }
+    ) { innerPadding ->
 
         AnimatedContent(
             targetState = screenState.value,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
         ) { state ->
-
             when (state) {
                 ScreenState.Loading -> {
                     FancyLoading(Modifier.fillMaxSize().wrapContentSize())
                 }
 
                 is ScreenState.Loaded -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .wrapContentWidth()
-                            .widthIn(max = 480.dp)
-                    ) {
-                        var selectedIds by remember(listMode) {
-                            mutableStateOf(
-                                if (listMode is GrammarListMode.Group) {
-                                    (listMode as GrammarListMode.Group).initialSelected
-                                } else emptySet()
-                            )
-                        }
-                        var groupTitle by remember(listMode) { mutableStateOf("") }
-                        var reorderedDecks by remember(listMode, state.decks) {
-                            mutableStateOf(state.decks)
-                        }
-                        var sortByReviewTime by remember(listMode, state.sortByReviewTime) {
-                            mutableStateOf(state.sortByReviewTime)
-                        }
-
-                        GrammarSubheaderBar(
-                            mode = listMode,
-                            hasDecks = state.decks.isNotEmpty(),
-                            canGroup = state.decks.size > 1,
-                            selectedIds = selectedIds,
-                            groupTitle = groupTitle,
-                            onModeChange = { listMode = it },
-                            onApplySort = {
-                                onSortDecks(reorderedDecks.map { it.deckId }, sortByReviewTime)
+                    if (activeCategory == null) {
+                        LearnCategoryHub(
+                            hubStats = state.hubStats,
+                            onSelectCategory = {
                                 listMode = GrammarListMode.Browsing
-                            },
-                            onApplyGroup = {
-                                onMergeDecks(groupTitle, selectedIds.toList())
-                                listMode = GrammarListMode.Browsing
-                            },
-                            onDeleteSelected = {
-                                onDeleteDecks(selectedIds.toList())
-                                listMode = GrammarListMode.Browsing
-                            },
-                            onSettingsClick = { showSettingsDialog = true }
+                                onSelectContentType(it)
+                            }
                         )
+                    } else {
+                        val allSelectableDecks = remember(state.decks, state.accordionGroups) {
+                            state.decks + state.accordionGroups.flatMap { it.decks }
+                        }
 
-                        if (state.decks.isEmpty()) {
-                            EmptyState(onAddClick = { showCatalogDialog = true })
-                        } else {
-                            when (listMode) {
-                                GrammarListMode.Browsing -> DeckList(
-                                    decks = state.decks,
-                                    onDeleteRequest = { deckToDelete = it },
-                                    onPracticeClick = { deck, practiceItem ->
-                                        when (practiceItem.practiceType) {
-                                            ScreenGrammarPracticeType.Read -> {
-                                                readModePickerTarget = deck to practiceItem
-                                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .wrapContentWidth()
+                                .widthIn(max = 480.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        listMode = GrammarListMode.Browsing
+                                        onSelectContentType(null)
+                                    },
+                                    modifier = Modifier.testTag("learn_back_to_hub_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back to Learn"
+                                    )
+                                }
+                                Text(
+                                    text = if (showArchived.value) "${activeCategory.label} · Archived"
+                                    else activeCategory.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
 
-                                            ScreenGrammarPracticeType.Quiz -> {
-                                                onStartPractice(deck, practiceItem, GrammarReadMode.Flashcard)
-                                            }
+                            var selectedIds by remember(listMode) {
+                                mutableStateOf(
+                                    if (listMode is GrammarListMode.Group) {
+                                        (listMode as GrammarListMode.Group).initialSelected
+                                    } else emptySet()
+                                )
+                            }
+                            var groupTitle by remember(listMode) { mutableStateOf("") }
+                            var reorderedDecks by remember(listMode, state.decks) {
+                                mutableStateOf(state.decks)
+                            }
+                            var sortByReviewTime by remember(listMode, state.sortByReviewTime) {
+                                mutableStateOf(state.sortByReviewTime)
+                            }
 
-                                            ScreenGrammarPracticeType.Test -> {
-                                                if (deck.isQuizCompletedForChapter || deck.hasCachedTest) {
-                                                    onStartPractice(deck, practiceItem, GrammarReadMode.Flashcard)
-                                                } else {
-                                                    lockedTestDeckTitle = deck.title
+                            GrammarSubheaderBar(
+                                mode = listMode,
+                                showArchived = showArchived.value,
+                                hasDecks = allSelectableDecks.isNotEmpty(),
+                                canGroup = allSelectableDecks.size > 1,
+                                selectedIds = selectedIds,
+                                groupTitle = groupTitle,
+                                onModeChange = { listMode = it },
+                                onToggleArchived = {
+                                    listMode = GrammarListMode.Browsing
+                                    onToggleArchivedView()
+                                },
+                                onApplySort = {
+                                    onSortDecks(reorderedDecks.map { it.deckId }, sortByReviewTime)
+                                    listMode = GrammarListMode.Browsing
+                                },
+                                onApplyGroup = {
+                                    onCreateAccordionGroup(groupTitle, selectedIds.toList())
+                                    listMode = GrammarListMode.Browsing
+                                },
+                                onDeleteSelected = {
+                                    onDeleteDecks(selectedIds.toList())
+                                    listMode = GrammarListMode.Browsing
+                                },
+                                onSettingsClick = { showSettingsDialog = true }
+                            )
+
+                            if (state.decks.isEmpty() && state.accordionGroups.isEmpty()) {
+                                EmptyState(
+                                    category = activeCategory,
+                                    isArchiveView = showArchived.value,
+                                    onAddClick = { showCatalogDialog = true },
+                                    onExitArchive = onToggleArchivedView
+                                )
+                            } else {
+                                when (listMode) {
+                                    GrammarListMode.Browsing -> DeckList(
+                                        accordionGroups = state.accordionGroups,
+                                        decks = state.decks,
+                                        onDeleteRequest = { deckToDelete = it },
+                                        onShareDeck = { shareTarget = ShareTarget.Deck(it) },
+                                        onShareGroup = { shareTarget = ShareTarget.Group(it) },
+                                        onToggleArchiveDeck = { deck ->
+                                            onSetDeckArchived(deck.deckId, !deck.isArchived)
+                                        },
+                                        onToggleArchiveGroup = { group ->
+                                            onSetGroupArchived(group.id, !group.isArchived)
+                                        },
+                                        onUngroupAccordion = { onUngroupAccordion(it.id) },
+                                        onPlayGroup = onStartGroupRead,
+                                        onPracticeClick = { deck, practiceItem ->
+                                            when (practiceItem.practiceType) {
+                                                ScreenGrammarPracticeType.Read,
+                                                ScreenGrammarPracticeType.Quiz -> {
+                                                    onStartPractice(deck, practiceItem)
+                                                }
+
+                                                ScreenGrammarPracticeType.Test -> {
+                                                    if (deck.isQuizCompletedForChapter || deck.hasCachedTest) {
+                                                        onStartPractice(deck, practiceItem)
+                                                    } else {
+                                                        lockedTestDeckTitle = deck.title
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                )
+                                    )
 
-                                GrammarListMode.Sort -> GrammarSortList(
-                                    decks = reorderedDecks,
-                                    sortByReviewTime = sortByReviewTime,
-                                    onToggleSortByTime = { sortByReviewTime = it },
-                                    onReorder = { reorderedDecks = it }
-                                )
+                                    GrammarListMode.Sort -> GrammarSortList(
+                                        decks = reorderedDecks,
+                                        sortByReviewTime = sortByReviewTime,
+                                        onToggleSortByTime = { sortByReviewTime = it },
+                                        onReorder = { reorderedDecks = it }
+                                    )
 
-                                is GrammarListMode.Group -> GrammarGroupList(
-                                    decks = state.decks,
-                                    title = groupTitle,
-                                    selectedIds = selectedIds,
-                                    onTitleChange = { groupTitle = it },
-                                    onToggleDeck = { id ->
-                                        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                    },
-                                    onClearSelection = { selectedIds = emptySet() }
-                                )
+                                    is GrammarListMode.Group -> GrammarGroupList(
+                                        decks = allSelectableDecks,
+                                        title = groupTitle,
+                                        selectedIds = selectedIds,
+                                        onTitleChange = { groupTitle = it },
+                                        onToggleDeck = { id ->
+                                            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                                        },
+                                        onClearSelection = { selectedIds = emptySet() }
+                                    )
 
-                                GrammarListMode.Select -> GrammarSelectList(
-                                    decks = state.decks,
-                                    selectedIds = selectedIds,
-                                    onToggleDeck = { id ->
-                                        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                    },
-                                    onToggleAll = {
-                                        selectedIds = if (selectedIds.size == state.decks.size) emptySet()
-                                        else state.decks.map { it.deckId }.toSet()
-                                    }
-                                )
+                                    GrammarListMode.Select -> GrammarSelectList(
+                                        decks = allSelectableDecks,
+                                        selectedIds = selectedIds,
+                                        onToggleDeck = { id ->
+                                            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                                        },
+                                        onToggleAll = {
+                                            selectedIds = if (selectedIds.size == allSelectableDecks.size) emptySet()
+                                            else allSelectableDecks.map { it.deckId }.toSet()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-
         }
-
-        if (listMode == GrammarListMode.Browsing) {
-            FloatingActionButton(
-                onClick = { showCatalogDialog = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp)
-                    .testTag("grammar_add_pack_button")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = resolveString { grammar.addPackButton })
-            }
-        }
-
     }
-
 }
 
 @Composable
 private fun GrammarSubheaderBar(
     mode: GrammarListMode,
+    showArchived: Boolean,
     hasDecks: Boolean,
     canGroup: Boolean,
     selectedIds: Set<Long>,
     groupTitle: String,
     onModeChange: (GrammarListMode) -> Unit,
+    onToggleArchived: () -> Unit,
     onApplySort: () -> Unit,
     onApplyGroup: () -> Unit,
     onDeleteSelected: () -> Unit,
@@ -359,7 +492,7 @@ private fun GrammarSubheaderBar(
         MultiplatformDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete selected decks?") },
-            content = { Text("Delete ${selectedIds.size} selected grammar deck(s)? This cannot be undone.") },
+            content = { Text("Delete ${selectedIds.size} selected deck(s)? This cannot be undone.") },
             buttons = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text(resolveString { commonDashboard.mergeCancelButton })
@@ -379,7 +512,7 @@ private fun GrammarSubheaderBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -410,6 +543,24 @@ private fun GrammarSubheaderBar(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
+                    onClick = onToggleArchived,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .background(
+                            color = if (showArchived) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(2.dp)
+                        )
+                        .testTag("learn_archive_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (showArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                        contentDescription = if (showArchived) "Show active decks" else "Show archived decks",
+                        tint = if (showArchived) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
                     onClick = onSettingsClick,
                     modifier = Modifier
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -421,7 +572,7 @@ private fun GrammarSubheaderBar(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Grammar AI Settings",
+                        contentDescription = "Learn AI Settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -456,7 +607,7 @@ private fun GrammarSubheaderBar(
                     modifier = Modifier.weight(1f)
                 )
                 SubheaderActionButton(
-                    label = resolveString { commonDashboard.mergeAcceptButton },
+                    label = "Group",
                     icon = Icons.Default.Check,
                     shape = RoundedCornerShape(topEnd = corner, bottomEnd = corner),
                     enabled = groupTitle.isNotBlank() && selectedIds.size > 1,
@@ -512,15 +663,20 @@ private fun SubheaderActionButton(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
         modifier = modifier.heightIn(min = 48.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(18.dp).padding(end = 4.dp)
+            modifier = Modifier.size(18.dp).padding(end = 3.dp)
         )
-        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -602,7 +758,7 @@ private fun GrammarGroupList(
         OutlinedTextField(
             value = title,
             onValueChange = onTitleChange,
-            label = { Text(resolveString { commonDashboard.mergeTitleHint }) },
+            label = { Text("Accordion Group Name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -710,7 +866,7 @@ private fun GrammarSettingsDialog(
 
     MultiplatformDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("Grammar AI Settings") },
+        title = { Text("Learn AI Settings") },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -748,48 +904,12 @@ private fun GrammarSettingsDialog(
 }
 
 @Composable
-private fun ReadModePickerDialog(
-    deckTitle: String,
-    onDismissRequest: () -> Unit,
-    onSelect: (GrammarReadMode) -> Unit
+private fun EmptyState(
+    category: LearnContentType,
+    isArchiveView: Boolean,
+    onAddClick: () -> Unit,
+    onExitArchive: () -> Unit
 ) {
-    MultiplatformDialog(
-        onDismissRequest = onDismissRequest,
-        title = { Text("Choose Read Mode") },
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = deckTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(
-                    onClick = { onSelect(GrammarReadMode.Flashcard) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Outlined.Style, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text("Flashcard (tap to reveal)")
-                }
-                OutlinedButton(
-                    onClick = { onSelect(GrammarReadMode.Notebook) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Outlined.MenuBook, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text("Notebook (show all notes)")
-                }
-            }
-        },
-        buttons = {
-            TextButton(onClick = onDismissRequest) {
-                Text(resolveString { grammar.closeButton })
-            }
-        }
-    )
-}
-
-@Composable
-private fun EmptyState(onAddClick: () -> Unit) {
-    val strings = resolveString { grammar }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -800,45 +920,84 @@ private fun EmptyState(onAddClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "文",
+            text = category.badge,
             style = MaterialTheme.typography.displayLarge,
             color = MaterialTheme.colorScheme.primary
         )
         Text(
-            text = strings.emptyTitle,
+            text = if (isArchiveView) "No archived ${category.label} decks"
+            else "No ${category.label} decks yet",
             style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center
         )
         Text(
-            text = strings.emptyMessage,
+            text = if (isArchiveView) "Archive decks you want to pause and restore them anytime."
+            else "Add packs from General or Sharing Deck catalog to start learning.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Button(onClick = onAddClick) {
-            Text(strings.addPackButton)
+        if (isArchiveView) {
+            Button(onClick = onExitArchive) { Text("Back to Active") }
+        } else {
+            Button(onClick = onAddClick) { Text(resolveString { grammar.addPackButton }) }
         }
     }
 }
 
 @Composable
 private fun DeckList(
+    accordionGroups: List<GrammarAccordionGroupItem>,
     decks: List<GrammarDeckItem>,
     onDeleteRequest: (GrammarDeckItem) -> Unit,
+    onShareDeck: (GrammarDeckItem) -> Unit,
+    onShareGroup: (GrammarAccordionGroupItem) -> Unit,
+    onToggleArchiveDeck: (GrammarDeckItem) -> Unit,
+    onToggleArchiveGroup: (GrammarAccordionGroupItem) -> Unit,
+    onUngroupAccordion: (GrammarAccordionGroupItem) -> Unit,
+    onPlayGroup: (GrammarAccordionGroupItem) -> Unit,
     onPracticeClick: (GrammarDeckItem, GrammarDeckPracticeItem) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        accordionGroups.forEach { group ->
+            AccordionDeckGroupCard(
+                groupKey = group.id,
+                title = group.title,
+                deckCount = group.decks.size,
+                creatorName = group.creator,
+                isArchived = group.isArchived,
+                onPlayGroup = { onPlayGroup(group) },
+                playLabel = "Read All",
+                onUngroup = { onUngroupAccordion(group) },
+                onToggleArchive = { onToggleArchiveGroup(group) },
+                onShare = { onShareGroup(group) }
+            ) {
+                group.decks.forEach { deck ->
+                    GrammarDeckCard(
+                        deck = deck,
+                        onDeleteRequest = { onDeleteRequest(deck) },
+                        onShareRequest = { onShareDeck(deck) },
+                        onToggleArchiveRequest = { onToggleArchiveDeck(deck) },
+                        onPracticeClick = { onPracticeClick(deck, it) },
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+                }
+            }
+        }
         decks.forEach { deck ->
             GrammarDeckCard(
                 deck = deck,
                 onDeleteRequest = { onDeleteRequest(deck) },
-                onPracticeClick = { onPracticeClick(deck, it) }
+                onShareRequest = { onShareDeck(deck) },
+                onToggleArchiveRequest = { onToggleArchiveDeck(deck) },
+                onPracticeClick = { onPracticeClick(deck, it) },
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
         Spacer(Modifier.height(72.dp))
@@ -850,13 +1009,16 @@ private fun DeckList(
 private fun GrammarDeckCard(
     deck: GrammarDeckItem,
     onDeleteRequest: () -> Unit,
-    onPracticeClick: (GrammarDeckPracticeItem) -> Unit
+    onShareRequest: () -> Unit,
+    onToggleArchiveRequest: () -> Unit,
+    onPracticeClick: (GrammarDeckPracticeItem) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val appColors = MaterialTheme.appColors
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
@@ -874,12 +1036,15 @@ private fun GrammarDeckCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    if (deck.level.isNotBlank()) {
+                    val metaRow = buildList {
+                        if (deck.level.isNotBlank()) add(deck.level)
+                        if (deck.creator.isNotBlank()) add("by ${deck.creator}")
+                    }
+                    if (metaRow.isNotEmpty()) {
                         Text(
-                            text = deck.level,
+                            text = metaRow.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -900,12 +1065,33 @@ private fun GrammarDeckCard(
 
                 Box {
                     IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = null)
+                        Icon(Icons.Default.MoreVert, contentDescription = "Deck options")
                     }
                     AppDropdownMenu(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        AppDropdownMenuItem(
+                            onClick = {
+                                showMenu = false
+                                onShareRequest()
+                            }
+                        ) {
+                            Icon(Icons.Default.Share, null)
+                            Text("Share")
+                        }
+                        AppDropdownMenuItem(
+                            onClick = {
+                                showMenu = false
+                                onToggleArchiveRequest()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (deck.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                contentDescription = null
+                            )
+                            Text(if (deck.isArchived) "Unarchive" else "Archive")
+                        }
                         AppDropdownMenuItem(
                             onClick = {
                                 showMenu = false
@@ -948,7 +1134,6 @@ private fun GrammarDeckCard(
                     )
                 }
             }
-
         }
     }
 }
@@ -1028,305 +1213,9 @@ private fun PracticeTile(
             Text(
                 text = subLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = when {
-                    isLocked -> appColors.textMuted
-                    isCompleted -> doneColor
-                    else -> appColors.textMuted
-                },
+                color = if (isCompleted) doneColor else appColors.textMuted,
                 maxLines = 1
             )
         }
-    }
-}
-
-private val JlptLevelOrder = listOf("N5", "N4", "N3", "N2", "N1")
-
-@Composable
-private fun GrammarCatalogDialog(
-    catalogState: State<CatalogState>,
-    onDismissRequest: () -> Unit,
-    onRefresh: () -> Unit,
-    onDownloadPack: (RemoteGrammarPack) -> Unit,
-    onCreateEmptyDeck: (String) -> Unit
-) {
-    val strings = resolveString { grammar }
-    val appColors = MaterialTheme.appColors
-    val state = catalogState.value
-
-    var localTitle by rememberSaveable { mutableStateOf("") }
-    val expandedLevels = remember { mutableStateMapOf<String, Boolean>() }
-
-    val groupedPacks = remember(state, strings.catalogOtherLevel) {
-        if (state !is CatalogState.Loaded) {
-            emptyList()
-        } else {
-            val grouped = state.packs.groupBy { pack ->
-                val raw = pack.entry.level.trim()
-                if (raw.isEmpty()) strings.catalogOtherLevel else raw.uppercase()
-            }
-            val orderedKeys = buildList {
-                JlptLevelOrder.forEach { jlpt ->
-                    if (grouped.containsKey(jlpt)) add(jlpt)
-                }
-                grouped.keys
-                    .filterNot { it in JlptLevelOrder || it == strings.catalogOtherLevel }
-                    .sorted()
-                    .forEach { add(it) }
-                if (grouped.containsKey(strings.catalogOtherLevel)) {
-                    add(strings.catalogOtherLevel)
-                }
-            }
-            orderedKeys.map { level -> level to grouped.getValue(level) }
-        }
-    }
-
-    LaunchedEffect(groupedPacks) {
-        if (groupedPacks.isNotEmpty() && expandedLevels.isEmpty()) {
-            expandedLevels[groupedPacks.first().first] = true
-        }
-    }
-
-    MultiplatformDialog(
-        onDismissRequest = onDismissRequest,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = strings.catalogDialogTitle,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onRefresh,
-                    enabled = state !is CatalogState.Loading,
-                    modifier = Modifier.testTag("grammar_catalog_refresh_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = strings.catalogRefreshDescription
-                    )
-                }
-            }
-        },
-        content = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-
-                when (state) {
-                    CatalogState.Idle -> Unit
-
-                    is CatalogState.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = strings.catalogLoading,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    is CatalogState.Error -> {
-                        Text(
-                            text = state.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        TextButton(onClick = onRefresh) {
-                            Text(strings.catalogRetry)
-                        }
-                    }
-
-                    is CatalogState.Loaded -> {
-                        state.error?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        groupedPacks.forEach { (level, packs) ->
-                            val isExpanded = expandedLevels[level] == true
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = appColors.card,
-                                border = appCardBorder(),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clickable { expandedLevels[level] = !isExpanded }
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                            .testTag("grammar_catalog_level_$level")
-                                    ) {
-                                        Text(
-                                            text = level,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = appColors.accent,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = packs.size.toString(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = appColors.textMuted
-                                        )
-                                        Icon(
-                                            imageVector = if (isExpanded) {
-                                                Icons.Default.KeyboardArrowUp
-                                            } else {
-                                                Icons.Default.KeyboardArrowDown
-                                            },
-                                            contentDescription = null,
-                                            tint = appColors.textMuted
-                                        )
-                                    }
-
-                                    AnimatedVisibility(visible = isExpanded) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            packs.forEachIndexed { index, pack ->
-                                                if (index > 0) {
-                                                    HorizontalDivider()
-                                                }
-                                                PackRow(
-                                                    pack = pack,
-                                                    isDownloading = pack.entry.id in state.downloadingIds,
-                                                    onDownload = { onDownloadPack(pack) }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = localTitle,
-                        onValueChange = { localTitle = it },
-                        label = { Text(strings.catalogLocalTitleHint) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { onCreateEmptyDeck(localTitle) },
-                        enabled = localTitle.isNotBlank(),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("grammar_create_empty_button")
-                    ) {
-                        Text(
-                            text = strings.catalogCreateEmptyShortButton,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-            }
-        },
-        buttons = {
-            TextButton(onClick = onDismissRequest) {
-                Text(strings.closeButton)
-            }
-        }
-    )
-}
-
-@Composable
-private fun PackRow(
-    pack: RemoteGrammarPack,
-    isDownloading: Boolean,
-    onDownload: () -> Unit
-) {
-    val strings = resolveString { grammar }
-    val entry = pack.entry
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            when {
-                isDownloading -> Text(
-                    text = strings.catalogLoading,
-                    style = MaterialTheme.typography.labelMedium
-                )
-
-                pack.status == GrammarPackStatus.Downloaded -> Text(
-                    text = strings.catalogStatusDownloaded,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                else -> TextButton(onClick = onDownload) {
-                    Text(
-                        if (pack.status == GrammarPackStatus.UpdateAvailable) strings.catalogUpdateButton
-                        else strings.catalogDownloadButton
-                    )
-                }
-            }
-        }
-
-        if (entry.description.isNotBlank()) {
-            Text(
-                text = entry.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        val statusText = when (pack.status) {
-            GrammarPackStatus.NotDownloaded -> strings.catalogStatusNotDownloaded
-            GrammarPackStatus.Downloaded -> strings.catalogStatusDownloaded
-            GrammarPackStatus.UpdateAvailable -> strings.catalogStatusUpdateAvailable
-        }
-        Text(
-            text = listOf(strings.catalogPointCount(entry.pointCount), statusText)
-                .joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
     }
 }

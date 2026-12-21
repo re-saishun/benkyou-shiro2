@@ -72,7 +72,7 @@ private fun ScreenPreview(
                 deleteDecks = { },
                 navigateToDeckDetails = {},
                 navigateToDeckEdit = {},
-                startQuickPractice = { _, _, _ -> },
+                startQuickPractice = { _, _, _, _ -> },
                 navigateToDeckPicker = {}
             )
         }

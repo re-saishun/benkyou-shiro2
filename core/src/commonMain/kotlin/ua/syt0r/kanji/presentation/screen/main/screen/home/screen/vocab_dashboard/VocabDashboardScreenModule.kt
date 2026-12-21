@@ -15,10 +15,11 @@ val vocabDashboardScreenModule = module {
         VocabDashboardViewModel(
             viewModelScope = it.component1(),
             subscribeOnDashboardVocabDecksUseCase = get(),
-            mergeVocabDecksUseCase = get(),
             updateDecksOrderUseCase = get(),
             preferencesRepository = get(),
             vocabPracticeRepository = get(),
+            deckOrganizationRepository = get(),
+            studyPacksService = get(),
             analyticsManager = get()
         )
     }

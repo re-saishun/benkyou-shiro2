@@ -9,17 +9,26 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,18 +43,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.learn.LearnContentType
+import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.presentation.common.AppListItem
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
-import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.FlashcardPracticeAnswerButtonsRow
-import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.CreatorCreditOverlay
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswerButtonsContainer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeEarlyFinishDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeSummaryContainer
@@ -54,13 +65,13 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeTo
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeToolbarState
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.ReviewStep
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.GrammarPracticeScreenContract.ScreenState
-import ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar.data.GrammarReadMode
 
 @Composable
 fun GrammarPracticeScreenUI(
     state: State<ScreenState>,
-    onReveal: () -> Unit,
-    onGrade: (PracticeAnswer) -> Unit,
+    onDismissCreatorCredit: () -> Unit,
+    onPreviousRead: () -> Unit,
+    onNextRead: () -> Unit,
     onQuizOptionSelected: (Int) -> Unit,
     onTestOptionSelected: (Int) -> Unit,
     onRetryTestGeneration: () -> Unit,
@@ -88,6 +99,16 @@ fun GrammarPracticeScreenUI(
         )
     }
 
+    val currentState = state.value
+    if (currentState is ScreenState.CreatorCredit) {
+        CreatorCreditOverlay(
+            deckTitle = currentState.deckTitle,
+            creatorName = currentState.creatorName,
+            onContinue = onDismissCreatorCredit
+        )
+        return
+    }
+
     val toolbarState = derivedToolbarState(state)
 
     Scaffold(
@@ -105,19 +126,21 @@ fun GrammarPracticeScreenUI(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            when (val screenState = state.value) {
+            when (currentState) {
                 ScreenState.Loading -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
 
+                is ScreenState.CreatorCredit -> Unit
+
                 is ScreenState.GeneratingTest -> GeneratingTestContent(
-                    deckTitle = screenState.deckTitle
+                    deckTitle = currentState.deckTitle
                 )
 
                 is ScreenState.TestError -> TestErrorContent(
-                    message = screenState.message,
+                    message = currentState.message,
                     onRetry = onRetryTestGeneration,
                     onClose = navigateBack
                 )
@@ -125,16 +148,16 @@ fun GrammarPracticeScreenUI(
                 ScreenState.Empty -> EmptyContent(onCloseClick = navigateBack)
 
                 is ScreenState.Review -> ReviewContent(
-                    state = screenState,
-                    onReveal = onReveal,
-                    onGrade = onGrade,
+                    state = currentState,
+                    onPreviousRead = onPreviousRead,
+                    onNextRead = onNextRead,
                     onQuizOptionSelected = onQuizOptionSelected,
                     onTestOptionSelected = onTestOptionSelected,
                     onNext = onNext
                 )
 
                 is ScreenState.Summary -> SummaryContent(
-                    state = screenState,
+                    state = currentState,
                     onFinishClick = navigateBack
                 )
             }
@@ -245,8 +268,8 @@ private fun EmptyContent(onCloseClick: () -> Unit) {
 @Composable
 private fun ReviewContent(
     state: ScreenState.Review,
-    onReveal: () -> Unit,
-    onGrade: (PracticeAnswer) -> Unit,
+    onPreviousRead: () -> Unit,
+    onNextRead: () -> Unit,
     onQuizOptionSelected: (Int) -> Unit,
     onTestOptionSelected: (Int) -> Unit,
     onNext: () -> Unit
@@ -260,7 +283,7 @@ private fun ReviewContent(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .wrapContentSize(Alignment.TopCenter)
-                .widthIn(max = 520.dp)
+                .widthIn(max = 560.dp)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -270,18 +293,17 @@ private fun ReviewContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = buildString {
-                        append(resolveString(state.practiceType.titleResolver))
-                        if (state.readMode == GrammarReadMode.Notebook &&
-                            state.step is ReviewStep.Read
-                        ) {
-                            append(" · Notebook")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.outline
-                )
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text(
+                        text = "${state.contentType.label} · ${resolveString(state.practiceType.titleResolver)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
                 if (state.totalQuestions > 0 && state.questionNumber > 0) {
                     Text(
                         text = "${state.questionNumber} / ${state.totalQuestions}",
@@ -293,7 +315,10 @@ private fun ReviewContent(
             }
 
             when (val step = state.step) {
-                is ReviewStep.Read -> ReadBody(state.point, step.revealed)
+                is ReviewStep.Read -> ReadBody(
+                    point = state.point,
+                    contentType = state.contentType
+                )
 
                 ReviewStep.QuizQuestion -> state.activeQuiz?.let { quiz ->
                     QuizBody(
@@ -334,16 +359,13 @@ private fun ReviewContent(
 
         }
 
-        when (val step = state.step) {
-            is ReviewStep.Read -> {
-                val revealed = remember(step.revealed) { mutableStateOf(step.revealed) }
-                FlashcardPracticeAnswerButtonsRow(
-                    answers = state.answers,
-                    showAnswer = revealed,
-                    onRevealAnswerClick = onReveal,
-                    onAnswerClick = onGrade
-                )
-            }
+        when (state.step) {
+            is ReviewStep.Read -> ReadNavigationButtons(
+                canGoPrevious = state.canGoPrevious,
+                isLastItem = state.isLastReadItem,
+                onPrevious = onPreviousRead,
+                onNext = onNextRead
+            )
 
             is ReviewStep.QuizResult,
             is ReviewStep.TestResult -> NextButton(onNext)
@@ -356,15 +378,73 @@ private fun ReviewContent(
 }
 
 @Composable
+private fun ReadNavigationButtons(
+    canGoPrevious: Boolean,
+    isLastItem: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    PracticeAnswerButtonsContainer {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedButton(
+                onClick = onPrevious,
+                enabled = canGoPrevious,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("learn_read_previous_button"),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Previous",
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+            Button(
+                onClick = onNext,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("learn_read_next_button"),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    text = if (isLastItem) "Finish" else "Next",
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NextButton(onClick: () -> Unit) {
     PracticeAnswerButtonsContainer {
         Button(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 560.dp)
                 .padding(horizontal = 20.dp)
-                .padding(top = 4.dp),
+                .padding(top = 4.dp)
+                .heightIn(min = 48.dp),
             shape = MaterialTheme.shapes.medium
         ) {
             Text(
@@ -375,13 +455,15 @@ private fun NextButton(onClick: () -> Unit) {
     }
 }
 
-// region Read
+// region Read (Tailored Notebook Layouts)
 
 @Composable
 private fun ColumnScope.ReadBody(
     point: GrammarPointData,
-    revealed: Boolean
+    contentType: LearnContentType
 ) {
+    val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
+    val effectiveType = extras?.parsedType ?: contentType
 
     Text(
         text = point.title,
@@ -389,25 +471,188 @@ private fun ColumnScope.ReadBody(
         fontWeight = FontWeight.Bold
     )
 
-    if (!revealed) return
-
-    val strings = resolveString { grammar }
-
     HorizontalDivider()
 
-    LabeledSection(strings.practiceStructureLabel, point.structure)
-    LabeledSection(strings.practiceMeaningLabel, point.meaning)
-    if (point.nuance.isNotBlank()) {
-        LabeledSection(strings.practiceNuanceLabel, point.nuance)
-    }
+    when (effectiveType) {
+        LearnContentType.General -> {
+            val readContent = extras?.read.orEmpty().ifBlank { point.structure }
+            val clueContent = extras?.clue.orEmpty().ifBlank { point.meaning }
 
-    if (point.examples.isNotEmpty()) {
-        Text(
-            text = strings.practiceExamplesLabel,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        point.examples.forEach { ExampleCard(it) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Read",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = readContent.ifBlank { point.title },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+
+            if (clueContent.isNotBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Clue",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = clueContent,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
+        LearnContentType.Culture -> {
+            val situationText = extras?.situation.orEmpty().ifBlank { point.structure }
+            val dos = extras?.dos.orEmpty().filter { it.isNotBlank() }
+            val donts = extras?.donts.orEmpty().filter { it.isNotBlank() }
+            val noteText = extras?.note.orEmpty().ifBlank { point.meaning }
+            val strings = resolveString { grammar }
+
+            if (situationText.isNotBlank()) {
+                LabeledSection("Situation", situationText)
+            }
+
+            if (dos.isNotEmpty() || donts.isNotEmpty()) {
+                Text(
+                    text = "Do's & Don'ts",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (dos.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.extraColorScheme.success.copy(alpha = 0.1f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.extraColorScheme.success.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "DO",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.extraColorScheme.success
+                            )
+                            dos.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.extraColorScheme.success,
+                                        modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                    )
+                                    Text(
+                                        text = item,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (donts.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "DON'T",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            donts.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoNotDisturbOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                    )
+                                    Text(
+                                        text = item,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (noteText.isNotBlank()) {
+                LabeledSection("Note", noteText)
+            }
+
+            if (point.examples.isNotEmpty()) {
+                Text(
+                    text = strings.practiceExamplesLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                point.examples.forEach { ExampleCard(it) }
+            }
+        }
+
+        LearnContentType.Grammar -> {
+            val strings = resolveString { grammar }
+            LabeledSection(strings.practiceStructureLabel, point.structure)
+            LabeledSection(strings.practiceMeaningLabel, point.meaning)
+            val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance)
+            if (cleanNuance.isNotBlank()) {
+                LabeledSection(strings.practiceNuanceLabel, cleanNuance)
+            }
+
+            if (point.examples.isNotEmpty()) {
+                Text(
+                    text = strings.practiceExamplesLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                point.examples.forEach { ExampleCard(it) }
+            }
+        }
     }
 
 }

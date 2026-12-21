@@ -52,7 +52,10 @@ fun resolveDifferentVocabPrompt(
 @Serializable
 data class VocabPracticeScreenConfiguration(
     val cards: List<Card>,
-    val practiceType: ScreenVocabPracticeType
+    val practiceType: ScreenVocabPracticeType,
+    val deckTitle: String = "",
+    val creatorName: String = "",
+    val isShared: Boolean = false
 ) {
 
     @Serializable

@@ -27,6 +27,8 @@ fun DeckPickerScreen(
     DeckPickerScreenUI(
         state = viewModel.state.collectAsState(),
         packsCatalogState = viewModel.packsCatalogState.collectAsState(),
+        packSource = viewModel.packSource.collectAsState(),
+        onSelectPackSource = { viewModel.setPackSource(it) },
         onUpButtonClick = { mainNavigationState.navigateBack() },
         createEmpty = {
             val deckEditConfiguration = when (configuration) {

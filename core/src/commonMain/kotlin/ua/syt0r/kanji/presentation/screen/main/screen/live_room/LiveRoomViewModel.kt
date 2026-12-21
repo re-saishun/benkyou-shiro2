@@ -70,6 +70,17 @@ class LiveRoomViewModel(
     private var leaderboardEnteredAt: Instant? = null
     private var autoAdvancedLeaderboardKey: String? = null
 
+    private data class PendingRoomTransition(
+        val targetStatus: LiveRoomStatus,
+        val targetIndex: Int,
+        val expiresAtLocalMs: Long
+    )
+
+    private var pendingTransition: PendingRoomTransition? = null
+    private var stabilizedClockOffsetMs: Long? = null
+    private var lastFetchSequence: Long = 0L
+    private var latestAppliedFetchSequence: Long = 0L
+
     private var testSaveState: LiveRoomScreenContract.TestSaveState = LiveRoomScreenContract.TestSaveState.Idle
     private var sessionFinishedAtMillis: Long? = null
     private var checkedExistingSaveForRoom: Boolean = false
@@ -79,6 +90,10 @@ class LiveRoomViewModel(
         if (initializedRoomId == roomId) return
         initializedRoomId = roomId
         isHostFlag = isHost
+        pendingTransition = null
+        stabilizedClockOffsetMs = null
+        lastFetchSequence = 0L
+        latestAppliedFetchSequence = 0L
 
         viewModelScope.launch {
             val savedName = repository.getSavedDisplayName()
@@ -92,23 +107,7 @@ class LiveRoomViewModel(
         observerJob = viewModelScope.launch {
             try {
                 repository.observeRoomBundle(roomId).collect { bundle ->
-                    latestBundle = bundle
-                    if (isHostFlag) {
-                        if (!isTogglingHostParticipation) {
-                            hostParticipatesDraft = bundle.room.hostPlays
-                        }
-                        val remoteNick = bundle.myParticipant?.nickname
-                        if (!remoteNick.isNullOrBlank()) {
-                            if (!hostNicknameDirty) {
-                                hostNicknameDraft = remoteNick
-                            } else if (remoteNick == hostNicknameDraft.trim()) {
-                                hostNicknameDirty = false
-                            }
-                        }
-                    }
-                    resetQuestionInputsIfAdvanced(bundle)
-                    checkAutoAdvanceOnAllAnswered(bundle)
-                    publishActiveState()
+                    applyIncomingBundle(bundle, fetchSequence = ++lastFetchSequence)
                 }
             } catch (t: Throwable) {
                 if (latestBundle == null) {
@@ -138,6 +137,105 @@ class LiveRoomViewModel(
                 }
             }
         }
+    }
+
+    private fun statusOrder(status: LiveRoomStatus): Int = when (status) {
+        LiveRoomStatus.Waiting -> 0
+        LiveRoomStatus.Playing -> 1
+        LiveRoomStatus.Leaderboard -> 2
+        LiveRoomStatus.Finished -> 3
+    }
+
+    private fun applyIncomingBundle(bundle: LiveRoomBundle, fetchSequence: Long) {
+        if (fetchSequence < latestAppliedFetchSequence) return
+        val current = latestBundle
+        val nowLocalMs = Clock.System.now().toEpochMilliseconds()
+
+        val incomingStatus = bundle.room.parsedStatus
+        val incomingIndex = bundle.room.currentIndex
+
+        // Update stabilized clock offset smoothly to prevent 1-second HTTP Date swings
+        val rawOffset = bundle.serverClockOffsetMs
+        val existingOffset = stabilizedClockOffsetMs
+        stabilizedClockOffsetMs = when {
+            existingOffset == null -> rawOffset
+            kotlin.math.abs(rawOffset - existingOffset) > 8_000L -> rawOffset
+            else -> ((existingOffset * 4L) + rawOffset) / 5L
+        }
+
+        val pending = pendingTransition
+        if (pending != null) {
+            val reached = incomingIndex > pending.targetIndex ||
+                (incomingIndex == pending.targetIndex && statusOrder(incomingStatus) >= statusOrder(pending.targetStatus)) ||
+                incomingStatus == LiveRoomStatus.Finished
+            if (reached) {
+                pendingTransition = null
+            } else if (nowLocalMs < pending.expiresAtLocalMs) {
+                // Ignore stale snapshot predating our committed host transition
+                return
+            } else {
+                pendingTransition = null
+            }
+        }
+
+        if (current != null && current.room.id == bundle.room.id) {
+            val currentStatus = current.room.parsedStatus
+            val currentIndex = current.room.currentIndex
+            // Never allow backwards jumps in room phase or question index
+            val finishedRegressed = currentStatus == LiveRoomStatus.Finished && incomingStatus != LiveRoomStatus.Finished
+            val indexRegressed = currentStatus != LiveRoomStatus.Waiting && incomingStatus != LiveRoomStatus.Waiting &&
+                incomingIndex < currentIndex
+            val phaseRegressedAtSameIndex = incomingIndex == currentIndex &&
+                currentStatus == LiveRoomStatus.Leaderboard && incomingStatus == LiveRoomStatus.Playing
+            if (finishedRegressed || indexRegressed || phaseRegressedAtSameIndex) {
+                return
+            }
+        }
+
+        latestAppliedFetchSequence = fetchSequence
+
+        // Preserve any optimistic answer for local participant not yet reflected by server
+        val mergedAnswers = if (current != null && current.room.id == bundle.room.id) {
+            val myId = bundle.myParticipant?.id ?: current.myParticipant?.id
+            val localOptimistic = if (myId != null) {
+                current.answers.filter { opt ->
+                    opt.participantId == myId &&
+                        opt.id.startsWith("optimistic-") &&
+                        opt.questionIndex == bundle.room.currentIndex &&
+                        bundle.answers.none { srv ->
+                            srv.participantId == opt.participantId && srv.questionIndex == opt.questionIndex
+                        }
+                }
+            } else {
+                emptyList()
+            }
+            if (localOptimistic.isEmpty()) bundle.answers else bundle.answers + localOptimistic
+        } else {
+            bundle.answers
+        }
+
+        val acceptedBundle = bundle.copy(
+            answers = mergedAnswers,
+            serverClockOffsetMs = stabilizedClockOffsetMs ?: rawOffset
+        )
+        latestBundle = acceptedBundle
+
+        if (isHostFlag) {
+            if (!isTogglingHostParticipation) {
+                hostParticipatesDraft = acceptedBundle.room.hostPlays
+            }
+            val remoteNick = acceptedBundle.myParticipant?.nickname
+            if (!remoteNick.isNullOrBlank()) {
+                if (!hostNicknameDirty) {
+                    hostNicknameDraft = remoteNick
+                } else if (remoteNick == hostNicknameDraft.trim()) {
+                    hostNicknameDirty = false
+                }
+            }
+        }
+        resetQuestionInputsIfAdvanced(acceptedBundle)
+        checkAutoAdvanceOnAllAnswered(acceptedBundle)
+        publishActiveState()
     }
 
     private fun resetQuestionInputsIfAdvanced(bundle: LiveRoomBundle) {
@@ -188,7 +286,7 @@ class LiveRoomViewModel(
     }
 
     private fun checkAutoAdvanceOnAllAnswered(bundle: LiveRoomBundle) {
-        if (!isHostFlag || isBusy) return
+        if (!isHostFlag || isBusy || pendingTransition != null) return
         val room = bundle.room
         if (room.parsedStatus != LiveRoomStatus.Playing) return
         if (room.parsedSubMode == LiveSubMode.Flashcard) return
@@ -208,10 +306,18 @@ class LiveRoomViewModel(
         autoAdvancePlayingJob = viewModelScope.launch {
             delay(ALL_ANSWERED_DELAY_MS)
             val current = latestBundle ?: return@launch
+            val currentAnsweredIds = current.answers
+                .asSequence()
+                .filter { it.questionIndex == room.currentIndex }
+                .map { it.participantId }
+                .toSet()
             if (current.room.id == room.id &&
                 current.room.currentIndex == room.currentIndex &&
                 current.room.parsedStatus == LiveRoomStatus.Playing &&
+                current.participants.isNotEmpty() &&
+                current.participants.all { it.id in currentAnsweredIds } &&
                 !isBusy &&
+                pendingTransition == null &&
                 autoAdvancedPlayingKey != key
             ) {
                 autoAdvancedPlayingKey = key
@@ -311,7 +417,7 @@ class LiveRoomViewModel(
     }
 
     private fun effectiveNow(): Instant {
-        val offsetMs = latestBundle?.serverClockOffsetMs ?: 0L
+        val offsetMs = stabilizedClockOffsetMs ?: latestBundle?.serverClockOffsetMs ?: 0L
         return Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds() - offsetMs)
     }
 
@@ -390,11 +496,25 @@ class LiveRoomViewModel(
         }
         isBusy = true
         actionError = null
+        pendingTransition = PendingRoomTransition(
+            targetStatus = LiveRoomStatus.Playing,
+            targetIndex = 0,
+            expiresAtLocalMs = Clock.System.now().toEpochMilliseconds() + TRANSITION_LOCK_MS
+        )
         publishActiveState()
         viewModelScope.launch {
             repository.advanceRoom(bundle.room.id, LiveRoomStatus.Playing, 0)
-                .onSuccess { refreshOnce(bundle.room.id) }
-                .onFailure { actionError = it.message }
+                .onSuccess { updatedRoom ->
+                    latestBundle?.let { cur ->
+                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                        resetQuestionInputsIfAdvanced(latestBundle!!)
+                    }
+                    refreshOnce(bundle.room.id)
+                }
+                .onFailure {
+                    pendingTransition = null
+                    actionError = it.message
+                }
             isBusy = false
             publishActiveState()
         }
@@ -625,10 +745,16 @@ class LiveRoomViewModel(
     override fun advanceToLeaderboard() {
         val bundle = latestBundle ?: return
         val room = bundle.room
+        if (room.parsedStatus != LiveRoomStatus.Playing) return
         autoAdvancePlayingJob?.cancel()
         autoAdvancePlayingJob = null
         autoAdvancedPlayingKey = "${room.id}:${room.currentIndex}"
         val previousBundle = bundle
+        pendingTransition = PendingRoomTransition(
+            targetStatus = LiveRoomStatus.Leaderboard,
+            targetIndex = room.currentIndex,
+            expiresAtLocalMs = Clock.System.now().toEpochMilliseconds() + TRANSITION_LOCK_MS
+        )
         latestBundle = bundle.copy(
             room = room.copy(
                 status = LiveRoomStatus.Leaderboard.apiValue,
@@ -641,12 +767,15 @@ class LiveRoomViewModel(
             repository.advanceRoom(room.id, LiveRoomStatus.Leaderboard, room.currentIndex)
                 .onSuccess { updatedRoom ->
                     latestBundle?.let { cur ->
-                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
-                        publishActiveState()
+                        if (cur.room.currentIndex == updatedRoom.currentIndex) {
+                            latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                            publishActiveState()
+                        }
                     }
-                    launch { refreshOnce(room.id); publishActiveState() }
+                    launch { refreshOnce(room.id) }
                 }
                 .onFailure {
+                    pendingTransition = null
                     latestBundle = previousBundle
                     resetQuestionInputsIfAdvanced(previousBundle)
                     actionError = it.message
@@ -658,6 +787,7 @@ class LiveRoomViewModel(
     override fun advanceToNextQuestion() {
         val bundle = latestBundle ?: return
         val room = bundle.room
+        if (room.parsedStatus != LiveRoomStatus.Leaderboard && room.parsedStatus != LiveRoomStatus.Playing) return
         autoAdvancePlayingJob?.cancel()
         autoAdvancePlayingJob = null
         autoAdvancedLeaderboardKey = "${room.id}:${room.currentIndex}:lb"
@@ -668,6 +798,11 @@ class LiveRoomViewModel(
             LiveRoomStatus.Playing
         }
         val previousBundle = bundle
+        pendingTransition = PendingRoomTransition(
+            targetStatus = nextStatus,
+            targetIndex = nextIndex,
+            expiresAtLocalMs = Clock.System.now().toEpochMilliseconds() + TRANSITION_LOCK_MS
+        )
         latestBundle = bundle.copy(
             room = room.copy(
                 status = nextStatus.apiValue,
@@ -682,13 +817,16 @@ class LiveRoomViewModel(
             repository.advanceRoom(room.id, nextStatus, nextIndex)
                 .onSuccess { updatedRoom ->
                     latestBundle?.let { cur ->
-                        latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
-                        resetQuestionInputsIfAdvanced(latestBundle!!)
-                        publishActiveState()
+                        if (updatedRoom.currentIndex >= cur.room.currentIndex) {
+                            latestBundle = cur.copy(room = updatedRoom.copy(questions = cur.room.questions))
+                            resetQuestionInputsIfAdvanced(latestBundle!!)
+                            publishActiveState()
+                        }
                     }
-                    launch { refreshOnce(room.id); publishActiveState() }
+                    launch { refreshOnce(room.id) }
                 }
                 .onFailure {
+                    pendingTransition = null
                     latestBundle = previousBundle
                     resetQuestionInputsIfAdvanced(previousBundle)
                     actionError = it.message
@@ -702,11 +840,19 @@ class LiveRoomViewModel(
         autoAdvancePlayingJob?.cancel()
         autoAdvancePlayingJob = null
         isBusy = true
+        pendingTransition = PendingRoomTransition(
+            targetStatus = LiveRoomStatus.Finished,
+            targetIndex = room.currentIndex,
+            expiresAtLocalMs = Clock.System.now().toEpochMilliseconds() + TRANSITION_LOCK_MS
+        )
         publishActiveState()
         viewModelScope.launch {
             repository.advanceRoom(room.id, LiveRoomStatus.Finished, room.currentIndex)
                 .onSuccess { refreshOnce(room.id) }
-                .onFailure { actionError = it.message }
+                .onFailure {
+                    pendingTransition = null
+                    actionError = it.message
+                }
             isBusy = false
             publishActiveState()
         }
@@ -808,16 +954,16 @@ class LiveRoomViewModel(
     }
 
     private suspend fun refreshOnce(roomId: String) {
+        val seq = ++lastFetchSequence
         repository.fetchRoomBundle(roomId).onSuccess { bundle ->
-            latestBundle = bundle
-            resetQuestionInputsIfAdvanced(bundle)
-            checkAutoAdvanceOnAllAnswered(bundle)
+            applyIncomingBundle(bundle, fetchSequence = seq)
         }
     }
 
     companion object {
-        private const val ALL_ANSWERED_DELAY_MS = 450L
+        private const val ALL_ANSWERED_DELAY_MS = 1100L
         private const val LEADERBOARD_AUTO_ADVANCE_SECONDS = 6
+        private const val TRANSITION_LOCK_MS = 4500L
     }
 
 }

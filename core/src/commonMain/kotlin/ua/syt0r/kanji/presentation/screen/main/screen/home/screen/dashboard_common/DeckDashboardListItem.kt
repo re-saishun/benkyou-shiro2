@@ -27,9 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReadMore
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -84,6 +87,9 @@ fun <T> DeckDashboardListItem(
     studyProgress: DeckStudyProgress<T>,
     onDetailsClick: () -> Unit,
     onEditClick: () -> Unit,
+    isArchived: Boolean = false,
+    onArchiveClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
     navigateToPractice: (List<T>) -> Unit
 ) {
 
@@ -111,6 +117,9 @@ fun <T> DeckDashboardListItem(
                 elapsedSinceLastReview = elapsedSinceLastReview,
                 onDetailsClick = onDetailsClick,
                 onEditClick = onEditClick,
+                isArchived = isArchived,
+                onArchiveClick = onArchiveClick,
+                onShareClick = onShareClick,
                 indicatorContent = {
                     PendingReviewsCountIndicator(
                         showNewIndicator = showNewIndicator,
@@ -143,6 +152,9 @@ fun RowScope.DeckDashboardListItemHeader(
     elapsedSinceLastReview: Duration?,
     onDetailsClick: () -> Unit,
     onEditClick: () -> Unit,
+    isArchived: Boolean = false,
+    onArchiveClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
     indicatorContent: @Composable RowScope.() -> Unit
 ) {
 
@@ -196,7 +208,10 @@ fun RowScope.DeckDashboardListItemHeader(
         ) {
 
             AppDropdownMenuItem(
-                onClick = onDetailsClick,
+                onClick = {
+                    showDropdown = false
+                    onDetailsClick()
+                },
                 content = {
                     Icon(Icons.AutoMirrored.Filled.ReadMore, null)
                     Text(stringResource(Res.string.common_dashboard_deck_details))
@@ -204,12 +219,44 @@ fun RowScope.DeckDashboardListItemHeader(
             )
 
             AppDropdownMenuItem(
-                onClick = onEditClick,
+                onClick = {
+                    showDropdown = false
+                    onEditClick()
+                },
                 content = {
                     Icon(Icons.Default.Edit, null)
                     Text(stringResource(Res.string.common_dashboard_deck_edit))
                 }
             )
+
+            if (onShareClick != null) {
+                AppDropdownMenuItem(
+                    onClick = {
+                        showDropdown = false
+                        onShareClick()
+                    },
+                    content = {
+                        Icon(Icons.Default.Share, null)
+                        Text("Share")
+                    }
+                )
+            }
+
+            if (onArchiveClick != null) {
+                AppDropdownMenuItem(
+                    onClick = {
+                        showDropdown = false
+                        onArchiveClick()
+                    },
+                    content = {
+                        Icon(
+                            imageVector = if (isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                            contentDescription = null
+                        )
+                        Text(if (isArchived) "Unarchive" else "Archive")
+                    }
+                )
+            }
 
         }
 

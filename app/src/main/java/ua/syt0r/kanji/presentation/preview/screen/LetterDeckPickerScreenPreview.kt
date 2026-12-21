@@ -29,6 +29,8 @@ private fun ScreenPreview(
         DeckPickerScreenUI(
             state = rememberUpdatedState(screenState),
             packsCatalogState = rememberUpdatedState(PacksCatalogState.Idle),
+            packSource = rememberUpdatedState(ua.syt0r.kanji.core.learn.PackSourceTab.General),
+            onSelectPackSource = {},
             onUpButtonClick = {},
             createEmpty = {},
             onLetterDeckClick = { _, _ -> },

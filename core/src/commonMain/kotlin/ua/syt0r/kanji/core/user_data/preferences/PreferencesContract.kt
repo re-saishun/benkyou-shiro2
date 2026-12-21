@@ -79,6 +79,7 @@ interface PreferencesContract {
         val speakPracticeDate: SuspendedProperty<String>
 
         val userDisplayName: SuspendedProperty<String>
+        val deckOrganizationJson: SuspendedProperty<String>
     }
 
     interface PracticePreferences {

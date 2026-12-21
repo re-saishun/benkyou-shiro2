@@ -88,12 +88,31 @@ class DefaultLiveQuestionBuilder(
             CharacterClassification.JLPT(5).dbValue,
             CharacterClassification.JLPT(4).dbValue
         )
+        val cachedFallbackKanji = if (config.subMode == LiveSubMode.Reading || config.subMode == LiveSubMode.Picker) {
+            fallbackKanjiPool.flatMap { appDataRepository.getKanjiForClassification(it) }.distinct()
+        } else {
+            emptyList()
+        }
+        val kanjiPromptCache = mutableMapOf<Pair<String, LiveLetterPromptMode>, String?>()
+        var cachedRawFallbackReadings: List<String>? = null
+
+        suspend fun getCachedFallbackReadings(): List<String> {
+            return cachedRawFallbackReadings ?: buildList {
+                addAll(appDataRepository.getCharacterReadingsOfLength(1, 20))
+                addAll(appDataRepository.getCharacterReadingsOfLength(2, 20))
+                addAll(allHiraganaReadings.keys.map { it.toString() })
+            }.also { cachedRawFallbackReadings = it }
+        }
 
         val questions = mutableListOf<LiveQuestion>()
         for (character in rawChars) {
             if (questions.size >= config.questionCount) break
             val isKana = character.first().isKana()
-            val strokes = appDataRepository.getStrokes(character)
+            val strokes = if (config.subMode == LiveSubMode.Writing) {
+                appDataRepository.getStrokes(character)
+            } else {
+                emptyList()
+            }
 
             if (config.subMode == LiveSubMode.Writing && strokes.isEmpty()) {
                 continue
@@ -297,7 +316,9 @@ class DefaultLiveQuestionBuilder(
                             preferKun = preferKun,
                             allValidReadings = allValidReadings,
                             poolChars = baseChars,
-                            fallbackClassifications = fallbackKanjiPool
+                            fallbackKanjiPool = cachedFallbackKanji,
+                            kanjiPromptCache = kanjiPromptCache,
+                            getFallbackReadings = ::getCachedFallbackReadings
                         )
                         val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
                         val showExtraMeaning = (config.showMeaning ||
@@ -400,19 +421,25 @@ class DefaultLiveQuestionBuilder(
         preferKun: Boolean,
         allValidReadings: Set<String>,
         poolChars: List<String>,
-        fallbackClassifications: List<String>
+        fallbackKanjiPool: List<String>,
+        kanjiPromptCache: MutableMap<Pair<String, LiveLetterPromptMode>, String?>,
+        getFallbackReadings: suspend () -> List<String>
     ): List<String> {
         val allValidRomaji = allValidReadings.map { it.kanaToRomaji().trim().lowercase() }.toSet()
         val distractors = linkedSetOf<String>()
 
         val sameDeckKanji = poolChars.filter { it != targetChar && !it.first().isKana() }.shuffled()
-        val fallbackKanji = fallbackClassifications
-            .flatMap { appDataRepository.getKanjiForClassification(it) }
-            .filter { it != targetChar }
-            .shuffled()
+        val fallbackKanji = fallbackKanjiPool.filter { it != targetChar }.shuffled()
 
         for (candidateChar in (sameDeckKanji + fallbackKanji).distinct().take(48)) {
-            val candidateVal = resolveKanjiPromptValue(candidateChar, answerMode) ?: continue
+            val cacheKey = candidateChar to answerMode
+            val candidateVal = if (kanjiPromptCache.containsKey(cacheKey)) {
+                kanjiPromptCache[cacheKey]
+            } else {
+                resolveKanjiPromptValue(candidateChar, answerMode).also {
+                    kanjiPromptCache[cacheKey] = it
+                }
+            } ?: continue
             val conflict = when (answerMode) {
                 LiveLetterPromptMode.Reading -> candidateVal in allValidReadings || candidateVal == correctAnswer
                 LiveLetterPromptMode.Romaji -> candidateVal.lowercase() in allValidRomaji ||
@@ -427,11 +454,7 @@ class DefaultLiveQuestionBuilder(
         }
 
         if (answerMode == LiveLetterPromptMode.Reading || answerMode == LiveLetterPromptMode.Romaji) {
-            val rawReadings = buildList {
-                addAll(appDataRepository.getCharacterReadingsOfLength(1, 20))
-                addAll(appDataRepository.getCharacterReadingsOfLength(2, 20))
-                addAll(allHiraganaReadings.keys.map { it.toString() })
-            }.shuffled()
+            val rawReadings = getFallbackReadings().shuffled()
 
             for (raw in rawReadings) {
                 val adjusted = if (!preferKun) {
@@ -492,7 +515,13 @@ class DefaultLiveQuestionBuilder(
 
         if (cardIds.isEmpty()) return emptyList()
 
-        val resolvedCards = cardIds.map { vocabCardResolver.resolveUserCard(it) }
+        // Sample only enough cards to fulfill questions + distractor pool for fast setup on large decks
+        val sampleMultiplier = if (config.subMode == LiveSubMode.Writing) 3 else 2
+        val targetSampleSize = maxOf(config.questionCount * sampleMultiplier, 28)
+        val sampledIds = cardIds.take(targetSampleSize)
+        val resolvedCards = sampledIds.map { vocabCardResolver.resolveUserCard(it) }
+        val extraCardsQueue = cardIds.drop(targetSampleSize).iterator()
+
         val poolWords = resolvedCards
             .map { it.kanjiReading?.takeIf { k -> k.isNotBlank() } ?: it.effectiveKanaReading() }
             .filter { it.isNotBlank() }
@@ -504,6 +533,21 @@ class DefaultLiveQuestionBuilder(
             .filter { it.isNotBlank() }
             .distinct()
 
+        var cachedN5Words: List<ua.syt0r.kanji.core.app_data.ImportDeckWord>? = null
+        val cachedReadingsByLength = mutableMapOf<Int, List<String>>()
+        val strokeCache = mutableMapOf<String, List<String>>()
+
+        suspend fun getCachedN5Words(): List<ua.syt0r.kanji.core.app_data.ImportDeckWord> {
+            return cachedN5Words ?: appDataRepository.getImportDeckWords("n5").also { cachedN5Words = it }
+        }
+
+        suspend fun getCachedReadingsOfLength(len: Int): List<String> {
+            val safeLen = len.coerceAtLeast(1)
+            return cachedReadingsByLength.getOrPut(safeLen) {
+                appDataRepository.getCharacterReadingsOfLength(safeLen, 20)
+            }
+        }
+
         val qMode = config.vocabPromptMode
         val aMode = if (config.vocabAnswerMode == qMode) {
             LiveVocabPromptMode.entries.first { it != qMode }
@@ -512,8 +556,17 @@ class DefaultLiveQuestionBuilder(
         }
 
         val questions = mutableListOf<LiveQuestion>()
-        for (card in resolvedCards) {
-            if (questions.size >= config.questionCount) break
+        var cardIndex = 0
+        val mutableCards = resolvedCards.toMutableList()
+        while (questions.size < config.questionCount && (cardIndex < mutableCards.size || extraCardsQueue.hasNext())) {
+            val card = if (cardIndex < mutableCards.size) {
+                mutableCards[cardIndex++]
+            } else {
+                val resolved = vocabCardResolver.resolveUserCard(extraCardsQueue.next())
+                mutableCards.add(resolved)
+                cardIndex++
+                resolved
+            }
             val kana = card.effectiveKanaReading()
             val romaji = card.effectiveRomaji()
             val displayWord = card.kanjiReading?.takeIf { it.isNotBlank() } ?: kana
@@ -535,7 +588,7 @@ class DefaultLiveQuestionBuilder(
                     val writingChars = mutableListOf<LiveWritingChar>()
                     for (ch in targetLetters) {
                         val chStr = ch.toString()
-                        val strokes = appDataRepository.getStrokes(chStr)
+                        val strokes = strokeCache.getOrPut(chStr) { appDataRepository.getStrokes(chStr) }
                         if (strokes.isNotEmpty()) {
                             writingChars.add(
                                 LiveWritingChar(
@@ -610,10 +663,10 @@ class DefaultLiveQuestionBuilder(
                     if (prompt.isBlank() || correct.isBlank()) continue
 
                     val distractors = when (aMode) {
-                        LiveVocabPromptMode.Word -> buildWordDistractors(correct, poolWords)
-                        LiveVocabPromptMode.Kana -> buildKanaDistractors(correct, poolKana)
-                        LiveVocabPromptMode.Romaji -> buildRomajiDistractors(correct, poolRomaji)
-                        LiveVocabPromptMode.Meaning -> buildMeaningDistractors(correct, poolMeanings)
+                        LiveVocabPromptMode.Word -> buildWordDistractors(correct, poolWords, ::getCachedN5Words)
+                        LiveVocabPromptMode.Kana -> buildKanaDistractors(correct, poolKana, ::getCachedReadingsOfLength)
+                        LiveVocabPromptMode.Romaji -> buildRomajiDistractors(correct, poolRomaji, ::getCachedReadingsOfLength)
+                        LiveVocabPromptMode.Meaning -> buildMeaningDistractors(correct, poolMeanings, ::getCachedN5Words)
                     }
                     val options = (listOf(correct) + distractors).distinct().take(CHOICE_COUNT).shuffled()
                     val secondary = if (config.showMeaning &&
@@ -689,13 +742,17 @@ class DefaultLiveQuestionBuilder(
         }
     }
 
-    private suspend fun buildWordDistractors(correct: String, pool: List<String>): List<String> {
+    private suspend fun buildWordDistractors(
+        correct: String,
+        pool: List<String>,
+        getFallbackWords: suspend () -> List<ua.syt0r.kanji.core.app_data.ImportDeckWord>
+    ): List<String> {
         val result = linkedSetOf<String>()
         pool.filter { it != correct && it.isNotBlank() }.shuffled().forEach {
             if (result.size < CHOICE_COUNT - 1) result.add(it)
         }
         if (result.size < CHOICE_COUNT - 1) {
-            appDataRepository.getImportDeckWords("n5").shuffled().forEach { word ->
+            getFallbackWords().shuffled().forEach { word ->
                 val candidate = word.kanji?.takeIf { it.isNotBlank() } ?: word.kana
                 if (candidate.isNotBlank() && candidate != correct) {
                     if (result.size < CHOICE_COUNT - 1) result.add(candidate)
@@ -705,14 +762,17 @@ class DefaultLiveQuestionBuilder(
         return result.toList()
     }
 
-    private suspend fun buildKanaDistractors(correct: String, pool: List<String>): List<String> {
+    private suspend fun buildKanaDistractors(
+        correct: String,
+        pool: List<String>,
+        getReadingsOfLength: suspend (Int) -> List<String>
+    ): List<String> {
         val result = linkedSetOf<String>()
         pool.filter { it != correct && it.isNotBlank() }.shuffled().forEach {
             if (result.size < CHOICE_COUNT - 1) result.add(it)
         }
         if (result.size < CHOICE_COUNT - 1) {
-            val len = correct.length.coerceAtLeast(1)
-            appDataRepository.getCharacterReadingsOfLength(len, 16)
+            getReadingsOfLength(correct.length)
                 .filter { it != correct && it.isNotBlank() }
                 .shuffled()
                 .forEach { if (result.size < CHOICE_COUNT - 1) result.add(it) }
@@ -720,13 +780,17 @@ class DefaultLiveQuestionBuilder(
         return result.toList()
     }
 
-    private suspend fun buildRomajiDistractors(correct: String, pool: List<String>): List<String> {
+    private suspend fun buildRomajiDistractors(
+        correct: String,
+        pool: List<String>,
+        getReadingsOfLength: suspend (Int) -> List<String>
+    ): List<String> {
         val result = linkedSetOf<String>()
         pool.filter { !it.equals(correct, ignoreCase = true) && it.isNotBlank() }.shuffled().forEach {
             if (result.size < CHOICE_COUNT - 1) result.add(it)
         }
         if (result.size < CHOICE_COUNT - 1) {
-            appDataRepository.getCharacterReadingsOfLength(2, 16)
+            getReadingsOfLength(2)
                 .map { it.kanaToRomaji().trim() }
                 .filter { it.isNotBlank() && !it.equals(correct, ignoreCase = true) }
                 .shuffled()
@@ -735,13 +799,17 @@ class DefaultLiveQuestionBuilder(
         return result.toList()
     }
 
-    private suspend fun buildMeaningDistractors(correct: String, pool: List<String>): List<String> {
+    private suspend fun buildMeaningDistractors(
+        correct: String,
+        pool: List<String>,
+        getFallbackWords: suspend () -> List<ua.syt0r.kanji.core.app_data.ImportDeckWord>
+    ): List<String> {
         val result = linkedSetOf<String>()
         pool.filter { !it.equals(correct, ignoreCase = true) && it.isNotBlank() }.shuffled().forEach {
             if (result.size < CHOICE_COUNT - 1) result.add(it)
         }
         if (result.size < CHOICE_COUNT - 1) {
-            appDataRepository.getImportDeckWords("n5").shuffled().forEach { word ->
+            getFallbackWords().shuffled().forEach { word ->
                 val short = word.meaning?.let { extractShortChoiceMeaning(it) } ?: return@forEach
                 if (short.isNotBlank() && !short.equals(correct, ignoreCase = true)) {
                     if (result.size < CHOICE_COUNT - 1) result.add(short)

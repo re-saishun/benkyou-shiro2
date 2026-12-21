@@ -6,9 +6,11 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ua.syt0r.kanji.core.learn.PackSourceTab
 import ua.syt0r.kanji.core.packs.RemoteStudyPack
 import ua.syt0r.kanji.core.packs.StudyPackCategory
 import ua.syt0r.kanji.core.packs.StudyPacksService
@@ -29,6 +31,9 @@ class DeckPickerViewModel(
     private val _packsCatalogState = MutableStateFlow<PacksCatalogState>(PacksCatalogState.Idle)
     override val packsCatalogState: StateFlow<PacksCatalogState> = _packsCatalogState
 
+    private val _packSource = MutableStateFlow(PackSourceTab.General)
+    override val packSource: StateFlow<PackSourceTab> = _packSource.asStateFlow()
+
     private lateinit var configuration: DeckPickerScreenConfiguration
     private var packsJob: Job? = null
 
@@ -43,14 +48,25 @@ class DeckPickerViewModel(
         }
     }
 
+    override fun setPackSource(source: PackSourceTab) {
+        if (_packSource.value == source) return
+        _packSource.value = source
+        loadPacksCatalog(forceRefresh = false)
+    }
+
     override fun loadPacksCatalog(forceRefresh: Boolean) {
         if (!::configuration.isInitialized) return
         val category = configuration.toStudyPackCategory()
+        val source = _packSource.value
         packsJob?.cancel()
         packsJob = viewModelScope.launch {
             _packsCatalogState.value = PacksCatalogState.Loading
             withContext(Dispatchers.IO) {
-                studyPacksService.fetchCatalog(category = category, forceRefresh = forceRefresh)
+                studyPacksService.fetchCatalog(
+                    category = category,
+                    forceRefresh = forceRefresh,
+                    source = source
+                )
             }
                 .onSuccess { packs ->
                     _packsCatalogState.value = PacksCatalogState.Loaded(packs = packs)
@@ -73,13 +89,18 @@ class DeckPickerViewModel(
         )
 
         val category = configuration.toStudyPackCategory()
+        val source = _packSource.value
         viewModelScope.launch {
             val downloadResult = withContext(Dispatchers.IO) {
                 studyPacksService.downloadPack(category = category, pack = pack)
             }
             if (downloadResult.isSuccess) {
                 val refreshed = withContext(Dispatchers.IO) {
-                    studyPacksService.fetchCatalog(category = category, forceRefresh = false)
+                    studyPacksService.fetchCatalog(
+                        category = category,
+                        forceRefresh = false,
+                        source = source
+                    )
                 }
                 _packsCatalogState.update { state ->
                     if (state !is PacksCatalogState.Loaded) return@update state

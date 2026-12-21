@@ -20,8 +20,9 @@ fun GrammarPracticeScreen(
 
     GrammarPracticeScreenUI(
         state = viewModel.state.collectAsState(),
-        onReveal = { viewModel.reveal() },
-        onGrade = { viewModel.submitGrade(it) },
+        onDismissCreatorCredit = { viewModel.dismissCreatorCredit() },
+        onPreviousRead = { viewModel.previousReadItem() },
+        onNextRead = { viewModel.nextReadItem() },
         onQuizOptionSelected = { viewModel.selectQuizOption(it) },
         onTestOptionSelected = { viewModel.selectTestOption(it) },
         onRetryTestGeneration = { viewModel.retryTestGeneration() },

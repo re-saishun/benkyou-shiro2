@@ -73,6 +73,7 @@ fun Module.applySrsDefinitions() {
         DefaultGrammarCatalogService(
             networkClients = get(),
             repository = get(),
+            deckOrganizationRepository = get(),
             supabaseService = get(),
             secureStorage = get()
         )
@@ -83,6 +84,7 @@ fun Module.applySrsDefinitions() {
             networkClients = get(),
             letterPracticeRepository = get(),
             vocabPracticeRepository = get(),
+            deckOrganizationRepository = get(),
             supabaseService = get(),
             secureStorage = get()
         )

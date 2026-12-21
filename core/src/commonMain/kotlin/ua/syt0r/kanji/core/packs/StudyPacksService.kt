@@ -2,7 +2,11 @@ package ua.syt0r.kanji.core.packs
 
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
@@ -12,13 +16,22 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.deck_organization.DeckExtraMetadata
+import ua.syt0r.kanji.core.deck_organization.DeckOrganizationRepository
+import ua.syt0r.kanji.core.deck_organization.DeckScope
+import ua.syt0r.kanji.core.learn.PackSourceTab
+import ua.syt0r.kanji.core.learn.SharedStudyAccordionDto
+import ua.syt0r.kanji.core.learn.SharedStudyCardDeckDto
+import ua.syt0r.kanji.core.learn.SharedVocabCardDto
 import ua.syt0r.kanji.core.logger.Logger
 import ua.syt0r.kanji.core.security.SecureStorage
 import ua.syt0r.kanji.core.supabase.SupabaseService
@@ -29,17 +42,20 @@ import ua.syt0r.kanji.core.user_data.database.VocabPracticeRepository
 enum class StudyPackCategory(
     val queryParam: String,
     val cacheKey: String,
-    val installedMetaKey: String
+    val installedMetaKey: String,
+    val deckScope: String
 ) {
     Letters(
         queryParam = "letters",
-        cacheKey = "letters_catalog_v1",
-        installedMetaKey = "letters_installed_packs_v1"
+        cacheKey = "letters_catalog_v2",
+        installedMetaKey = "letters_installed_packs_v1",
+        deckScope = DeckScope.LETTERS
     ),
     Vocab(
         queryParam = "vocab",
-        cacheKey = "vocab_catalog_v1",
-        installedMetaKey = "vocab_installed_packs_v1"
+        cacheKey = "vocab_catalog_v2",
+        installedMetaKey = "vocab_installed_packs_v1",
+        deckScope = DeckScope.VOCAB
     )
 }
 
@@ -51,7 +67,10 @@ data class StudyPackCatalogEntry(
     val description: String = "",
     val version: Int = 1,
     val url: String,
-    val itemCount: Int = 0
+    val itemCount: Int = 0,
+    val creator: String = "",
+    val isShared: Boolean = false,
+    val isGroup: Boolean = false
 )
 
 @Serializable
@@ -68,25 +87,52 @@ enum class StudyPackStatus {
 
 data class RemoteStudyPack(
     val entry: StudyPackCatalogEntry,
-    val status: StudyPackStatus
+    val status: StudyPackStatus,
+    val source: PackSourceTab = PackSourceTab.General
 )
 
 interface StudyPacksService {
     suspend fun fetchCatalog(
         category: StudyPackCategory,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        source: PackSourceTab = PackSourceTab.General
     ): Result<List<RemoteStudyPack>>
 
     suspend fun downloadPack(
         category: StudyPackCategory,
         pack: RemoteStudyPack
     ): Result<Unit>
+
+    suspend fun shareToDatabase(
+        category: StudyPackCategory,
+        title: String,
+        creator: String,
+        description: String,
+        level: String,
+        isGroup: Boolean,
+        itemCount: Int,
+        payloadJson: String
+    ): Result<Unit>
+
+    fun exportLettersDeckJson(title: String, characters: List<String>, creator: String = ""): String
+    fun exportVocabDeckJson(title: String, words: List<VocabCardData>, creator: String = ""): String
+    fun exportLettersAccordionJson(
+        groupTitle: String,
+        decks: List<Pair<String, List<String>>>,
+        creator: String = ""
+    ): String
+    fun exportVocabAccordionJson(
+        groupTitle: String,
+        decks: List<Pair<String, List<VocabCardData>>>,
+        creator: String = ""
+    ): String
 }
 
 class DefaultStudyPacksService(
     private val networkClients: NetworkClients,
     private val letterPracticeRepository: LetterPracticeRepository,
     private val vocabPracticeRepository: VocabPracticeRepository,
+    private val deckOrganizationRepository: DeckOrganizationRepository,
     private val supabaseService: SupabaseService,
     private val secureStorage: SecureStorage
 ) : StudyPacksService {
@@ -95,23 +141,26 @@ class DefaultStudyPacksService(
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+        encodeDefaults = true
+        prettyPrint = true
     }
 
     override suspend fun fetchCatalog(
         category: StudyPackCategory,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        source: PackSourceTab
     ): Result<List<RemoteStudyPack>> = runCatching {
+        val cacheKey = "${category.cacheKey}_${source.apiValue}"
         val cachedBody = if (!forceRefresh) {
-            runCatching { secureStorage.read(category.cacheKey) }.getOrNull()
+            runCatching { secureStorage.read(cacheKey) }.getOrNull()
         } else {
             null
         }
 
         val entries = cachedBody
             ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { parseCatalogEntries(it) }.getOrNull() }
-            ?.takeIf { it.isNotEmpty() }
-            ?: fetchRemoteCatalogAndCache(category)
+            ?.let { runCatching { parseCatalogEntries(it, source) }.getOrNull() }
+            ?: fetchRemoteCatalogAndCache(category, source, cacheKey)
 
         val existingDeckIds = when (category) {
             StudyPackCategory.Letters -> letterPracticeRepository.getDecks().map { it.id }.toSet()
@@ -128,7 +177,7 @@ class DefaultStudyPacksService(
                 entry.version > meta.version -> StudyPackStatus.UpdateAvailable
                 else -> StudyPackStatus.Downloaded
             }
-            RemoteStudyPack(entry = entry, status = status)
+            RemoteStudyPack(entry = entry, status = status, source = source)
         }
     }
 
@@ -143,7 +192,7 @@ class DefaultStudyPacksService(
 
         val pathParam = pack.entry.url.encodeURLParameter()
         val endpoint =
-            "${config.url}/functions/v1/grammar-packs?action=pack&type=${category.queryParam}&path=$pathParam"
+            "${config.url}/functions/v1/grammar-packs?action=pack&type=${category.queryParam}&source=${pack.source.apiValue}&path=$pathParam"
         val response = networkClients.unauthenticatedClient.get(endpoint) {
             header("apikey", config.anonKey)
             header("Authorization", "Bearer ${config.anonKey}")
@@ -155,13 +204,41 @@ class DefaultStudyPacksService(
         }
 
         val root = json.parseToJsonElement(body.trim())
+        val obj = root as? JsonObject
         val deckTitle = pack.entry.title.ifBlank {
-            (root as? JsonObject)?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty()
+            obj?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty()
         }.ifBlank { pack.entry.id }
         val resolvedVersion = maxOf(
             pack.entry.version,
-            (root as? JsonObject)?.get("version")?.jsonPrimitive?.intOrNull ?: 1
+            obj?.get("version")?.jsonPrimitive?.intOrNull ?: 1
         )
+        val creator = obj?.string("creator").orEmpty().ifBlank { pack.entry.creator }.trim()
+        val isShared = pack.source == PackSourceTab.Sharing || pack.entry.isShared ||
+            (obj?.get("isShared")?.jsonPrimitive?.contentOrNull == "true")
+
+        // Handle accordion group pack
+        val subDecksArray = obj?.get("decks") as? JsonArray
+        if (subDecksArray != null && subDecksArray.isNotEmpty()) {
+            val savedDeckIds = mutableListOf<Long>()
+            subDecksArray.forEachIndexed { idx, subEl ->
+                val subObj = subEl as? JsonObject ?: return@forEachIndexed
+                val subTitle = subObj.string("title").orEmpty().ifBlank { "$deckTitle #${idx + 1}" }
+                val subCreator = subObj.string("creator").orEmpty().ifBlank { creator }
+                val savedId = saveSingleStudyDeck(category, subObj, subTitle, subCreator, isShared)
+                if (savedId != null) {
+                    savedDeckIds.add(savedId)
+                }
+            }
+            require(savedDeckIds.isNotEmpty()) { "Accordion pack contains no valid decks" }
+            deckOrganizationRepository.createGroup(
+                scope = category.deckScope,
+                title = deckTitle,
+                deckIds = savedDeckIds,
+                creator = creator,
+                isShared = isShared
+            )
+            return@runCatching
+        }
 
         val installed = readInstalledMeta(category).toMutableMap()
 
@@ -199,6 +276,15 @@ class DefaultStudyPacksService(
                         ?: letterPracticeRepository.getDecks().maxBy { it.id }.id
                 }
 
+                deckOrganizationRepository.setDeckMetadata(
+                    scope = DeckScope.LETTERS,
+                    deckId = deckId,
+                    metadata = DeckExtraMetadata(
+                        contentType = "letters",
+                        creator = creator,
+                        isShared = isShared
+                    )
+                )
                 installed[pack.entry.id] = InstalledStudyPackMeta(
                     deckId = deckId,
                     version = resolvedVersion
@@ -243,6 +329,15 @@ class DefaultStudyPacksService(
                         ?: vocabPracticeRepository.getDecks().maxBy { it.id }.id
                 }
 
+                deckOrganizationRepository.setDeckMetadata(
+                    scope = DeckScope.VOCAB,
+                    deckId = deckId,
+                    metadata = DeckExtraMetadata(
+                        contentType = "vocab",
+                        creator = creator,
+                        isShared = isShared
+                    )
+                )
                 installed[pack.entry.id] = InstalledStudyPackMeta(
                     deckId = deckId,
                     version = resolvedVersion
@@ -253,8 +348,179 @@ class DefaultStudyPacksService(
         writeInstalledMeta(category, installed)
     }
 
+    private suspend fun saveSingleStudyDeck(
+        category: StudyPackCategory,
+        obj: JsonObject,
+        deckTitle: String,
+        creator: String,
+        isShared: Boolean
+    ): Long? {
+        return when (category) {
+            StudyPackCategory.Letters -> {
+                val characters = extractLetterCharacters(obj)
+                if (characters.isEmpty()) return null
+                val uniqueTitle = resolveUniqueTitle(
+                    baseTitle = deckTitle,
+                    existingTitles = letterPracticeRepository.getDecks().map { it.name }.toSet()
+                )
+                letterPracticeRepository.createDeck(title = uniqueTitle, characters = characters)
+                val deckId = letterPracticeRepository.getDecks()
+                    .lastOrNull { it.name == uniqueTitle }?.id
+                    ?: letterPracticeRepository.getDecks().maxBy { it.id }.id
+                deckOrganizationRepository.setDeckMetadata(
+                    scope = DeckScope.LETTERS,
+                    deckId = deckId,
+                    metadata = DeckExtraMetadata(contentType = "letters", creator = creator, isShared = isShared)
+                )
+                deckId
+            }
+
+            StudyPackCategory.Vocab -> {
+                val words = extractVocabWords(obj)
+                if (words.isEmpty()) return null
+                val uniqueTitle = resolveUniqueTitle(
+                    baseTitle = deckTitle,
+                    existingTitles = vocabPracticeRepository.getDecks().map { it.title }.toSet()
+                )
+                vocabPracticeRepository.createDeck(title = uniqueTitle, words = words)
+                val deckId = vocabPracticeRepository.getDecks()
+                    .lastOrNull { it.title == uniqueTitle }?.id
+                    ?: vocabPracticeRepository.getDecks().maxBy { it.id }.id
+                deckOrganizationRepository.setDeckMetadata(
+                    scope = DeckScope.VOCAB,
+                    deckId = deckId,
+                    metadata = DeckExtraMetadata(contentType = "vocab", creator = creator, isShared = isShared)
+                )
+                deckId
+            }
+        }
+    }
+
+    override suspend fun shareToDatabase(
+        category: StudyPackCategory,
+        title: String,
+        creator: String,
+        description: String,
+        level: String,
+        isGroup: Boolean,
+        itemCount: Int,
+        payloadJson: String
+    ): Result<Unit> = runCatching {
+        val config = supabaseService.runtimeConfig.value
+        require(config.isConfigured) {
+            "Supabase connection is not configured. Open Settings -> Account first."
+        }
+        val payloadObj = json.decodeFromString<JsonObject>(payloadJson)
+        val bodyObj = buildJsonObject {
+            put("action", "share")
+            put("type", category.queryParam)
+            put("title", title.trim())
+            put("creator", creator.trim())
+            put("description", description.trim())
+            put("level", level.trim())
+            put("isGroup", isGroup)
+            put("itemCount", itemCount)
+            put("payload", payloadObj)
+        }
+        val endpoint = "${config.url}/functions/v1/grammar-packs"
+        val response = networkClients.unauthenticatedClient.post(endpoint) {
+            header("apikey", config.anonKey)
+            header("Authorization", "Bearer ${config.anonKey}")
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(bodyObj))
+        }
+        val respText = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(extractEdgeError(respText, response.status.value))
+        }
+    }
+
+    override fun exportLettersDeckJson(title: String, characters: List<String>, creator: String): String {
+        val dto = SharedStudyCardDeckDto(
+            type = "letters",
+            title = title,
+            creator = creator,
+            isShared = creator.isNotBlank(),
+            characters = characters.distinct()
+        )
+        return json.encodeToString(dto)
+    }
+
+    override fun exportVocabDeckJson(title: String, words: List<VocabCardData>, creator: String): String {
+        val dto = SharedStudyCardDeckDto(
+            type = "vocab",
+            title = title,
+            creator = creator,
+            isShared = creator.isNotBlank(),
+            words = words.map {
+                SharedVocabCardDto(
+                    kanjiReading = it.kanjiReading,
+                    kanaReading = it.kanaReading,
+                    meaning = it.meaning.orEmpty(),
+                    dictionaryId = it.dictionaryId
+                )
+            }
+        )
+        return json.encodeToString(dto)
+    }
+
+    override fun exportLettersAccordionJson(
+        groupTitle: String,
+        decks: List<Pair<String, List<String>>>,
+        creator: String
+    ): String {
+        val dto = SharedStudyAccordionDto(
+            type = "letters",
+            title = groupTitle,
+            creator = creator,
+            isShared = true,
+            decks = decks.map { (title, chars) ->
+                SharedStudyCardDeckDto(
+                    type = "letters",
+                    title = title,
+                    creator = creator,
+                    isShared = true,
+                    characters = chars.distinct()
+                )
+            }
+        )
+        return json.encodeToString(dto)
+    }
+
+    override fun exportVocabAccordionJson(
+        groupTitle: String,
+        decks: List<Pair<String, List<VocabCardData>>>,
+        creator: String
+    ): String {
+        val dto = SharedStudyAccordionDto(
+            type = "vocab",
+            title = groupTitle,
+            creator = creator,
+            isShared = true,
+            decks = decks.map { (title, words) ->
+                SharedStudyCardDeckDto(
+                    type = "vocab",
+                    title = title,
+                    creator = creator,
+                    isShared = true,
+                    words = words.map {
+                        SharedVocabCardDto(
+                            kanjiReading = it.kanjiReading,
+                            kanaReading = it.kanaReading,
+                            meaning = it.meaning.orEmpty(),
+                            dictionaryId = it.dictionaryId
+                        )
+                    }
+                )
+            }
+        )
+        return json.encodeToString(dto)
+    }
+
     private suspend fun fetchRemoteCatalogAndCache(
-        category: StudyPackCategory
+        category: StudyPackCategory,
+        source: PackSourceTab,
+        cacheKey: String
     ): List<StudyPackCatalogEntry> {
         val config = supabaseService.runtimeConfig.value
         require(config.isConfigured) {
@@ -262,7 +528,7 @@ class DefaultStudyPacksService(
         }
 
         val endpoint =
-            "${config.url}/functions/v1/grammar-packs?action=catalog&type=${category.queryParam}"
+            "${config.url}/functions/v1/grammar-packs?action=catalog&type=${category.queryParam}&source=${source.apiValue}"
         val response = networkClients.unauthenticatedClient.get(endpoint) {
             header("apikey", config.anonKey)
             header("Authorization", "Bearer ${config.anonKey}")
@@ -273,13 +539,13 @@ class DefaultStudyPacksService(
             throw IllegalStateException(extractEdgeError(body, response.status.value))
         }
 
-        val entries = parseCatalogEntries(body)
-        runCatching { secureStorage.write(category.cacheKey, body) }
+        val entries = parseCatalogEntries(body, source)
+        runCatching { secureStorage.write(cacheKey, body) }
             .onFailure { Logger.d("Failed to write pack catalog cache: ${it.message}") }
         return entries
     }
 
-    private fun parseCatalogEntries(body: String): List<StudyPackCatalogEntry> {
+    private fun parseCatalogEntries(body: String, source: PackSourceTab): List<StudyPackCatalogEntry> {
         val root = json.parseToJsonElement(body.trim())
         val array = when (root) {
             is JsonArray -> root
@@ -293,6 +559,10 @@ class DefaultStudyPacksService(
             val url = obj.string("url") ?: return@mapNotNull null
             val level = obj.string("level").orEmpty()
             val description = obj.string("description").orEmpty()
+            val creator = obj.string("creator").orEmpty()
+            val isShared = source == PackSourceTab.Sharing ||
+                obj["isShared"]?.jsonPrimitive?.contentOrNull == "true"
+            val isGroup = obj["isGroup"]?.jsonPrimitive?.contentOrNull == "true"
             val version = obj.int("version") ?: 1
             val itemCount = obj.int("itemCount")
                 ?: obj.int("pointCount")
@@ -307,7 +577,10 @@ class DefaultStudyPacksService(
                 description = description,
                 version = version,
                 url = url,
-                itemCount = itemCount
+                itemCount = itemCount,
+                creator = creator,
+                isShared = isShared,
+                isGroup = isGroup
             )
         }
     }
