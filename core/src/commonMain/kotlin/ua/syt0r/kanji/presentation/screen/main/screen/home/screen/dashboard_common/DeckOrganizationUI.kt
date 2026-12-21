@@ -1,6 +1,7 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -39,8 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,29 +66,62 @@ fun PackSourceTabs(
     onSelectSource: (PackSourceTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    TabRow(
-        selectedTabIndex = PackSourceTab.entries.indexOf(selectedSource).coerceAtLeast(0),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp)),
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     ) {
-        PackSourceTab.entries.forEach { tab ->
-            val selected = tab == selectedSource
-            Tab(
-                selected = selected,
-                onClick = { onSelectSource(tab) },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("packs_tab_${tab.apiValue}"),
-                text = {
-                    Text(
-                        text = tab.label,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1
-                    )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PackSourceTab.entries.forEach { tab ->
+                val selected = tab == selectedSource
+                val containerColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0f)
+                    },
+                    label = "pack_source_tab_bg"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    label = "pack_source_tab_fg"
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = containerColor,
+                    contentColor = contentColor,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectSource(tab) }
+                        .testTag("packs_tab_${tab.apiValue}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
                 }
-            )
+            }
         }
     }
 }

@@ -822,8 +822,8 @@ private fun ChoiceQuestionContent(
     }
 
     when {
-        myAnswer != null -> AnswerResultBanner(myAnswer, question.correctAnswer, strings)
-        isTimeUp -> TimeExpiredBanner(strings)
+        myAnswer != null -> AnswerResultBanner(myAnswer, question, strings)
+        isTimeUp -> TimeExpiredBanner(question, strings)
     }
 
     val locked = !canParticipate || myAnswer != null || isTimeUp || isBusy
@@ -930,12 +930,12 @@ private fun WritingQuestionContent(
     }
 
     myAnswer?.let { ans ->
-        AnswerResultBanner(ans, question.correctAnswer, strings)
+        AnswerResultBanner(ans, question, strings)
         return
     }
 
     if (isTimeUp) {
-        TimeExpiredBanner(strings)
+        TimeExpiredBanner(question, strings)
         return
     }
 
@@ -1111,19 +1111,20 @@ private fun VersusFlashcardContent(
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
                 if (question.correctAnswer.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = appColors.accent.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = "${strings.answerPromptLabel}: ${question.correctAnswer}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = appColors.accent,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
+                    Text(
+                        text = strings.answerPromptLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = appColors.textMuted
+                    )
+                    Text(
+                        text = question.correctAnswer,
+                        fontSize = if (question.correctAnswer.length <= 8) 38.sp else 26.sp,
+                        lineHeight = if (question.correctAnswer.length <= 8) 44.sp else 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = appColors.accent,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("versus_revealed_correct_answer")
+                    )
                 }
                 if (question.reading.isNotBlank()) {
                     Text(
@@ -1260,34 +1261,43 @@ private fun VersusRoleChip(
 @Composable
 private fun AnswerResultBanner(
     answer: LiveAnswer,
-    correctAnswer: String,
+    question: LiveQuestion,
     strings: LiveTestStrings
 ) {
     val appColors = MaterialTheme.appColors
     val bg = if (answer.isCorrect) {
-        appColors.accent.copy(alpha = 0.14f)
+        appColors.accent.copy(alpha = 0.12f)
     } else {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+        MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
     }
     val fg = if (answer.isCorrect) appColors.accent else MaterialTheme.colorScheme.error
+    val border = BorderStroke(
+        width = 1.dp,
+        color = if (answer.isCorrect) appColors.accent.copy(alpha = 0.45f)
+        else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+    )
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bg,
+        border = border,
         modifier = Modifier.fillMaxWidth().testTag("live_answer_result_banner")
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = if (answer.isCorrect) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                contentDescription = strings.answerSubmittedTitle,
-                tint = fg,
-                modifier = Modifier.size(20.dp)
-            )
-            Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (answer.isCorrect) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                    contentDescription = strings.answerSubmittedTitle,
+                    tint = fg,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(
                     text = if (answer.isCorrect) {
                         strings.answerCorrectMessage(answer.pointsAwarded)
@@ -1298,10 +1308,13 @@ private fun AnswerResultBanner(
                     fontWeight = FontWeight.SemiBold,
                     color = fg
                 )
-                Text(
-                    text = "${strings.answerSubmittedTitle}  |  $correctAnswer",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColors.textPrimary
+            }
+
+            if (question.correctAnswer.isNotBlank()) {
+                CorrectAnswerLargeBlock(
+                    question = question,
+                    accentColor = fg,
+                    strings = strings
                 )
             }
         }
@@ -1309,20 +1322,109 @@ private fun AnswerResultBanner(
 }
 
 @Composable
-private fun TimeExpiredBanner(strings: LiveTestStrings) {
+private fun TimeExpiredBanner(
+    question: LiveQuestion,
+    strings: LiveTestStrings
+) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth().testTag("live_time_expired_banner")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = strings.timeUpMessage,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+            if (question.correctAnswer.isNotBlank()) {
+                CorrectAnswerLargeBlock(
+                    question = question,
+                    accentColor = MaterialTheme.appColors.textPrimary,
+                    strings = strings
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CorrectAnswerLargeBlock(
+    question: LiveQuestion,
+    accentColor: androidx.compose.ui.graphics.Color,
+    strings: LiveTestStrings
+) {
+    val appColors = MaterialTheme.appColors
+    val answerText = question.correctAnswer.trim()
+    val fontSize = when {
+        answerText.length <= 2 -> 48.sp
+        answerText.length <= 6 -> 36.sp
+        answerText.length <= 16 -> 28.sp
+        else -> 22.sp
+    }
+    val lineHeight = when {
+        answerText.length <= 2 -> 54.sp
+        answerText.length <= 6 -> 42.sp
+        answerText.length <= 16 -> 34.sp
+        else -> 28.sp
+    }
+
+    HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.6f))
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
     ) {
         Text(
-            text = strings.timeUpMessage,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.error,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(14.dp)
+            text = strings.answerPromptLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = appColors.textMuted
         )
+        Text(
+            text = answerText,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("live_correct_answer_large")
+        )
+        val extraParts = buildList {
+            if (question.reading.isNotBlank() &&
+                !question.reading.equals(answerText, ignoreCase = true) &&
+                !question.reading.equals(question.prompt, ignoreCase = true)
+            ) {
+                add(question.reading)
+            }
+            if (question.romaji.isNotBlank() &&
+                !question.romaji.equals(answerText, ignoreCase = true) &&
+                !question.romaji.equals(question.prompt, ignoreCase = true)
+            ) {
+                add(question.romaji)
+            }
+            if (question.meaning.isNotBlank() &&
+                !question.meaning.equals(answerText, ignoreCase = true) &&
+                !question.meaning.equals(question.prompt, ignoreCase = true)
+            ) {
+                add(question.meaning)
+            }
+        }
+        if (extraParts.isNotEmpty()) {
+            Text(
+                text = extraParts.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = appColors.textMuted,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -1543,6 +1645,39 @@ private fun StandingsContent(
                     )
                 }
             }
+
+            state.room.questions.getOrNull(state.room.currentIndex)
+                ?.takeIf { it.correctAnswer.isNotBlank() }
+                ?.let { currentQuestion ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = appColors.card,
+                        border = BorderStroke(1.dp, appColors.accent.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("live_leaderboard_answer_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = currentQuestion.prompt,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = appColors.textMuted,
+                                textAlign = TextAlign.Center
+                            )
+                            CorrectAnswerLargeBlock(
+                                question = currentQuestion,
+                                accentColor = appColors.accent,
+                                strings = strings
+                            )
+                        }
+                    }
+                }
         }
 
         Column(
