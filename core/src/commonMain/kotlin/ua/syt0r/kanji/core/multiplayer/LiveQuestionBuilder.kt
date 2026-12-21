@@ -11,6 +11,8 @@ import ua.syt0r.kanji.core.japanese.hiraganaToKatakana
 import ua.syt0r.kanji.core.japanese.isHiragana
 import ua.syt0r.kanji.core.japanese.isKana
 import ua.syt0r.kanji.core.japanese.kanaToRomaji
+import ua.syt0r.kanji.core.deck_organization.DeckOrganizationRepository
+import ua.syt0r.kanji.core.deck_organization.DeckScope
 import ua.syt0r.kanji.core.user_data.database.LetterPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.VocabPracticeRepository
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
@@ -30,21 +32,37 @@ class DefaultLiveQuestionBuilder(
     private val letterPracticeRepository: LetterPracticeRepository,
     private val vocabPracticeRepository: VocabPracticeRepository,
     private val vocabCardResolver: VocabCardResolver,
-    private val appDataRepository: AppDataRepository
+    private val appDataRepository: AppDataRepository,
+    private val deckOrganizationRepository: DeckOrganizationRepository
 ) : LiveQuestionBuilder {
 
     override suspend fun getLetterDeckOptions(): List<LiveDeckOption> {
-        return letterPracticeRepository.getDecks().map { deck ->
-            val count = letterPracticeRepository.getDeckCharacters(deck.id).size
-            LiveDeckOption(id = deck.id, title = deck.name, itemCount = count)
-        }
+        val archivedIds = getArchivedDeckIds(DeckScope.LETTERS)
+        return letterPracticeRepository.getDecks()
+            .filterNot { it.id in archivedIds }
+            .map { deck ->
+                val count = letterPracticeRepository.getDeckCharacters(deck.id).size
+                LiveDeckOption(id = deck.id, title = deck.name, itemCount = count)
+            }
     }
 
     override suspend fun getVocabDeckOptions(): List<LiveDeckOption> {
-        return vocabPracticeRepository.getDecks().map { deck ->
-            val count = vocabPracticeRepository.getCardIdList(deck.id).size
-            LiveDeckOption(id = deck.id, title = deck.title, itemCount = count)
-        }
+        val archivedIds = getArchivedDeckIds(DeckScope.VOCAB)
+        return vocabPracticeRepository.getDecks()
+            .filterNot { it.id in archivedIds }
+            .map { deck ->
+                val count = vocabPracticeRepository.getCardIdList(deck.id).size
+                LiveDeckOption(id = deck.id, title = deck.title, itemCount = count)
+            }
+    }
+
+    private suspend fun getArchivedDeckIds(scope: String): Set<Long> {
+        val snap = deckOrganizationRepository.getSnapshot()
+        val direct = snap.archivedDecks[scope].orEmpty()
+        val fromArchivedGroups = snap.groups
+            .filter { it.scope == scope && it.isArchived }
+            .flatMap { it.deckIds }
+        return (direct + fromArchivedGroups).toSet()
     }
 
     override suspend fun getLetterPreviewCharacters(deckIds: List<Long>): List<String> {

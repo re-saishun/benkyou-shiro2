@@ -12,9 +12,16 @@ const FALLBACK_MODEL = "gemini-2.5-flash-lite";
 interface PointStatInput {
   pointKey: string;
   title: string;
+  contentType?: string;
   structure: string;
   meaning: string;
   nuance?: string;
+  read?: string;
+  clue?: string;
+  situation?: string;
+  dos?: string[];
+  donts?: string[];
+  note?: string;
   examples?: Array<{ japanese?: string; reading?: string; translation?: string }>;
   totalAttempts: number;
   mistakes: number;
@@ -29,8 +36,14 @@ function jsonResponse(status: number, body: Record<string, unknown>) {
   });
 }
 
+function stripLearnMeta(raw: string): string {
+  const idx = raw.indexOf("LEARN_META::");
+  return (idx >= 0 ? raw.slice(0, idx) : raw).trim();
+}
+
 function buildGeminiPayload(
   deckTitle: string,
+  contentType: string,
   targetLanguage: string,
   questionCount: number,
   points: PointStatInput[]
@@ -45,9 +58,33 @@ function buildGeminiPayload(
       .map((ex) => `${ex.japanese ?? ""} (${ex.translation ?? ""})`)
       .filter((s) => s.trim().length > 3)
       .join(" | ");
+    if (contentType === "general") {
+      return [
+        `${idx + 1}. key="${p.pointKey}" | title="${p.title}"`,
+        p.read ? `   read: ${p.read}` : "",
+        p.clue ? `   clue: ${p.clue}` : "",
+        `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    if (contentType === "culture") {
+      return [
+        `${idx + 1}. key="${p.pointKey}" | title="${p.title}"`,
+        p.situation ? `   situation: ${p.situation}` : "",
+        p.dos && p.dos.length > 0 ? `   do: ${p.dos.join(" ; ")}` : "",
+        p.donts && p.donts.length > 0 ? `   dont: ${p.donts.join(" ; ")}` : "",
+        p.note ? `   note: ${p.note}` : "",
+        exampleStr ? `   examples: ${exampleStr}` : "",
+        `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    const cleanNuance = stripLearnMeta(p.nuance ?? "");
     return [
       `${idx + 1}. key="${p.pointKey}" | title="${p.title}" | structure="${p.structure}" | meaning="${p.meaning}"`,
-      p.nuance ? `   nuance: ${p.nuance}` : "",
+      cleanNuance ? `   nuance: ${cleanNuance}` : "",
       exampleStr ? `   examples: ${exampleStr}` : "",
       `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
     ]
@@ -55,18 +92,23 @@ function buildGeminiPayload(
       .join("\n");
   });
 
-  const prompt = `You are a Japanese grammar exam author. Generate an adaptive multiple-choice final chapter test for "${deckTitle}".
-Target explanation and question language: ${targetLanguage}.
+  const roleSection =
+    contentType === "general"
+      ? `You are a Japanese reading & practical knowledge exam author. Generate an adaptive multiple-choice final chapter test for "${deckTitle}" (Category: General).\nTarget explanation and question language: ${targetLanguage}.\n- Focus ONLY on General format (Read & Clue): reading comprehension, matching passages to clues, and key concept recall.\n- Use focusArea tags like "Read", "Clue", "Recall", "Weak Area".`
+      : contentType === "culture"
+      ? `You are a Japanese culture & etiquette exam author. Generate an adaptive multiple-choice final chapter test for "${deckTitle}" (Category: Culture).\nTarget explanation and question language: ${targetLanguage}.\n- Focus ONLY on Culture format (Situation, Do's & Don'ts, Note, Examples): scenario choices, what to DO vs DON'T, and cultural notes.\n- Use focusArea tags like "Situation", "Do & Don't", "Note", "Weak Area".`
+      : `You are a Japanese grammar exam author. Generate an adaptive multiple-choice final chapter test for "${deckTitle}" (Category: Grammar).\nTarget explanation and question language: ${targetLanguage}.\n- Mix question types: fill-in-the-blank Japanese sentences, choosing the correct structure/usage, meaning in context, and nuance distinctions.\n- Use focusArea tags like "Weak Area", "Structure", "Nuance", "Context".`;
+
+  const prompt = `${roleSection}
 
 Rules:
 - Return exactly ${questionCount} multiple-choice questions (or fewer only if impossible, minimum 5).
-- Prioritize grammar points where the student had lower quiz accuracy, more mistakes, or more lapses, while still covering the chapter thoroughly.
-- Mix question types: fill-in-the-blank Japanese sentences, choosing the correct structure/usage, meaning in context, and nuance distinctions.
-- Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in ${targetLanguage}, the matching pointKey, and a short focusArea tag (e.g. "Weak Area", "Structure", "Nuance", "Context").
-- Keep Japanese sentences natural and grammatically accurate.
+- Prioritize items where the student had lower quiz accuracy, more mistakes, or more lapses, while still covering the chapter thoroughly.
+- Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in ${targetLanguage}, the matching pointKey, and a short focusArea tag.
+- NEVER include raw metadata tags like LEARN_META:: or JSON fragments in questions or explanations.
 - Do NOT include markdown fences or extra text outside the JSON schema.
 
-Chapter grammar points and student quiz statistics:
+Chapter items and student quiz statistics:
 ${summaryLines.join("\n\n")}`;
 
   return {
@@ -153,6 +195,7 @@ Deno.serve(async (req: Request) => {
 
   let body: {
     deckTitle?: unknown;
+    contentType?: unknown;
     targetLanguage?: unknown;
     questionCount?: unknown;
     points?: unknown;
@@ -168,6 +211,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(400, { error: "deckTitle is required." });
   }
 
+  const rawContentType = typeof body.contentType === "string" ? body.contentType.trim().toLowerCase() : "grammar";
+  const contentType = rawContentType === "general" || rawContentType === "culture" ? rawContentType : "grammar";
   const targetLanguage = body.targetLanguage === "Indonesian" ? "Indonesian" : "English";
   const rawCount = typeof body.questionCount === "number" ? Math.round(body.questionCount) : 15;
   const questionCount = Math.min(20, Math.max(5, rawCount));
@@ -181,9 +226,16 @@ Deno.serve(async (req: Request) => {
     return {
       pointKey: String(obj.pointKey ?? "").slice(0, 160),
       title: String(obj.title ?? "").slice(0, 160),
+      contentType: typeof obj.contentType === "string" ? obj.contentType : contentType,
       structure: String(obj.structure ?? "").slice(0, 200),
       meaning: String(obj.meaning ?? "").slice(0, 300),
-      nuance: typeof obj.nuance === "string" ? obj.nuance.slice(0, 300) : "",
+      nuance: typeof obj.nuance === "string" ? stripLearnMeta(obj.nuance).slice(0, 300) : "",
+      read: typeof obj.read === "string" ? obj.read.slice(0, 600) : "",
+      clue: typeof obj.clue === "string" ? obj.clue.slice(0, 600) : "",
+      situation: typeof obj.situation === "string" ? obj.situation.slice(0, 400) : "",
+      dos: Array.isArray(obj.dos) ? obj.dos.slice(0, 5).map((v) => String(v ?? "").slice(0, 200)) : [],
+      donts: Array.isArray(obj.donts) ? obj.donts.slice(0, 5).map((v) => String(v ?? "").slice(0, 200)) : [],
+      note: typeof obj.note === "string" ? obj.note.slice(0, 400) : "",
       examples: Array.isArray(obj.examples) ? obj.examples.slice(0, 2) : [],
       totalAttempts: Number.isFinite(Number(obj.totalAttempts)) ? Number(obj.totalAttempts) : 0,
       mistakes: Number.isFinite(Number(obj.mistakes)) ? Number(obj.mistakes) : 0,
@@ -195,7 +247,7 @@ Deno.serve(async (req: Request) => {
   });
 
   const payload = JSON.stringify(
-    buildGeminiPayload(deckTitle, targetLanguage, questionCount, points)
+    buildGeminiPayload(deckTitle, contentType, targetLanguage, questionCount, points)
   );
   const model = Deno.env.get("GEMINI_GRAMMAR_MODEL")?.trim() || PRIMARY_MODEL;
 

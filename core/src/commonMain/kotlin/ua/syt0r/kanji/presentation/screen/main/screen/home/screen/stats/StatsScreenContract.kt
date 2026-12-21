@@ -6,6 +6,8 @@ interface StatsScreenContract {
 
     interface ViewModel {
         val state: StateFlow<ScreenState>
+        fun togglePinTestHistory(roomId: String)
+        fun deleteTestHistory(id: Long)
     }
 
     sealed interface ScreenState {

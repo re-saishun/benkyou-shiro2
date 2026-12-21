@@ -166,7 +166,8 @@ val coreModule = module {
             letterPracticeRepository = get(),
             vocabPracticeRepository = get(),
             vocabCardResolver = get(),
-            appDataRepository = get()
+            appDataRepository = get(),
+            deckOrganizationRepository = get()
         )
     }
 

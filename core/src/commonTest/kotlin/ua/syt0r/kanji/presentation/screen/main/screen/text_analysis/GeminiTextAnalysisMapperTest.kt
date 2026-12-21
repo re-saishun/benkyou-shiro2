@@ -157,6 +157,7 @@ class GeminiTextAnalysisMapperTest {
             override val speakPracticeDate: SuspendedProperty<String> get() = error("Unused")
             override val userDisplayName: SuspendedProperty<String> get() = error("Unused")
             override val deckOrganizationJson: SuspendedProperty<String> get() = error("Unused")
+            override val pinnedTestHistoryRoomId: SuspendedProperty<String> get() = error("Unused")
         }
         return DefaultGeminiTextAnalysisUseCase(dummyNetworkClients, dummyPrefs)
     }

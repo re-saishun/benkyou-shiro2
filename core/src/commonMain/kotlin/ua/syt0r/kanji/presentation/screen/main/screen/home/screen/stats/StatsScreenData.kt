@@ -14,7 +14,8 @@ data class StatsData(
     val monthStats: RefreshableStats<YearMonth, TimePeriodStats>,
     val yearStats: RefreshableStats<Int, TimePeriodStats>,
     val totalStats: TotalStats,
-    val testHistory: List<LiveTestHistoryRecord> = emptyList()
+    val testHistory: List<LiveTestHistoryRecord> = emptyList(),
+    val pinnedTestHistoryRoomId: String = ""
 )
 
 data class DayStats(

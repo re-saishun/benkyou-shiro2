@@ -22,6 +22,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.learn.LearnContentType
+import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
@@ -52,7 +54,14 @@ data class GrammarPointQuizStat(
     val totalAttempts: Int,
     val mistakes: Int,
     val lapses: Int,
-    val accuracyPercent: Int
+    val accuracyPercent: Int,
+    val contentType: LearnContentType = LearnContentType.Grammar,
+    val read: String = "",
+    val clue: String = "",
+    val situation: String = "",
+    val dos: List<String> = emptyList(),
+    val donts: List<String> = emptyList(),
+    val note: String = ""
 )
 
 data class GeneratedGrammarTest(
@@ -65,6 +74,7 @@ interface GrammarTestGenerator {
     suspend fun generateTest(
         deckTitle: String,
         stats: List<GrammarPointQuizStat>,
+        contentType: LearnContentType = LearnContentType.Grammar,
         questionCount: Int = DEFAULT_QUESTION_COUNT
     ): Result<GeneratedGrammarTest>
 
@@ -91,9 +101,10 @@ class DefaultGrammarTestGenerator(
     override suspend fun generateTest(
         deckTitle: String,
         stats: List<GrammarPointQuizStat>,
+        contentType: LearnContentType,
         questionCount: Int
     ): Result<GeneratedGrammarTest> = runCatching {
-        require(stats.isNotEmpty()) { "No grammar points available for test generation." }
+        require(stats.isNotEmpty()) { "No learning points available for test generation." }
         val customApiKey = appPreferences.grammarGeminiApiKey.get().trim()
         val contentLanguage = appPreferences.contentLanguage.get()
         val targetLanguage = when (contentLanguage) {
@@ -105,6 +116,7 @@ class DefaultGrammarTestGenerator(
             val generated = generateViaCustomGeminiKey(
                 apiKey = customApiKey,
                 deckTitle = deckTitle,
+                contentType = contentType,
                 targetLanguage = targetLanguage,
                 stats = stats,
                 questionCount = questionCount
@@ -113,6 +125,7 @@ class DefaultGrammarTestGenerator(
         } else {
             val generated = generateViaSystemEdgeFunction(
                 deckTitle = deckTitle,
+                contentType = contentType,
                 targetLanguage = targetLanguage,
                 stats = stats,
                 questionCount = questionCount
@@ -138,11 +151,12 @@ class DefaultGrammarTestGenerator(
     private suspend fun generateViaCustomGeminiKey(
         apiKey: String,
         deckTitle: String,
+        contentType: LearnContentType,
         targetLanguage: String,
         stats: List<GrammarPointQuizStat>,
         questionCount: Int
     ): String {
-        val requestBody = buildDirectGeminiRequest(deckTitle, targetLanguage, stats, questionCount)
+        val requestBody = buildDirectGeminiRequest(deckTitle, contentType, targetLanguage, stats, questionCount)
         val primaryUrl = buildGeminiEndpoint("gemini-2.5-flash")
         var response = networkClients.unauthenticatedClient.post(primaryUrl) {
             header("x-goog-api-key", apiKey)
@@ -167,17 +181,19 @@ class DefaultGrammarTestGenerator(
 
     private suspend fun generateViaSystemEdgeFunction(
         deckTitle: String,
+        contentType: LearnContentType,
         targetLanguage: String,
         stats: List<GrammarPointQuizStat>,
         questionCount: Int
     ): String {
         val config = supabaseService.runtimeConfig.value
         check(config.isConfigured) {
-            "System AI is not configured. Sign in or set a Gemini API key in Grammar Settings."
+            "System AI is not configured. Sign in or set a Gemini API key in Learn Settings."
         }
         val url = "${config.url.trimEnd('/')}/functions/v1/grammar-test"
         val requestJson = buildJsonObject {
             put("deckTitle", deckTitle)
+            put("contentType", contentType.apiValue)
             put("targetLanguage", targetLanguage)
             put("questionCount", questionCount)
             put("points", buildJsonArray {
@@ -185,9 +201,16 @@ class DefaultGrammarTestGenerator(
                     add(buildJsonObject {
                         put("pointKey", p.pointKey)
                         put("title", p.title)
+                        put("contentType", p.contentType.apiValue)
                         put("structure", p.structure)
                         put("meaning", p.meaning)
-                        put("nuance", p.nuance)
+                        put("nuance", LearnPointExtras.stripMeta(p.nuance))
+                        put("read", p.read)
+                        put("clue", p.clue)
+                        put("situation", p.situation)
+                        putJsonArray("dos") { p.dos.take(5).forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+                        putJsonArray("donts") { p.donts.take(5).forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+                        put("note", p.note)
                         put("examples", buildJsonArray {
                             p.examples.take(2).forEach { ex ->
                                 add(buildJsonObject {
@@ -239,6 +262,7 @@ class DefaultGrammarTestGenerator(
 
     private fun buildDirectGeminiRequest(
         deckTitle: String,
+        contentType: LearnContentType,
         targetLanguage: String,
         stats: List<GrammarPointQuizStat>,
         questionCount: Int
@@ -252,26 +276,71 @@ class DefaultGrammarTestGenerator(
                 .filter { it.japanese.isNotBlank() }
                 .joinToString(" | ") { "${it.japanese} (${it.translation})" }
             buildString {
-                append("${idx + 1}. key=\"${p.pointKey}\" | title=\"${p.title}\" | structure=\"${p.structure}\" | meaning=\"${p.meaning}\"")
-                if (p.nuance.isNotBlank()) append("\n   nuance: ${p.nuance}")
-                if (exText.isNotBlank()) append("\n   examples: $exText")
+                when (contentType) {
+                    LearnContentType.General -> {
+                        append("${idx + 1}. key=\"${p.pointKey}\" | title=\"${p.title}\"")
+                        if (p.read.isNotBlank()) append("\n   read: ${p.read}")
+                        if (p.clue.isNotBlank()) append("\n   clue: ${p.clue}")
+                    }
+                    LearnContentType.Culture -> {
+                        append("${idx + 1}. key=\"${p.pointKey}\" | title=\"${p.title}\"")
+                        if (p.situation.isNotBlank()) append("\n   situation: ${p.situation}")
+                        if (p.dos.isNotEmpty()) append("\n   do: ${p.dos.joinToString(" ; ")}")
+                        if (p.donts.isNotEmpty()) append("\n   dont: ${p.donts.joinToString(" ; ")}")
+                        if (p.note.isNotBlank()) append("\n   note: ${p.note}")
+                        if (exText.isNotBlank()) append("\n   examples: $exText")
+                    }
+                    LearnContentType.Grammar -> {
+                        append("${idx + 1}. key=\"${p.pointKey}\" | title=\"${p.title}\" | structure=\"${p.structure}\" | meaning=\"${p.meaning}\"")
+                        val cleanNuance = LearnPointExtras.stripMeta(p.nuance)
+                        if (cleanNuance.isNotBlank()) append("\n   nuance: $cleanNuance")
+                        if (exText.isNotBlank()) append("\n   examples: $exText")
+                    }
+                }
                 append("\n   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%")
             }
         }.joinToString("\n\n")
 
-        val prompt = """
-            You are a Japanese grammar exam author. Generate an adaptive multiple-choice final chapter test for "$deckTitle".
-            Target explanation and question language: $targetLanguage.
+        val roleAndMix = when (contentType) {
+            LearnContentType.General -> """
+                You are a Japanese reading & practical knowledge exam author. Generate an adaptive multiple-choice final chapter test for "$deckTitle" (Category: General).
+                Target explanation and question language: $targetLanguage.
 
-            Rules:
-            - Return exactly $questionCount multiple-choice questions (minimum 5).
-            - Prioritize grammar points where the student had lower quiz accuracy, more mistakes, or more lapses, while covering the chapter thoroughly.
-            - Mix question types: fill-in-the-blank Japanese sentences, choosing the correct structure/usage, meaning in context, and nuance distinctions.
-            - Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in $targetLanguage, the matching pointKey, and a short focusArea tag (e.g. "Weak Area", "Structure", "Nuance", "Context").
-            - Keep Japanese sentences natural and grammatically accurate.
+                Rules:
+                - Return exactly $questionCount multiple-choice questions (minimum 5).
+                - Prioritize items where the student had lower quiz accuracy, more mistakes, or more lapses, while covering the chapter thoroughly.
+                - Focus ONLY on General content format (Read & Clue): reading comprehension, matching passages to their clue/meaning, and key term recognition.
+                - Do NOT use grammar-only tags like "Structure" or "Nuance". Use short focusArea tags like "Read", "Clue", "Recall", "Weak Area".
+            """.trimIndent()
+            LearnContentType.Culture -> """
+                You are a Japanese culture & etiquette exam author. Generate an adaptive multiple-choice final chapter test for "$deckTitle" (Category: Culture).
+                Target explanation and question language: $targetLanguage.
+
+                Rules:
+                - Return exactly $questionCount multiple-choice questions (minimum 5).
+                - Prioritize items where the student had lower quiz accuracy, more mistakes, or more lapses, while covering the chapter thoroughly.
+                - Focus ONLY on Culture content format (Situation, Do's & Don'ts, Note, Examples): scenario-based etiquette choices, identifying what to DO vs DON'T, and applying cultural notes.
+                - Use short focusArea tags like "Situation", "Do & Don't", "Note", "Weak Area".
+            """.trimIndent()
+            LearnContentType.Grammar -> """
+                You are a Japanese grammar exam author. Generate an adaptive multiple-choice final chapter test for "$deckTitle" (Category: Grammar).
+                Target explanation and question language: $targetLanguage.
+
+                Rules:
+                - Return exactly $questionCount multiple-choice questions (minimum 5).
+                - Prioritize grammar points where the student had lower quiz accuracy, more mistakes, or more lapses, while covering the chapter thoroughly.
+                - Mix question types: fill-in-the-blank Japanese sentences, choosing the correct structure/usage, meaning in context, and nuance distinctions.
+                - Use short focusArea tags like "Weak Area", "Structure", "Nuance", "Context".
+            """.trimIndent()
+        }
+
+        val prompt = """
+            $roleAndMix
+            - Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in $targetLanguage, the matching pointKey, and a short focusArea tag.
+            - NEVER include raw metadata prefixes such as LEARN_META:: or JSON fragments in questions or explanations.
             - Return valid JSON matching the schema only.
 
-            Chapter grammar points and student quiz statistics:
+            Chapter items and student quiz statistics:
             $summary
         """.trimIndent()
 
@@ -359,10 +428,10 @@ class DefaultGrammarTestGenerator(
             val cleanOptions = q.options.map { it.trim() }.filter { it.isNotEmpty() }
             if (q.question.isBlank() || cleanOptions.size < 2) return@mapNotNull null
             q.copy(
-                question = q.question.trim(),
-                options = cleanOptions,
+                question = LearnPointExtras.stripMeta(q.question),
+                options = cleanOptions.map { LearnPointExtras.stripMeta(it) },
                 correctIndex = q.correctIndex.coerceIn(0, cleanOptions.lastIndex),
-                explanation = q.explanation.trim(),
+                explanation = LearnPointExtras.stripMeta(q.explanation),
                 pointKey = q.pointKey.trim(),
                 focusArea = q.focusArea.trim()
             )

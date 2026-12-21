@@ -11,6 +11,8 @@ val statsScreenModule = module {
         StatsViewModel(
             viewModelScope = it.component1(),
             subscribeOnStatsDataUseCase = get(),
+            liveTestHistoryRepository = get(),
+            appPreferences = get(),
             analyticsManager = get()
         )
     }

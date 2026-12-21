@@ -9,6 +9,10 @@ fun StatsScreen(
     viewModel: StatsScreenContract.ViewModel = getMultiplatformViewModel()
 ) {
 
-    StatsScreenUI(state = viewModel.state.collectAsState())
+    StatsScreenUI(
+        state = viewModel.state.collectAsState(),
+        onTogglePinTestHistory = viewModel::togglePinTestHistory,
+        onDeleteTestHistory = viewModel::deleteTestHistory
+    )
 
 }

@@ -80,6 +80,7 @@ interface PreferencesContract {
 
         val userDisplayName: SuspendedProperty<String>
         val deckOrganizationJson: SuspendedProperty<String>
+        val pinnedTestHistoryRoomId: SuspendedProperty<String>
     }
 
     interface PracticePreferences {

@@ -144,7 +144,9 @@ fun GeneralDashboardScreenUI(
     navigateToVocabPractice: (MainDestination.VocabPractice) -> Unit,
     navigateToGrammarPractice: (MainDestination.GrammarPractice) -> Unit,
     navigateToLiveRoom: (MainDestination.LiveRoom) -> Unit,
-    textAnalysisClick: () -> Unit
+    textAnalysisClick: () -> Unit,
+    onTogglePinTestHistory: (String) -> Unit = {},
+    onDeleteTestHistory: (Long) -> Unit = {}
 ) {
 
     val homeNavigationState = LocalHomeNavigationState.current
@@ -183,7 +185,11 @@ fun GeneralDashboardScreenUI(
 
         ScreenDivider()
 
-        StatsAccordionSection(statsState = statsState)
+        StatsAccordionSection(
+            statsState = statsState,
+            onTogglePinTestHistory = onTogglePinTestHistory,
+            onDeleteTestHistory = onDeleteTestHistory
+        )
 
         ScreenDivider()
 
@@ -217,7 +223,9 @@ fun GeneralDashboardScreenUI(
 
 @Composable
 private fun StatsAccordionSection(
-    statsState: State<StatsScreenContract.ScreenState>
+    statsState: State<StatsScreenContract.ScreenState>,
+    onTogglePinTestHistory: (String) -> Unit,
+    onDeleteTestHistory: (Long) -> Unit
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     val arrowRotation by animateFloatAsState(if (isExpanded) 180f else 0f)
@@ -251,7 +259,9 @@ private fun StatsAccordionSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 12.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
+                onTogglePinTestHistory = onTogglePinTestHistory,
+                onDeleteTestHistory = onDeleteTestHistory
             )
         }
     }

@@ -323,6 +323,7 @@ private fun ReviewContent(
                 ReviewStep.QuizQuestion -> state.activeQuiz?.let { quiz ->
                     QuizBody(
                         point = state.point,
+                        contentType = state.contentType,
                         quiz = quiz,
                         selectedIndex = null,
                         onOptionSelected = onQuizOptionSelected
@@ -332,6 +333,7 @@ private fun ReviewContent(
                 is ReviewStep.QuizResult -> state.activeQuiz?.let { quiz ->
                     QuizBody(
                         point = state.point,
+                        contentType = state.contentType,
                         quiz = quiz,
                         selectedIndex = step.selectedIndex,
                         onOptionSelected = {}
@@ -342,6 +344,7 @@ private fun ReviewContent(
                     TestMcqBody(
                         question = testQ,
                         point = state.point,
+                        contentType = state.contentType,
                         selectedIndex = null,
                         onOptionSelected = onTestOptionSelected
                     )
@@ -351,6 +354,7 @@ private fun ReviewContent(
                     TestMcqBody(
                         question = testQ,
                         point = state.point,
+                        contentType = state.contentType,
                         selectedIndex = step.selectedIndex,
                         onOptionSelected = {}
                     )
@@ -713,20 +717,21 @@ private fun ExampleCard(example: GrammarExample) {
 @Composable
 private fun ColumnScope.QuizBody(
     point: GrammarPointData,
+    contentType: LearnContentType,
     quiz: GrammarQuiz,
     selectedIndex: Int?,
     onOptionSelected: (Int) -> Unit
 ) {
-    val strings = resolveString { grammar }
     McqOptionsSection(
         headerTag = point.title,
-        questionText = quiz.question,
+        questionText = LearnPointExtras.stripMeta(quiz.question),
         options = quiz.options,
         correctIndex = quiz.correctIndex,
         selectedIndex = selectedIndex,
         explanation = quiz.explanation,
-        fallbackMeaning = point.meaning,
-        meaningLabel = strings.practiceMeaningLabel,
+        point = point,
+        contentType = contentType,
+        showRawExplanation = false,
         onOptionSelected = onOptionSelected
     )
 }
@@ -735,10 +740,10 @@ private fun ColumnScope.QuizBody(
 private fun ColumnScope.TestMcqBody(
     question: GrammarTestQuestion,
     point: GrammarPointData,
+    contentType: LearnContentType,
     selectedIndex: Int?,
     onOptionSelected: (Int) -> Unit
 ) {
-    val strings = resolveString { grammar }
     val tag = buildString {
         append(question.focusArea.ifBlank { "AI Test" })
         if (selectedIndex != null && point.title.isNotBlank()) {
@@ -748,13 +753,14 @@ private fun ColumnScope.TestMcqBody(
     }
     McqOptionsSection(
         headerTag = tag,
-        questionText = question.question,
+        questionText = LearnPointExtras.stripMeta(question.question),
         options = question.options,
         correctIndex = question.correctIndex,
         selectedIndex = selectedIndex,
         explanation = question.explanation,
-        fallbackMeaning = point.meaning,
-        meaningLabel = strings.practiceMeaningLabel,
+        point = point,
+        contentType = contentType,
+        showRawExplanation = true,
         onOptionSelected = onOptionSelected
     )
 }
@@ -767,8 +773,9 @@ private fun ColumnScope.McqOptionsSection(
     correctIndex: Int,
     selectedIndex: Int?,
     explanation: String,
-    fallbackMeaning: String,
-    meaningLabel: String,
+    point: GrammarPointData,
+    contentType: LearnContentType,
+    showRawExplanation: Boolean,
     onOptionSelected: (Int) -> Unit
 ) {
     val success = MaterialTheme.extraColorScheme.success
@@ -815,7 +822,7 @@ private fun ColumnScope.McqOptionsSection(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Text(
-                text = option,
+                text = LearnPointExtras.stripMeta(option),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(16.dp)
             )
@@ -825,14 +832,168 @@ private fun ColumnScope.McqOptionsSection(
     if (selectedIndex != null) {
         val isCorrect = selectedIndex == correctIndex
         ResultLabel(isCorrect)
-        if (explanation.isNotBlank()) {
-            Text(
-                text = explanation,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (!isCorrect && fallbackMeaning.isNotBlank()) {
-            LabeledSection(meaningLabel, fallbackMeaning)
+        StructuredExplanationSection(
+            point = point,
+            contentType = contentType,
+            rawExplanation = explanation,
+            showRawExplanation = showRawExplanation
+        )
+    }
+}
+
+@Composable
+private fun StructuredExplanationSection(
+    point: GrammarPointData,
+    contentType: LearnContentType,
+    rawExplanation: String,
+    showRawExplanation: Boolean
+) {
+    val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
+    val effectiveType = extras?.parsedType ?: contentType
+    val cleanExplanation = remember(rawExplanation) { LearnPointExtras.stripMeta(rawExplanation) }
+    val strings = resolveString { grammar }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("learn_explanation_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (showRawExplanation && cleanExplanation.isNotBlank()) {
+                Text(
+                    text = cleanExplanation,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            }
+
+            when (effectiveType) {
+                LearnContentType.General -> {
+                    val readContent = extras?.read.orEmpty().ifBlank { point.structure }.trim()
+                    val clueContent = extras?.clue.orEmpty().ifBlank { point.meaning }.trim()
+                    if (point.title.isNotBlank()) {
+                        Text(
+                            text = point.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (readContent.isNotBlank()) {
+                        LabeledSection("Read", readContent)
+                    }
+                    if (clueContent.isNotBlank()) {
+                        LabeledSection("Clue", clueContent)
+                    }
+                    if (readContent.isBlank() && clueContent.isBlank() && cleanExplanation.isNotBlank()) {
+                        Text(
+                            text = cleanExplanation,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                LearnContentType.Culture -> {
+                    val situationText = extras?.situation.orEmpty().ifBlank { point.structure }.trim()
+                    val dos = extras?.dos.orEmpty().filter { it.isNotBlank() }
+                    val donts = extras?.donts.orEmpty().filter { it.isNotBlank() }
+                    val noteText = extras?.note.orEmpty().ifBlank { point.meaning }.trim()
+
+                    if (point.title.isNotBlank()) {
+                        Text(
+                            text = point.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (situationText.isNotBlank()) {
+                        LabeledSection("Situation", situationText)
+                    }
+                    if (dos.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "DO",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.extraColorScheme.success
+                            )
+                            dos.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.extraColorScheme.success,
+                                        modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                                    )
+                                    Text(text = item, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (donts.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "DON'T",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            donts.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoNotDisturbOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                                    )
+                                    Text(text = item, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (noteText.isNotBlank()) {
+                        LabeledSection("Note", noteText)
+                    }
+                    if (cleanExplanation.isNotBlank() &&
+                        situationText.isBlank() &&
+                        dos.isEmpty() &&
+                        donts.isEmpty() &&
+                        noteText.isBlank()
+                    ) {
+                        Text(
+                            text = cleanExplanation,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                LearnContentType.Grammar -> {
+                    if (point.structure.isNotBlank()) {
+                        LabeledSection(strings.practiceStructureLabel, point.structure)
+                    }
+                    if (point.meaning.isNotBlank()) {
+                        LabeledSection(strings.practiceMeaningLabel, point.meaning)
+                    }
+                    val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance).trim()
+                    if (cleanNuance.isNotBlank()) {
+                        LabeledSection(strings.practiceNuanceLabel, cleanNuance)
+                    }
+                }
+            }
         }
     }
 }

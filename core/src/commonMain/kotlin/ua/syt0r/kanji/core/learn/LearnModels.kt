@@ -85,12 +85,18 @@ data class LearnPointExtras(
         }
 
         fun plainTextPreview(rawNuance: String): String {
-            val decoded = decode(rawNuance) ?: return rawNuance
+            val decoded = decode(rawNuance) ?: return stripMeta(rawNuance)
             return when (decoded.parsedType) {
                 LearnContentType.General -> decoded.clue.ifBlank { decoded.read }
                 LearnContentType.Culture -> decoded.situation.ifBlank { decoded.note }
                 LearnContentType.Grammar -> decoded.note
             }
+        }
+
+        fun stripMeta(rawText: String): String {
+            val markerIdx = rawText.indexOf(META_PREFIX)
+            if (markerIdx < 0) return rawText.trim()
+            return rawText.substring(0, markerIdx).trim()
         }
     }
 }

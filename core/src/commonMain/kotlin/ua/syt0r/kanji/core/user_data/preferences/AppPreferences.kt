@@ -353,4 +353,11 @@ class AppPreferences(
         affectSync = true
     )
 
+    override val pinnedTestHistoryRoomId: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "pinned_test_history_room_id",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
 }

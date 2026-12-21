@@ -256,9 +256,11 @@ class GrammarPracticeViewModel(
         } else {
             _state.value = ScreenState.GeneratingTest(deckTitle = deck.title)
             val stats = withContext(Dispatchers.IO) { buildChapterQuizStats(targetDeckId, deckPoints) }
+            val effectiveContentType = stats.firstOrNull()?.contentType ?: contentType
             val result = grammarTestGenerator.generateTest(
                 deckTitle = deck.title,
                 stats = stats,
+                contentType = effectiveContentType,
                 questionCount = GrammarTestGenerator.DEFAULT_QUESTION_COUNT
             )
             val generated = result.getOrElse { err ->
@@ -335,6 +337,8 @@ class GrammarPracticeViewModel(
             } else {
                 0
             }
+            val extras = LearnPointExtras.decode(point.data.nuance)
+            val pointContentType = extras?.parsedType ?: contentType
             val cleanNuance = LearnPointExtras.plainTextPreview(point.data.nuance)
             GrammarPointQuizStat(
                 pointKey = point.data.key,
@@ -346,7 +350,14 @@ class GrammarPracticeViewModel(
                 totalAttempts = totalAttempts,
                 mistakes = mistakes,
                 lapses = lapses,
-                accuracyPercent = accuracyPercent
+                accuracyPercent = accuracyPercent,
+                contentType = pointContentType,
+                read = extras?.read.orEmpty().ifBlank { point.data.structure },
+                clue = extras?.clue.orEmpty().ifBlank { point.data.meaning },
+                situation = extras?.situation.orEmpty().ifBlank { point.data.structure },
+                dos = extras?.dos.orEmpty(),
+                donts = extras?.donts.orEmpty(),
+                note = extras?.note.orEmpty().ifBlank { point.data.meaning }
             )
         }
     }

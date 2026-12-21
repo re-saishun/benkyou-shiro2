@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -23,6 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +38,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -63,7 +72,9 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.stats.ui.Stats
 
 @Composable
 fun StatsScreenUI(
-    state: State<ScreenState>
+    state: State<ScreenState>,
+    onTogglePinTestHistory: (String) -> Unit = {},
+    onDeleteTestHistory: (Long) -> Unit = {}
 ) {
 
     AnimatedContent(
@@ -78,7 +89,11 @@ fun StatsScreenUI(
             }
 
             is ScreenState.Loaded -> {
-                LoadedState(it)
+                LoadedState(
+                    screenState = it,
+                    onTogglePinTestHistory = onTogglePinTestHistory,
+                    onDeleteTestHistory = onDeleteTestHistory
+                )
             }
         }
 
@@ -90,7 +105,9 @@ fun StatsScreenUI(
 @Composable
 fun StatsSectionUI(
     state: State<ScreenState>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTogglePinTestHistory: (String) -> Unit = {},
+    onDeleteTestHistory: (Long) -> Unit = {}
 ) {
     when (val screenState = state.value) {
         ScreenState.Loading -> {
@@ -248,14 +265,23 @@ fun StatsSectionUI(
                     )
                 }
 
-                TestHistorySection(records = statsData.testHistory)
+                TestHistorySection(
+                    records = statsData.testHistory,
+                    pinnedRoomId = statsData.pinnedTestHistoryRoomId,
+                    onTogglePin = onTogglePinTestHistory,
+                    onDelete = onDeleteTestHistory
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LoadedState(screenState: ScreenState.Loaded) {
+private fun LoadedState(
+    screenState: ScreenState.Loaded,
+    onTogglePinTestHistory: (String) -> Unit,
+    onDeleteTestHistory: (Long) -> Unit
+) {
     val statsData = screenState.stats
     val strings = resolveString { stats }
 
@@ -429,7 +455,12 @@ private fun LoadedState(screenState: ScreenState.Loaded) {
         }
 
         item(span = StaggeredGridItemSpan.FullLine) {
-            TestHistorySection(records = statsData.testHistory)
+            TestHistorySection(
+                records = statsData.testHistory,
+                pinnedRoomId = statsData.pinnedTestHistoryRoomId,
+                onTogglePin = onTogglePinTestHistory,
+                onDelete = onDeleteTestHistory
+            )
         }
 
         item(span = StaggeredGridItemSpan.FullLine) {
@@ -439,14 +470,24 @@ private fun LoadedState(screenState: ScreenState.Loaded) {
     }
 }
 
+private const val MAX_VISIBLE_TEST_HISTORY_ON_HOME = 3
+
 @Composable
 private fun TestHistorySection(
     records: List<LiveTestHistoryRecord>,
+    pinnedRoomId: String,
+    onTogglePin: (String) -> Unit,
+    onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val appColors = MaterialTheme.appColors
     val strings = resolveString { stats }
     val liveStrings = resolveString { liveTest }
+    var isEditing by remember { mutableStateOf(false) }
+
+    val displayedRecords = remember(records, isEditing) {
+        if (isEditing) records else records.take(MAX_VISIBLE_TEST_HISTORY_ON_HOME)
+    }
 
     Column(
         modifier = modifier
@@ -461,20 +502,44 @@ private fun TestHistorySection(
         ) {
             Header(text = strings.testHistoryTitle)
             if (records.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = appColors.progressTrack
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = records.size.toString(),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = appColors.textMuted,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = appColors.progressTrack
+                    ) {
+                        Text(
+                            text = records.size.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = appColors.textMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { isEditing = !isEditing },
+                        modifier = Modifier.testTag("stats_test_history_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isEditing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                            contentDescription = if (isEditing) "Done editing test history" else "Edit test history",
+                            tint = if (isEditing) appColors.accent else appColors.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
+        }
+
+        if (isEditing && records.isNotEmpty()) {
+            Text(
+                text = "Tap pin to keep 1 result at the top (max 3 shown on Home).",
+                style = MaterialTheme.typography.labelSmall,
+                color = appColors.textMuted
+            )
         }
 
         Card(
@@ -499,10 +564,11 @@ private fun TestHistorySection(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    records.forEachIndexed { index, record ->
+                    displayedRecords.forEachIndexed { index, record ->
                         if (index > 0) {
                             HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.6f))
                         }
+                        val isPinned = pinnedRoomId.isNotBlank() && record.roomId == pinnedRoomId
                         val formattedDate = record.recordedAt
                             .toLocalDateTime(TimeZone.currentSystemDefault())
                             .format(CommonDateTimeFormat)
@@ -515,58 +581,113 @@ private fun TestHistorySection(
                         } else {
                             liveStrings.saveResultHostSpectatorValue(record.totalParticipants)
                         }
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("stats_test_history_item_${record.id}"),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = appColors.accent.copy(alpha = 0.14f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = appColors.accent.copy(alpha = 0.14f)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            if (isPinned) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PushPin,
+                                                    contentDescription = "Pinned",
+                                                    tint = appColors.accent,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = record.roomCode,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    letterSpacing = 1.sp
+                                                ),
+                                                fontWeight = FontWeight.Bold,
+                                                color = appColors.accent
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = record.roomCode,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            letterSpacing = 1.sp
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = appColors.accent,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        text = record.roomName.ifBlank { "${record.category} · ${record.subMode}" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = appColors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                                 Text(
-                                    text = record.roomName.ifBlank { "${record.category} · ${record.subMode}" },
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = standingText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = appColors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    color = appColors.textPrimary
+                                )
+                                Text(
+                                    text = "$formattedDate  ·  ${record.category}/${record.subMode}  ·  v${record.appVersion}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = appColors.textMuted
                                 )
                             }
-                            Text(
-                                text = standingText,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = FontWeight.SemiBold,
-                                color = appColors.textPrimary
-                            )
-                            Text(
-                                text = "$formattedDate  ·  ${record.category}/${record.subMode}  ·  v${record.appVersion}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = appColors.textMuted
-                            )
+
+                            if (isEditing) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onTogglePin(record.roomId) },
+                                        modifier = Modifier.testTag("stats_test_history_pin_${record.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = if (isPinned) "Unpin test result" else "Pin test result",
+                                            tint = if (isPinned) appColors.accent else appColors.textMuted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDelete(record.id) },
+                                        modifier = Modifier.testTag("stats_test_history_delete_${record.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = "Delete test result",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    if (!isEditing && records.size > MAX_VISIBLE_TEST_HISTORY_ON_HOME) {
+                        HorizontalDivider(color = appColors.progressTrack.copy(alpha = 0.6f))
+                        Text(
+                            text = "+${records.size - MAX_VISIBLE_TEST_HISTORY_ON_HOME} more · Tap Edit to manage",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = appColors.textMuted
+                        )
                     }
                 }
             }

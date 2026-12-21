@@ -626,7 +626,7 @@ class DefaultLiveMultiplayerRepository(
 
     companion object {
         private const val CLIENT_ID_KEY = "live_multiplayer_client_id"
-        private const val WEB_GUEST_BASE_URL = "https://re-saishun.github.io/benkyou-shiro2/"
+        private const val WEB_GUEST_BASE_URL = "https://benkyoushiro.vercel.app/test"
         private const val WS_DEBOUNCE_MS = 120L
         private const val LIGHT_ROOM_SELECT =
             "id,code,room_name,host_client_id,category,sub_mode,status,host_plays,timer_seconds,current_index,question_started_at,versus_state,settings,created_at,updated_at"
