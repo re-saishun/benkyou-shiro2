@@ -26,6 +26,7 @@ fun GrammarPracticeScreen(
         onQuizOptionSelected = { viewModel.selectQuizOption(it) },
         onTestOptionSelected = { viewModel.selectTestOption(it) },
         onRetryTestGeneration = { viewModel.retryTestGeneration() },
+        onTranslateReference = { viewModel.translateReference(it) },
         onNext = { viewModel.next() },
         onFinishPractice = { viewModel.finishPractice() },
         navigateBack = { mainNavigationState.navigateBack() }

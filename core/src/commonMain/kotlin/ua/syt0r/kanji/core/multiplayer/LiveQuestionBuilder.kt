@@ -13,8 +13,15 @@ import ua.syt0r.kanji.core.japanese.isKana
 import ua.syt0r.kanji.core.japanese.kanaToRomaji
 import ua.syt0r.kanji.core.deck_organization.DeckOrganizationRepository
 import ua.syt0r.kanji.core.deck_organization.DeckScope
+import ua.syt0r.kanji.core.deck_organization.deckMetaKey
+import ua.syt0r.kanji.core.grammar.GrammarQuizAutoGenerator
+import ua.syt0r.kanji.core.grammar.GrammarTestGenerator
+import ua.syt0r.kanji.core.learn.LearnContentType
+import ua.syt0r.kanji.core.learn.LearnPointExtras
+import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.LetterPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.VocabPracticeRepository
+import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.extractShortChoiceMeaning
@@ -23,14 +30,18 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.saniti
 interface LiveQuestionBuilder {
     suspend fun getLetterDeckOptions(): List<LiveDeckOption>
     suspend fun getVocabDeckOptions(): List<LiveDeckOption>
+    suspend fun getLearnDeckOptions(contentType: LearnContentType): List<LiveDeckOption>
     suspend fun getLetterPreviewCharacters(deckIds: List<Long>): List<String>
     suspend fun getVocabPreviewWords(deckIds: List<Long>): List<String>
+    suspend fun getLearnPreviewTitles(deckIds: List<Long>): List<String>
     suspend fun buildQuestions(config: LiveTestSetupConfig): List<LiveQuestion>
 }
 
 class DefaultLiveQuestionBuilder(
     private val letterPracticeRepository: LetterPracticeRepository,
     private val vocabPracticeRepository: VocabPracticeRepository,
+    private val grammarPracticeRepository: GrammarPracticeRepository,
+    private val grammarTestGenerator: GrammarTestGenerator,
     private val vocabCardResolver: VocabCardResolver,
     private val appDataRepository: AppDataRepository,
     private val deckOrganizationRepository: DeckOrganizationRepository
@@ -54,6 +65,50 @@ class DefaultLiveQuestionBuilder(
                 val count = vocabPracticeRepository.getCardIdList(deck.id).size
                 LiveDeckOption(id = deck.id, title = deck.title, itemCount = count)
             }
+    }
+
+    override suspend fun getLearnDeckOptions(contentType: LearnContentType): List<LiveDeckOption> {
+        val snap = deckOrganizationRepository.getSnapshot()
+        val archivedIds = getArchivedDeckIds(contentType.deckScope)
+        val allDecks = grammarPracticeRepository.getDecks()
+        val allPointsByDeck = grammarPracticeRepository.getAllPoints().groupBy { it.deckId }
+        return allDecks.mapNotNull { deck ->
+            if (deck.id in archivedIds) return@mapNotNull null
+            val deckPoints = allPointsByDeck[deck.id].orEmpty()
+            val resolvedType = resolveLearnDeckType(snap, deck.id, deckPoints.firstOrNull()?.data?.nuance)
+            if (resolvedType != contentType) return@mapNotNull null
+            val cachedTestCount = runCatching {
+                grammarPracticeRepository.getTestCache(deck.id)?.let { entry ->
+                    grammarTestGenerator.decodeCachedQuestions(entry.questionsJson).size
+                } ?: 0
+            }.getOrDefault(0)
+            val totalQuestions = if (deckPoints.isNotEmpty()) {
+                maxOf(deckPoints.size, cachedTestCount)
+            } else {
+                cachedTestCount
+            }
+            if (totalQuestions <= 0) return@mapNotNull null
+            LiveDeckOption(
+                id = deck.id,
+                title = deck.title,
+                itemCount = totalQuestions
+            )
+        }
+    }
+
+    private fun resolveLearnDeckType(
+        snap: ua.syt0r.kanji.core.deck_organization.DeckOrganizationSnapshot,
+        deckId: Long,
+        sampleNuance: String?
+    ): LearnContentType {
+        for (type in LearnContentType.entries) {
+            val meta = snap.deckMetadata[deckMetaKey(type.deckScope, deckId)]
+            if (meta != null && meta.contentType.isNotBlank()) {
+                return LearnContentType.fromApiValue(meta.contentType)
+            }
+        }
+        val decoded = sampleNuance?.let { LearnPointExtras.decode(it) }
+        return decoded?.parsedType ?: LearnContentType.Grammar
     }
 
     private suspend fun getArchivedDeckIds(scope: String): Set<Long> {
@@ -80,11 +135,113 @@ class DefaultLiveQuestionBuilder(
             }
     }
 
+    override suspend fun getLearnPreviewTitles(deckIds: List<Long>): List<String> {
+        val preview = mutableListOf<String>()
+        for (deckId in deckIds) {
+            val points = grammarPracticeRepository.getPoints(deckId)
+            points.forEach { pt ->
+                val clean = LearnPointExtras.stripMeta(pt.data.title).stripFuriganaAnnotations()
+                if (clean.isNotBlank()) preview.add(clean)
+            }
+            val cached = runCatching {
+                grammarPracticeRepository.getTestCache(deckId)?.let { entry ->
+                    grammarTestGenerator.decodeCachedQuestions(entry.questionsJson)
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+            cached.forEach { q ->
+                val clean = LearnPointExtras.stripMeta(q.question).stripFuriganaAnnotations().take(40)
+                if (clean.isNotBlank()) preview.add(clean)
+            }
+        }
+        return preview.distinct()
+    }
+
     override suspend fun buildQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
         return when (config.category) {
             LiveCategory.Letters -> buildLetterQuestions(config)
             LiveCategory.Vocab -> buildVocabQuestions(config)
+            LiveCategory.General,
+            LiveCategory.Grammar,
+            LiveCategory.Culture -> buildLearnQuestions(config)
         }
+    }
+
+    private suspend fun buildLearnQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {
+        val allPoints = grammarPracticeRepository.getAllPoints()
+        val combined = mutableListOf<LiveQuestion>()
+        val seenPrompts = mutableSetOf<String>()
+
+        for (deckId in config.deckIds) {
+            val deckPoints = allPoints.filter { it.deckId == deckId }
+            if (deckPoints.isNotEmpty()) {
+                val quizItems = GrammarQuizAutoGenerator.buildQuizSession(
+                    deckPoints = deckPoints,
+                    allPoints = allPoints,
+                    targetCount = maxOf(config.questionCount, GrammarQuizAutoGenerator.DEFAULT_QUIZ_QUESTION_COUNT)
+                )
+                for (item in quizItems) {
+                    val prompt = LearnPointExtras.stripMeta(item.quiz.question).stripFuriganaAnnotations().trim()
+                    val options = item.quiz.options
+                        .map { LearnPointExtras.stripMeta(it).stripFuriganaAnnotations().trim() }
+                        .filter { it.isNotBlank() }
+                    if (prompt.isBlank() || options.size < 2) continue
+                    val safeIdx = item.quiz.correctIndex.coerceIn(0, options.lastIndex)
+                    val correctText = options[safeIdx]
+                    if (!seenPrompts.add("q|$prompt|$correctText")) continue
+                    val cleanTitle = LearnPointExtras.stripMeta(item.point.data.title).stripFuriganaAnnotations()
+                    val cleanExplanation = LearnPointExtras.stripMeta(item.quiz.explanation).stripFuriganaAnnotations()
+                    combined.add(
+                        LiveQuestion(
+                            index = combined.size,
+                            prompt = prompt,
+                            secondaryPrompt = cleanTitle.takeIf { it.isNotBlank() },
+                            reading = cleanTitle,
+                            romaji = "",
+                            meaning = cleanExplanation,
+                            options = options,
+                            correctAnswer = correctText,
+                            correctIndex = safeIdx
+                        )
+                    )
+                }
+            }
+
+            // Include cached AI Test questions if available
+            val cachedQuestions = runCatching {
+                grammarPracticeRepository.getTestCache(deckId)?.let { entry ->
+                    grammarTestGenerator.decodeCachedQuestions(entry.questionsJson)
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+
+            for (tq in cachedQuestions) {
+                val prompt = LearnPointExtras.stripMeta(tq.question).stripFuriganaAnnotations().trim()
+                val options = tq.options
+                    .map { LearnPointExtras.stripMeta(it).stripFuriganaAnnotations().trim() }
+                    .filter { it.isNotBlank() }
+                if (prompt.isBlank() || options.size < 2) continue
+                val safeIdx = tq.correctIndex.coerceIn(0, options.lastIndex)
+                val correctText = options[safeIdx]
+                if (!seenPrompts.add("t|$prompt|$correctText")) continue
+                val cleanFocus = tq.focusArea.ifBlank { "AI Test" }
+                val cleanExplanation = LearnPointExtras.stripMeta(tq.explanation).stripFuriganaAnnotations()
+                combined.add(
+                    LiveQuestion(
+                        index = combined.size,
+                        prompt = prompt,
+                        secondaryPrompt = cleanFocus,
+                        reading = cleanFocus,
+                        romaji = "",
+                        meaning = cleanExplanation,
+                        options = options,
+                        correctAnswer = correctText,
+                        correctIndex = safeIdx
+                    )
+                )
+            }
+        }
+
+        val ordered = if (config.shuffle) combined.shuffled() else combined
+        return ordered.take(config.questionCount).mapIndexed { idx, q -> q.copy(index = idx) }
     }
 
     private suspend fun buildLetterQuestions(config: LiveTestSetupConfig): List<LiveQuestion> {

@@ -144,6 +144,7 @@ fun GeneralDashboardScreenUI(
     navigateToVocabPractice: (MainDestination.VocabPractice) -> Unit,
     navigateToGrammarPractice: (MainDestination.GrammarPractice) -> Unit,
     navigateToLiveRoom: (MainDestination.LiveRoom) -> Unit,
+    navigateToLiveTestSetup: () -> Unit = {},
     textAnalysisClick: () -> Unit,
     onTogglePinTestHistory: (String) -> Unit = {},
     onDeleteTestHistory: (Long) -> Unit = {}
@@ -153,6 +154,7 @@ fun GeneralDashboardScreenUI(
     val openGrammarTab = { homeNavigationState?.navigate(HomeScreenTab.GrammarDashboard); Unit }
     val openSpeakTab = { homeNavigationState?.navigate(HomeScreenTab.Speak); Unit }
 
+    var showTestChoiceDialog by rememberSaveable { mutableStateOf(false) }
     var showJoinRoomDialog by rememberSaveable { mutableStateOf(false) }
 
     ScreenLayout(state) { screenState, snackbarHostState ->
@@ -176,7 +178,7 @@ fun GeneralDashboardScreenUI(
             navigateToCreateVocabDeck = navigateToCreateVocabDeck,
             navigateToCreateGrammarDeck = openGrammarTab,
             navigateToSpeak = openSpeakTab,
-            navigateToJoinLiveRoom = { showJoinRoomDialog = true },
+            navigateToJoinLiveRoom = { showTestChoiceDialog = true },
             navigateToLetterPractice = navigateToLetterPractice,
             navigateToVocabPractice = navigateToVocabPractice,
             navigateToGrammarPractice = navigateToGrammarPractice,
@@ -200,6 +202,51 @@ fun GeneralDashboardScreenUI(
             modifier = Modifier.testTag("home_text_analysis_button")
         )
 
+    }
+
+    if (showTestChoiceDialog) {
+        ua.syt0r.kanji.presentation.common.MultiplatformDialog(
+            onDismissRequest = { showTestChoiceDialog = false },
+            title = { Text("Test") },
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose whether to create a new test session or join an existing room.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            showTestChoiceDialog = false
+                            navigateToLiveTestSetup()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_test_create_button")
+                    ) {
+                        Text("Create")
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            showTestChoiceDialog = false
+                            showJoinRoomDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_test_join_button")
+                    ) {
+                        Text("Join")
+                    }
+                }
+            },
+            buttons = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showTestChoiceDialog = false }
+                ) {
+                    Text(resolveString { liveTest.cancelButton })
+                }
+            }
+        )
     }
 
     if (showJoinRoomDialog) {
@@ -634,7 +681,7 @@ private fun JoinLiveRoomRowCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = liveStrings.joinCardTitle,
+                    text = "Test",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = appColors.textPrimary,
@@ -642,7 +689,7 @@ private fun JoinLiveRoomRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = liveStrings.joinCardSubtitle,
+                    text = "Create or join a live test room",
                     style = MaterialTheme.typography.bodySmall,
                     color = appColors.textMuted,
                     maxLines = 1,
@@ -652,7 +699,7 @@ private fun JoinLiveRoomRowCard(
 
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = liveStrings.joinCardTitle,
+                contentDescription = "Test",
                 tint = appColors.textMuted,
                 modifier = Modifier.size(20.dp)
             )

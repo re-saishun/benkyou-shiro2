@@ -233,6 +233,12 @@ class AppPreferences(
         enableBackup = false
     )
 
+    override val learnFuriganaEnabled: SuspendedProperty<Boolean> = createProperty(
+        type = BooleanSuspendedPropertyType,
+        key = "learn_furigana_enabled",
+        initialValue = { true }
+    )
+
     override val dailyResetTime: SuspendedProperty<LocalTime> = createProperty(
         type = LocalTimeSuspendedPropertyType,
         key = "daily_reset_time",

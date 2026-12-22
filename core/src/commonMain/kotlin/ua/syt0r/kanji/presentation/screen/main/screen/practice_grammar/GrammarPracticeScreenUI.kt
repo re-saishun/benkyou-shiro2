@@ -47,7 +47,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Translate
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.japanese.containsJapaneseText
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
@@ -56,6 +58,8 @@ import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.presentation.common.AppListItem
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
+import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
+import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.CreatorCreditOverlay
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswerButtonsContainer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeEarlyFinishDialog
@@ -75,6 +79,7 @@ fun GrammarPracticeScreenUI(
     onQuizOptionSelected: (Int) -> Unit,
     onTestOptionSelected: (Int) -> Unit,
     onRetryTestGeneration: () -> Unit,
+    onTranslateReference: (String) -> Unit,
     onNext: () -> Unit,
     onFinishPractice: () -> Unit,
     navigateBack: () -> Unit
@@ -153,6 +158,7 @@ fun GrammarPracticeScreenUI(
                     onNextRead = onNextRead,
                     onQuizOptionSelected = onQuizOptionSelected,
                     onTestOptionSelected = onTestOptionSelected,
+                    onTranslateReference = onTranslateReference,
                     onNext = onNext
                 )
 
@@ -272,6 +278,7 @@ private fun ReviewContent(
     onNextRead: () -> Unit,
     onQuizOptionSelected: (Int) -> Unit,
     onTestOptionSelected: (Int) -> Unit,
+    onTranslateReference: (String) -> Unit,
     onNext: () -> Unit
 ) {
 
@@ -317,7 +324,12 @@ private fun ReviewContent(
             when (val step = state.step) {
                 is ReviewStep.Read -> ReadBody(
                     point = state.point,
-                    contentType = state.contentType
+                    contentType = state.contentType,
+                    showFurigana = state.furiganaEnabled,
+                    translatedReference = state.translatedReference,
+                    isTranslatingReference = state.isTranslatingReference,
+                    referenceTranslationError = state.referenceTranslationError,
+                    onTranslateReference = onTranslateReference
                 )
 
                 ReviewStep.QuizQuestion -> state.activeQuiz?.let { quiz ->
@@ -326,6 +338,11 @@ private fun ReviewContent(
                         contentType = state.contentType,
                         quiz = quiz,
                         selectedIndex = null,
+                        showFurigana = state.furiganaEnabled,
+                        translatedReference = state.translatedReference,
+                        isTranslatingReference = state.isTranslatingReference,
+                        referenceTranslationError = state.referenceTranslationError,
+                        onTranslateReference = onTranslateReference,
                         onOptionSelected = onQuizOptionSelected
                     )
                 }
@@ -336,6 +353,11 @@ private fun ReviewContent(
                         contentType = state.contentType,
                         quiz = quiz,
                         selectedIndex = step.selectedIndex,
+                        showFurigana = state.furiganaEnabled,
+                        translatedReference = state.translatedReference,
+                        isTranslatingReference = state.isTranslatingReference,
+                        referenceTranslationError = state.referenceTranslationError,
+                        onTranslateReference = onTranslateReference,
                         onOptionSelected = {}
                     )
                 }
@@ -346,6 +368,11 @@ private fun ReviewContent(
                         point = state.point,
                         contentType = state.contentType,
                         selectedIndex = null,
+                        showFurigana = state.furiganaEnabled,
+                        translatedReference = state.translatedReference,
+                        isTranslatingReference = state.isTranslatingReference,
+                        referenceTranslationError = state.referenceTranslationError,
+                        onTranslateReference = onTranslateReference,
                         onOptionSelected = onTestOptionSelected
                     )
                 }
@@ -356,6 +383,11 @@ private fun ReviewContent(
                         point = state.point,
                         contentType = state.contentType,
                         selectedIndex = step.selectedIndex,
+                        showFurigana = state.furiganaEnabled,
+                        translatedReference = state.translatedReference,
+                        isTranslatingReference = state.isTranslatingReference,
+                        referenceTranslationError = state.referenceTranslationError,
+                        onTranslateReference = onTranslateReference,
                         onOptionSelected = {}
                     )
                 }
@@ -464,13 +496,20 @@ private fun NextButton(onClick: () -> Unit) {
 @Composable
 private fun ColumnScope.ReadBody(
     point: GrammarPointData,
-    contentType: LearnContentType
+    contentType: LearnContentType,
+    showFurigana: Boolean,
+    translatedReference: String?,
+    isTranslatingReference: Boolean,
+    referenceTranslationError: String?,
+    onTranslateReference: (String) -> Unit
 ) {
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
+    val referenceText = extras?.reference.orEmpty().trim()
 
-    Text(
+    FuriganaLearnText(
         text = point.title,
+        showFurigana = showFurigana,
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold
     )
@@ -497,8 +536,9 @@ private fun ColumnScope.ReadBody(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
+                    FuriganaLearnText(
                         text = readContent.ifBlank { point.title },
+                        showFurigana = showFurigana,
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
@@ -520,8 +560,9 @@ private fun ColumnScope.ReadBody(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
-                        Text(
+                        FuriganaLearnText(
                             text = clueContent,
+                            showFurigana = showFurigana,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -538,7 +579,7 @@ private fun ColumnScope.ReadBody(
             val strings = resolveString { grammar }
 
             if (situationText.isNotBlank()) {
-                LabeledSection("Situation", situationText)
+                LabeledSection("Situation", situationText, showFurigana)
             }
 
             if (dos.isNotEmpty() || donts.isNotEmpty()) {
@@ -576,8 +617,9 @@ private fun ColumnScope.ReadBody(
                                         tint = MaterialTheme.extraColorScheme.success,
                                         modifier = Modifier.size(18.dp).padding(top = 2.dp)
                                     )
-                                    Text(
+                                    FuriganaLearnText(
                                         text = item,
+                                        showFurigana = showFurigana,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
@@ -614,8 +656,9 @@ private fun ColumnScope.ReadBody(
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp).padding(top = 2.dp)
                                     )
-                                    Text(
+                                    FuriganaLearnText(
                                         text = item,
+                                        showFurigana = showFurigana,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
@@ -626,7 +669,7 @@ private fun ColumnScope.ReadBody(
             }
 
             if (noteText.isNotBlank()) {
-                LabeledSection("Note", noteText)
+                LabeledSection("Note", noteText, showFurigana)
             }
 
             if (point.examples.isNotEmpty()) {
@@ -635,17 +678,17 @@ private fun ColumnScope.ReadBody(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
-                point.examples.forEach { ExampleCard(it) }
+                point.examples.forEach { ExampleCard(it, showFurigana) }
             }
         }
 
         LearnContentType.Grammar -> {
             val strings = resolveString { grammar }
-            LabeledSection(strings.practiceStructureLabel, point.structure)
-            LabeledSection(strings.practiceMeaningLabel, point.meaning)
+            LabeledSection(strings.practiceStructureLabel, point.structure, showFurigana)
+            LabeledSection(strings.practiceMeaningLabel, point.meaning, showFurigana)
             val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance)
             if (cleanNuance.isNotBlank()) {
-                LabeledSection(strings.practiceNuanceLabel, cleanNuance)
+                LabeledSection(strings.practiceNuanceLabel, cleanNuance, showFurigana)
             }
 
             if (point.examples.isNotEmpty()) {
@@ -654,15 +697,123 @@ private fun ColumnScope.ReadBody(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
-                point.examples.forEach { ExampleCard(it) }
+                point.examples.forEach { ExampleCard(it, showFurigana) }
             }
         }
+    }
+
+    if (referenceText.isNotBlank()) {
+        ReferenceCard(
+            referenceText = referenceText,
+            showFurigana = showFurigana,
+            translatedText = translatedReference,
+            isTranslating = isTranslatingReference,
+            errorMessage = referenceTranslationError,
+            onTranslateClick = { onTranslateReference(referenceText) }
+        )
     }
 
 }
 
 @Composable
-private fun LabeledSection(label: String, value: String) {
+private fun ReferenceCard(
+    referenceText: String,
+    showFurigana: Boolean,
+    translatedText: String?,
+    isTranslating: Boolean,
+    errorMessage: String?,
+    onTranslateClick: () -> Unit
+) {
+    val isJapanese = remember(referenceText) {
+        referenceText.stripFuriganaAnnotations().containsJapaneseText()
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("learn_reference_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Reference",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (isJapanese) {
+                    TextButton(
+                        onClick = onTranslateClick,
+                        enabled = !isTranslating,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("learn_reference_translate_button")
+                    ) {
+                        if (isTranslating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = "AI Translate",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isTranslating) "Translating..." else "AI Translate",
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
+            FuriganaLearnText(
+                text = referenceText,
+                showFurigana = showFurigana,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (!translatedText.isNullOrBlank()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                Text(
+                    text = "Translation",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = translatedText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledSection(
+    label: String,
+    value: String,
+    showFurigana: Boolean = true
+) {
     if (value.isBlank()) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -670,15 +821,19 @@ private fun LabeledSection(label: String, value: String) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
         )
-        Text(
+        FuriganaLearnText(
             text = value,
+            showFurigana = showFurigana,
             style = MaterialTheme.typography.bodyLarge
         )
     }
 }
 
 @Composable
-private fun ExampleCard(example: GrammarExample) {
+private fun ExampleCard(
+    example: GrammarExample,
+    showFurigana: Boolean = true
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -689,11 +844,12 @@ private fun ExampleCard(example: GrammarExample) {
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
+            FuriganaLearnText(
                 text = example.japanese,
+                showFurigana = showFurigana,
                 style = MaterialTheme.typography.titleMedium
             )
-            if (example.reading.isNotBlank()) {
+            if (showFurigana && example.reading.isNotBlank()) {
                 Text(
                     text = example.reading,
                     style = MaterialTheme.typography.bodySmall,
@@ -701,8 +857,9 @@ private fun ExampleCard(example: GrammarExample) {
                 )
             }
             if (example.translation.isNotBlank()) {
-                Text(
+                FuriganaLearnText(
                     text = example.translation,
+                    showFurigana = showFurigana,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -720,6 +877,11 @@ private fun ColumnScope.QuizBody(
     contentType: LearnContentType,
     quiz: GrammarQuiz,
     selectedIndex: Int?,
+    showFurigana: Boolean,
+    translatedReference: String?,
+    isTranslatingReference: Boolean,
+    referenceTranslationError: String?,
+    onTranslateReference: (String) -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     McqOptionsSection(
@@ -732,6 +894,11 @@ private fun ColumnScope.QuizBody(
         point = point,
         contentType = contentType,
         showRawExplanation = false,
+        showFurigana = showFurigana,
+        translatedReference = translatedReference,
+        isTranslatingReference = isTranslatingReference,
+        referenceTranslationError = referenceTranslationError,
+        onTranslateReference = onTranslateReference,
         onOptionSelected = onOptionSelected
     )
 }
@@ -742,6 +909,11 @@ private fun ColumnScope.TestMcqBody(
     point: GrammarPointData,
     contentType: LearnContentType,
     selectedIndex: Int?,
+    showFurigana: Boolean,
+    translatedReference: String?,
+    isTranslatingReference: Boolean,
+    referenceTranslationError: String?,
+    onTranslateReference: (String) -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     val tag = buildString {
@@ -761,6 +933,11 @@ private fun ColumnScope.TestMcqBody(
         point = point,
         contentType = contentType,
         showRawExplanation = true,
+        showFurigana = showFurigana,
+        translatedReference = translatedReference,
+        isTranslatingReference = isTranslatingReference,
+        referenceTranslationError = referenceTranslationError,
+        onTranslateReference = onTranslateReference,
         onOptionSelected = onOptionSelected
     )
 }
@@ -776,6 +953,11 @@ private fun ColumnScope.McqOptionsSection(
     point: GrammarPointData,
     contentType: LearnContentType,
     showRawExplanation: Boolean,
+    showFurigana: Boolean,
+    translatedReference: String?,
+    isTranslatingReference: Boolean,
+    referenceTranslationError: String?,
+    onTranslateReference: (String) -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     val success = MaterialTheme.extraColorScheme.success
@@ -786,8 +968,9 @@ private fun ColumnScope.McqOptionsSection(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = MaterialTheme.shapes.small
         ) {
-            Text(
+            FuriganaLearnText(
                 text = headerTag,
+                showFurigana = showFurigana,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -795,8 +978,9 @@ private fun ColumnScope.McqOptionsSection(
         }
     }
 
-    Text(
+    FuriganaLearnText(
         text = questionText,
+        showFurigana = showFurigana,
         style = MaterialTheme.typography.headlineSmall
     )
 
@@ -821,8 +1005,9 @@ private fun ColumnScope.McqOptionsSection(
             ),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Text(
+            FuriganaLearnText(
                 text = LearnPointExtras.stripMeta(option),
+                showFurigana = showFurigana,
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(16.dp)
             )
@@ -836,7 +1021,12 @@ private fun ColumnScope.McqOptionsSection(
             point = point,
             contentType = contentType,
             rawExplanation = explanation,
-            showRawExplanation = showRawExplanation
+            showRawExplanation = showRawExplanation,
+            showFurigana = showFurigana,
+            translatedReference = translatedReference,
+            isTranslatingReference = isTranslatingReference,
+            referenceTranslationError = referenceTranslationError,
+            onTranslateReference = onTranslateReference
         )
     }
 }
@@ -846,11 +1036,17 @@ private fun StructuredExplanationSection(
     point: GrammarPointData,
     contentType: LearnContentType,
     rawExplanation: String,
-    showRawExplanation: Boolean
+    showRawExplanation: Boolean,
+    showFurigana: Boolean,
+    translatedReference: String?,
+    isTranslatingReference: Boolean,
+    referenceTranslationError: String?,
+    onTranslateReference: (String) -> Unit
 ) {
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
     val cleanExplanation = remember(rawExplanation) { LearnPointExtras.stripMeta(rawExplanation) }
+    val referenceText = extras?.reference.orEmpty().trim()
     val strings = resolveString { grammar }
 
     Card(
@@ -869,8 +1065,9 @@ private fun StructuredExplanationSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showRawExplanation && cleanExplanation.isNotBlank()) {
-                Text(
+                FuriganaLearnText(
                     text = cleanExplanation,
+                    showFurigana = showFurigana,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
@@ -881,21 +1078,23 @@ private fun StructuredExplanationSection(
                     val readContent = extras?.read.orEmpty().ifBlank { point.structure }.trim()
                     val clueContent = extras?.clue.orEmpty().ifBlank { point.meaning }.trim()
                     if (point.title.isNotBlank()) {
-                        Text(
+                        FuriganaLearnText(
                             text = point.title,
+                            showFurigana = showFurigana,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     if (readContent.isNotBlank()) {
-                        LabeledSection("Read", readContent)
+                        LabeledSection("Read", readContent, showFurigana)
                     }
                     if (clueContent.isNotBlank()) {
-                        LabeledSection("Clue", clueContent)
+                        LabeledSection("Clue", clueContent, showFurigana)
                     }
                     if (readContent.isBlank() && clueContent.isBlank() && cleanExplanation.isNotBlank()) {
-                        Text(
+                        FuriganaLearnText(
                             text = cleanExplanation,
+                            showFurigana = showFurigana,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -908,14 +1107,15 @@ private fun StructuredExplanationSection(
                     val noteText = extras?.note.orEmpty().ifBlank { point.meaning }.trim()
 
                     if (point.title.isNotBlank()) {
-                        Text(
+                        FuriganaLearnText(
                             text = point.title,
+                            showFurigana = showFurigana,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     if (situationText.isNotBlank()) {
-                        LabeledSection("Situation", situationText)
+                        LabeledSection("Situation", situationText, showFurigana)
                     }
                     if (dos.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -936,7 +1136,11 @@ private fun StructuredExplanationSection(
                                         tint = MaterialTheme.extraColorScheme.success,
                                         modifier = Modifier.size(16.dp).padding(top = 2.dp)
                                     )
-                                    Text(text = item, style = MaterialTheme.typography.bodyMedium)
+                                    FuriganaLearnText(
+                                        text = item,
+                                        showFurigana = showFurigana,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                 }
                             }
                         }
@@ -960,13 +1164,17 @@ private fun StructuredExplanationSection(
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(16.dp).padding(top = 2.dp)
                                     )
-                                    Text(text = item, style = MaterialTheme.typography.bodyMedium)
+                                    FuriganaLearnText(
+                                        text = item,
+                                        showFurigana = showFurigana,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                 }
                             }
                         }
                     }
                     if (noteText.isNotBlank()) {
-                        LabeledSection("Note", noteText)
+                        LabeledSection("Note", noteText, showFurigana)
                     }
                     if (cleanExplanation.isNotBlank() &&
                         situationText.isBlank() &&
@@ -974,8 +1182,9 @@ private fun StructuredExplanationSection(
                         donts.isEmpty() &&
                         noteText.isBlank()
                     ) {
-                        Text(
+                        FuriganaLearnText(
                             text = cleanExplanation,
+                            showFurigana = showFurigana,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -983,18 +1192,29 @@ private fun StructuredExplanationSection(
 
                 LearnContentType.Grammar -> {
                     if (point.structure.isNotBlank()) {
-                        LabeledSection(strings.practiceStructureLabel, point.structure)
+                        LabeledSection(strings.practiceStructureLabel, point.structure, showFurigana)
                     }
                     if (point.meaning.isNotBlank()) {
-                        LabeledSection(strings.practiceMeaningLabel, point.meaning)
+                        LabeledSection(strings.practiceMeaningLabel, point.meaning, showFurigana)
                     }
                     val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance).trim()
                     if (cleanNuance.isNotBlank()) {
-                        LabeledSection(strings.practiceNuanceLabel, cleanNuance)
+                        LabeledSection(strings.practiceNuanceLabel, cleanNuance, showFurigana)
                     }
                 }
             }
         }
+    }
+
+    if (referenceText.isNotBlank()) {
+        ReferenceCard(
+            referenceText = referenceText,
+            showFurigana = showFurigana,
+            translatedText = translatedReference,
+            isTranslating = isTranslatingReference,
+            errorMessage = referenceTranslationError,
+            onTranslateClick = { onTranslateReference(referenceText) }
+        )
     }
 }
 
@@ -1060,7 +1280,12 @@ private fun SummaryContent(
             state.items.forEachIndexed { index, item ->
                 AppListItem(
                     leadingContent = { Text((index + 1).toString()) },
-                    headlineContent = { Text(item.title) },
+                    headlineContent = {
+                        FuriganaLearnText(
+                            text = item.title,
+                            showFurigana = state.furiganaEnabled
+                        )
+                    },
                     supportingContent = {
                         Text(
                             resolveString { commonPractice.formattedSrsInterval(item.nextInterval) }

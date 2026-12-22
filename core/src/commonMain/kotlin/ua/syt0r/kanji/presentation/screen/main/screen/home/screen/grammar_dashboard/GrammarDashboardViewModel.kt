@@ -59,6 +59,9 @@ class GrammarDashboardViewModel(
     private val _geminiApiKey = MutableStateFlow("")
     override val geminiApiKey: StateFlow<String> = _geminiApiKey.asStateFlow()
 
+    private val _furiganaEnabled = MutableStateFlow(true)
+    override val furiganaEnabled: StateFlow<Boolean> = _furiganaEnabled.asStateFlow()
+
     private val _selectedContentType = MutableStateFlow<LearnContentType?>(null)
     override val selectedContentType: StateFlow<LearnContentType?> = _selectedContentType.asStateFlow()
 
@@ -79,6 +82,7 @@ class GrammarDashboardViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             _geminiApiKey.value = appPreferences.grammarGeminiApiKey.get()
+            _furiganaEnabled.value = appPreferences.learnFuriganaEnabled.get()
         }
 
         val combinedRefreshFlow = merge(
@@ -192,19 +196,40 @@ class GrammarDashboardViewModel(
     }
 
     override fun createEmptyDeck(title: String) {
+        createStructuredDeck(
+            title = title,
+            level = "",
+            description = "",
+            points = emptyList()
+        )
+    }
+
+    override fun createStructuredDeck(
+        title: String,
+        level: String,
+        description: String,
+        points: List<ua.syt0r.kanji.core.user_data.database.GrammarPointData>
+    ) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         val type = _selectedContentType.value ?: LearnContentType.Grammar
         viewModelScope.launch(Dispatchers.IO) {
-            repository.createEmptyDeck(trimmed)
-            val created = repository.getDecks().firstOrNull { it.title == trimmed }
-            if (created != null) {
-                deckOrganizationRepository.setDeckMetadata(
-                    scope = type.deckScope,
-                    deckId = created.id,
-                    metadata = DeckExtraMetadata(contentType = type.apiValue)
-                )
-            }
+            val remoteId = "local-${kotlinx.datetime.Clock.System.now().toEpochMilliseconds()}"
+            val savedId = repository.savePack(
+                remoteId = remoteId,
+                title = trimmed,
+                level = level.trim(),
+                description = description.trim(),
+                sourceUrl = "",
+                version = 1,
+                points = points
+            )
+            deckOrganizationRepository.setDeckMetadata(
+                scope = type.deckScope,
+                deckId = savedId,
+                metadata = DeckExtraMetadata(contentType = type.apiValue)
+            )
+            _screenState.value = produceState()
         }
     }
 
@@ -276,10 +301,16 @@ class GrammarDashboardViewModel(
     }
 
     override fun saveGeminiApiKey(apiKey: String) {
+        saveLearnSettings(apiKey, _furiganaEnabled.value)
+    }
+
+    override fun saveLearnSettings(apiKey: String, furiganaEnabled: Boolean) {
         val trimmed = apiKey.trim()
         _geminiApiKey.value = trimmed
+        _furiganaEnabled.value = furiganaEnabled
         viewModelScope.launch(Dispatchers.IO) {
             appPreferences.grammarGeminiApiKey.set(trimmed)
+            appPreferences.learnFuriganaEnabled.set(furiganaEnabled)
         }
     }
 

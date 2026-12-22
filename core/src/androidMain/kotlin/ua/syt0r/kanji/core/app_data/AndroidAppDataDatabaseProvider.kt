@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val EnglishDatabaseName = "kanji_data_en"
 private const val IndonesianDatabaseName = "kanji_data_id"
 private const val LegacyDatabaseName = "kanji_data"
-private const val CurrentIndonesianPatchVersion = 2
+private const val CurrentIndonesianPatchVersion = 3
 private const val PrefKeyIndonesianPatchVersion = "indonesian_patch_version"
 private const val AppDataPrefsName = "app_data_prefs"
 

@@ -33,6 +33,7 @@ fun GeneralDashboardScreen(
         navigateToVocabPractice = { mainNavigationState.navigate(it) },
         navigateToGrammarPractice = { mainNavigationState.navigate(it) },
         navigateToLiveRoom = { mainNavigationState.navigate(it) },
+        navigateToLiveTestSetup = { mainNavigationState.navigate(MainDestination.LiveTestSetup) },
         textAnalysisClick = { mainNavigationState.navigate(MainDestination.TextAnalysis) },
         onTogglePinTestHistory = statsViewModel::togglePinTestHistory,
         onDeleteTestHistory = statsViewModel::deleteTestHistory

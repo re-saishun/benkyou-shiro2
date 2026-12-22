@@ -96,6 +96,7 @@ import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.common.ui.FancyLoading
+import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.rememberPracticeSharer
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.AccordionDeckGroupCard
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.ShareDeckDialog
@@ -127,6 +128,7 @@ fun GrammarDashboardScreenUI(
     screenState: State<ScreenState>,
     catalogState: State<CatalogState>,
     geminiApiKey: State<String>,
+    furiganaEnabled: State<Boolean>,
     selectedContentType: State<LearnContentType?>,
     catalogSource: State<PackSourceTab>,
     showArchived: State<Boolean>,
@@ -139,6 +141,13 @@ fun GrammarDashboardScreenUI(
     onCatalogRefresh: () -> Unit,
     onDownloadPack: (RemoteGrammarPack) -> Unit,
     onCreateEmptyDeck: (String) -> Unit,
+    onCreateStructuredDeck: (
+        title: String,
+        level: String,
+        description: String,
+        points: List<ua.syt0r.kanji.core.user_data.database.GrammarPointData>
+    ) -> Unit,
+    onOpenCreateEmptyScreen: (LearnContentType, String) -> Unit,
     onDeleteDeck: (GrammarDeckItem) -> Unit,
     onDeleteDecks: (List<Long>) -> Unit,
     onCreateAccordionGroup: (String, List<Long>) -> Unit,
@@ -146,7 +155,7 @@ fun GrammarDashboardScreenUI(
     onSetDeckArchived: (Long, Boolean) -> Unit,
     onSetGroupArchived: (String, Boolean) -> Unit,
     onSortDecks: (List<Long>, Boolean) -> Unit,
-    onSaveGeminiApiKey: (String) -> Unit,
+    onSaveLearnSettings: (String, Boolean) -> Unit,
     onExportDeckJson: suspend (Long) -> String?,
     onExportGroupJson: suspend (String) -> String?,
     onShareDeckToDatabase: (Long, String, String) -> Unit,
@@ -197,6 +206,10 @@ fun GrammarDashboardScreenUI(
             onCreateEmptyDeck = {
                 onCreateEmptyDeck(it)
                 showCatalogDialog = false
+            },
+            onOpenCreateEmpty = { draftTitle ->
+                showCatalogDialog = false
+                onOpenCreateEmptyScreen(activeCategory, draftTitle)
             }
         )
     }
@@ -204,9 +217,10 @@ fun GrammarDashboardScreenUI(
     if (showSettingsDialog) {
         GrammarSettingsDialog(
             currentKey = geminiApiKey.value,
+            currentFuriganaEnabled = furiganaEnabled.value,
             onDismissRequest = { showSettingsDialog = false },
-            onSave = {
-                onSaveGeminiApiKey(it)
+            onSave = { key, furigana ->
+                onSaveLearnSettings(key, furigana)
                 showSettingsDialog = false
             }
         )
@@ -402,6 +416,7 @@ fun GrammarDashboardScreenUI(
                                     GrammarListMode.Browsing -> DeckList(
                                         accordionGroups = state.accordionGroups,
                                         decks = state.decks,
+                                        furiganaEnabled = furiganaEnabled.value,
                                         onDeleteRequest = { deckToDelete = it },
                                         onShareDeck = { shareTarget = ShareTarget.Deck(it) },
                                         onShareGroup = { shareTarget = ShareTarget.Group(it) },
@@ -859,18 +874,20 @@ private fun GrammarSelectList(
 @Composable
 private fun GrammarSettingsDialog(
     currentKey: String,
+    currentFuriganaEnabled: Boolean,
     onDismissRequest: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String, Boolean) -> Unit
 ) {
     var apiKeyDraft by remember(currentKey) { mutableStateOf(currentKey) }
+    var furiganaDraft by remember(currentFuriganaEnabled) { mutableStateOf(currentFuriganaEnabled) }
 
     MultiplatformDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("Learn AI Settings") },
+        title = { Text("Learn Settings") },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Optionally provide your own Gemini API key for AI chapter test generation. Leave blank to use the built-in system AI.",
+                    text = "Optionally provide your own Gemini API key for AI chapter tests and AI Reference translation. Leave blank to use the built-in system AI for tests.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -890,13 +907,41 @@ private fun GrammarSettingsDialog(
                         Text("Use System Default")
                     }
                 }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { furiganaDraft = !furiganaDraft }
+                        .padding(vertical = 4.dp)
+                        .testTag("learn_furigana_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Furigana",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Show kanji readings above text in Learn content and AI tests.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = furiganaDraft,
+                        onCheckedChange = { furiganaDraft = it }
+                    )
+                }
             }
         },
         buttons = {
             TextButton(onClick = onDismissRequest) {
                 Text(resolveString { grammar.closeButton })
             }
-            Button(onClick = { onSave(apiKeyDraft) }) {
+            Button(onClick = { onSave(apiKeyDraft, furiganaDraft) }) {
                 Text("Save")
             }
         }
@@ -949,6 +994,7 @@ private fun EmptyState(
 private fun DeckList(
     accordionGroups: List<GrammarAccordionGroupItem>,
     decks: List<GrammarDeckItem>,
+    furiganaEnabled: Boolean,
     onDeleteRequest: (GrammarDeckItem) -> Unit,
     onShareDeck: (GrammarDeckItem) -> Unit,
     onShareGroup: (GrammarAccordionGroupItem) -> Unit,
@@ -981,6 +1027,7 @@ private fun DeckList(
                 group.decks.forEach { deck ->
                     GrammarDeckCard(
                         deck = deck,
+                        furiganaEnabled = furiganaEnabled,
                         onDeleteRequest = { onDeleteRequest(deck) },
                         onShareRequest = { onShareDeck(deck) },
                         onToggleArchiveRequest = { onToggleArchiveDeck(deck) },
@@ -993,6 +1040,7 @@ private fun DeckList(
         decks.forEach { deck ->
             GrammarDeckCard(
                 deck = deck,
+                furiganaEnabled = furiganaEnabled,
                 onDeleteRequest = { onDeleteRequest(deck) },
                 onShareRequest = { onShareDeck(deck) },
                 onToggleArchiveRequest = { onToggleArchiveDeck(deck) },
@@ -1008,6 +1056,7 @@ private fun DeckList(
 @Composable
 private fun GrammarDeckCard(
     deck: GrammarDeckItem,
+    furiganaEnabled: Boolean,
     onDeleteRequest: () -> Unit,
     onShareRequest: () -> Unit,
     onToggleArchiveRequest: () -> Unit,
@@ -1049,12 +1098,13 @@ private fun GrammarDeckCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Text(
+                    FuriganaLearnText(
                         text = deck.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        showFurigana = furiganaEnabled,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = appColors.textPrimary
                     )
                     Text(
                         text = resolveString { grammar.catalogPointCount }(deck.pointCount),
@@ -1106,12 +1156,11 @@ private fun GrammarDeckCard(
             }
 
             if (deck.description.isNotBlank()) {
-                Text(
+                FuriganaLearnText(
                     text = deck.description,
+                    showFurigana = furiganaEnabled,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

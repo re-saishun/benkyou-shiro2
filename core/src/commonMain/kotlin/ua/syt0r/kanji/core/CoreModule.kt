@@ -165,6 +165,8 @@ val coreModule = module {
         DefaultLiveQuestionBuilder(
             letterPracticeRepository = get(),
             vocabPracticeRepository = get(),
+            grammarPracticeRepository = get(),
+            grammarTestGenerator = get(),
             vocabCardResolver = get(),
             appDataRepository = get(),
             deckOrganizationRepository = get()

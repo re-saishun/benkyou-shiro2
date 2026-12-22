@@ -57,7 +57,7 @@ import ua.syt0r.kanji.presentation.screen.main.MainNavigationState
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.letters_dashboard.LettersDashboardScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.vocab_dashboard.VocabDashboardScreen
 
-private enum class MemorizeMode { Menu, Letters, Vocab, Test }
+private enum class MemorizeMode { Menu, Letters, Vocab }
 
 private data class MemorizeCardSummary(
     val decks: Int,
@@ -71,8 +71,8 @@ private data class MemorizeSummary(
 )
 
 /**
- * Entry point of the "Memorize" home tab. Shows 40% Letters, 40% Vocab, and 20% Test cards
- * in portrait, and opens the corresponding dashboard or multiplayer test setup inside the tab.
+ * Entry point of the "Memorize" home tab. Shows Letters and Vocab cards
+ * and opens the corresponding dashboard inside the tab.
  */
 @Composable
 fun MemorizeScreen(
@@ -94,8 +94,7 @@ fun MemorizeScreen(
         when (targetMode) {
             MemorizeMode.Menu -> MemorizeMenu(
                 onLettersClick = { mode = MemorizeMode.Letters },
-                onVocabClick = { mode = MemorizeMode.Vocab },
-                onTestClick = { mode = MemorizeMode.Test }
+                onVocabClick = { mode = MemorizeMode.Vocab }
             )
 
             MemorizeMode.Letters -> MemorizeSubScreen(
@@ -111,11 +110,6 @@ fun MemorizeScreen(
             ) {
                 VocabDashboardScreen(mainNavigationState = mainNavigationState)
             }
-
-            MemorizeMode.Test -> LiveTestSetupScreen(
-                mainNavigationState = mainNavigationState,
-                onExitTestSetup = { mode = MemorizeMode.Menu }
-            )
         }
 
     }
@@ -159,8 +153,7 @@ private fun MemorizeSubScreen(
 @Composable
 private fun MemorizeMenu(
     onLettersClick: () -> Unit,
-    onVocabClick: () -> Unit,
-    onTestClick: () -> Unit
+    onVocabClick: () -> Unit
 ) {
 
     val letterSrsManager = koinInject<LetterSrsManager>()
@@ -214,7 +207,7 @@ private fun MemorizeMenu(
                     summary = summary?.letters,
                     onClick = onLettersClick,
                     testTagValue = "memorize_letters_button",
-                    modifier = Modifier.weight(0.4f).fillMaxHeight()
+                    modifier = Modifier.weight(0.5f).fillMaxHeight()
                 )
                 MemorizeCard(
                     glyph = "語",
@@ -223,14 +216,7 @@ private fun MemorizeMenu(
                     summary = summary?.vocab,
                     onClick = onVocabClick,
                     testTagValue = "memorize_vocab_button",
-                    modifier = Modifier.weight(0.4f).fillMaxHeight()
-                )
-                MemorizeTestCompactCard(
-                    title = resolveString { memorize.testTitle },
-                    subtitle = resolveString { memorize.testSubtitle },
-                    onClick = onTestClick,
-                    isVertical = true,
-                    modifier = Modifier.weight(0.2f).fillMaxHeight()
+                    modifier = Modifier.weight(0.5f).fillMaxHeight()
                 )
             }
         } else {
@@ -245,7 +231,7 @@ private fun MemorizeMenu(
                     summary = summary?.letters,
                     onClick = onLettersClick,
                     testTagValue = "memorize_letters_button",
-                    modifier = Modifier.weight(0.4f).fillMaxWidth()
+                    modifier = Modifier.weight(0.5f).fillMaxWidth()
                 )
                 MemorizeCard(
                     glyph = "語",
@@ -254,14 +240,7 @@ private fun MemorizeMenu(
                     summary = summary?.vocab,
                     onClick = onVocabClick,
                     testTagValue = "memorize_vocab_button",
-                    modifier = Modifier.weight(0.4f).fillMaxWidth()
-                )
-                MemorizeTestCompactCard(
-                    title = resolveString { memorize.testTitle },
-                    subtitle = resolveString { memorize.testSubtitle },
-                    onClick = onTestClick,
-                    isVertical = false,
-                    modifier = Modifier.weight(0.2f).fillMaxWidth()
+                    modifier = Modifier.weight(0.5f).fillMaxWidth()
                 )
             }
         }
@@ -338,84 +317,4 @@ private fun MemorizeCard(
         }
     }
 
-}
-
-@Composable
-private fun MemorizeTestCompactCard(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    isVertical: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val appColors = MaterialTheme.appColors
-    Surface(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(onClick = onClick)
-            .testTag("memorize_test_button"),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = appColors.card,
-        contentColor = appColors.textPrimary,
-        border = appCardBorder(),
-        tonalElevation = if (appColors.useCardBorder) 0.dp else 1.dp
-    ) {
-        if (isVertical) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "試",
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = appColors.accent
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = appColors.textPrimary
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "試",
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = appColors.accent
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = appColors.textPrimary
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColors.textMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = title,
-                    tint = appColors.textMuted
-                )
-            }
-        }
-    }
 }

@@ -66,7 +66,7 @@ import javax.crypto.spec.SecretKeySpec
 private val desktopDataDir: File
     get() = File(System.getProperty("user.home"), ".kanji-dojo").apply { mkdirs() }
 
-private const val IndonesianPatchVersion = 2
+private const val IndonesianPatchVersion = 3
 
 private fun resolveSecret(envName: String, builtInDefault: String): String {
     val fromEnv = System.getenv(envName).orEmpty().trim()

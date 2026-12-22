@@ -62,7 +62,8 @@ data class LearnPointExtras(
     val situation: String = "",
     val dos: List<String> = emptyList(),
     val donts: List<String> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val reference: String = ""
 ) {
     val parsedType: LearnContentType
         get() = LearnContentType.fromApiValue(contentType)
@@ -154,6 +155,7 @@ data class SharedLearnPointDto(
     val dos: List<String> = emptyList(),
     val donts: List<String> = emptyList(),
     val note: String = "",
+    val reference: String = "",
     val examples: List<GrammarExample> = emptyList(),
     val quiz: SharedLearnQuizDto? = null
 )

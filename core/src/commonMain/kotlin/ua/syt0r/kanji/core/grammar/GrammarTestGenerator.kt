@@ -28,6 +28,7 @@ import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
+import ua.syt0r.kanji.presentation.common.ui.truncatePreservingFurigana
 
 @Serializable
 data class GrammarTestQuestion(
@@ -61,7 +62,8 @@ data class GrammarPointQuizStat(
     val situation: String = "",
     val dos: List<String> = emptyList(),
     val donts: List<String> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val reference: String = ""
 )
 
 data class GeneratedGrammarTest(
@@ -77,6 +79,10 @@ interface GrammarTestGenerator {
         contentType: LearnContentType = LearnContentType.Grammar,
         questionCount: Int = DEFAULT_QUESTION_COUNT
     ): Result<GeneratedGrammarTest>
+
+    suspend fun translateReference(text: String): Result<String>
+
+    suspend fun isFuriganaEnabled(): Boolean
 
     fun decodeCachedQuestions(jsonText: String): List<GrammarTestQuestion>
 
@@ -148,6 +154,64 @@ class DefaultGrammarTestGenerator(
         return parseAndValidateQuestions(jsonText)
     }
 
+    override suspend fun isFuriganaEnabled(): Boolean {
+        return appPreferences.learnFuriganaEnabled.get()
+    }
+
+    override suspend fun translateReference(text: String): Result<String> = runCatching {
+        val trimmedText = text.trim()
+        require(trimmedText.isNotEmpty()) { "Reference text is empty." }
+        val customApiKey = appPreferences.grammarGeminiApiKey.get().trim()
+        require(customApiKey.isNotEmpty()) {
+            "AI Translate requires your own Gemini API key. Add it in Learn → Settings."
+        }
+        val targetLanguage = when (appPreferences.contentLanguage.get()) {
+            PreferencesContentLanguage.Indonesian -> "Indonesian"
+            PreferencesContentLanguage.English -> "English"
+        }
+        val prompt = """
+            Translate the following Japanese reference text accurately and naturally into $targetLanguage.
+            Keep inline formatting and line breaks clean. If the text already has furigana annotations like 漢字[かんじ] or {漢字|かんじ}, ignore the ruby tags when translating so the result reads naturally.
+            Return ONLY the translated text without quotes, markdown fences, or commentary.
+
+            Text:
+            $trimmedText
+        """.trimIndent()
+        val requestBody = buildJsonObject {
+            putJsonArray("contents") {
+                add(buildJsonObject {
+                    putJsonArray("parts") {
+                        add(buildJsonObject { put("text", prompt) })
+                    }
+                })
+            }
+            putJsonObject("generationConfig") {
+                put("temperature", 0.2)
+            }
+        }.toString()
+
+        val primaryUrl = buildGeminiEndpoint("gemini-2.5-flash")
+        var response = networkClients.unauthenticatedClient.post(primaryUrl) {
+            header("x-goog-api-key", customApiKey)
+            contentType(ContentType.Application.Json)
+            setBody(requestBody)
+        }
+        var bodyText = response.bodyAsText()
+        if (response.status == HttpStatusCode.NotFound) {
+            val fallbackUrl = buildGeminiEndpoint("gemini-2.5-flash-lite")
+            response = networkClients.unauthenticatedClient.post(fallbackUrl) {
+                header("x-goog-api-key", customApiKey)
+                contentType(ContentType.Application.Json)
+                setBody(requestBody)
+            }
+            bodyText = response.bodyAsText()
+        }
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(extractErrorMessage(response.status.value, bodyText))
+        }
+        extractGeminiCandidateText(bodyText).trim()
+    }
+
     private suspend fun generateViaCustomGeminiKey(
         apiKey: String,
         deckTitle: String,
@@ -211,6 +275,7 @@ class DefaultGrammarTestGenerator(
                         putJsonArray("dos") { p.dos.take(5).forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                         putJsonArray("donts") { p.donts.take(5).forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                         put("note", p.note)
+                        put("reference", p.reference)
                         put("examples", buildJsonArray {
                             p.examples.take(2).forEach { ex ->
                                 add(buildJsonObject {
@@ -297,6 +362,7 @@ class DefaultGrammarTestGenerator(
                         if (exText.isNotBlank()) append("\n   examples: $exText")
                     }
                 }
+                if (p.reference.isNotBlank()) append("\n   reference: ${p.reference.truncatePreservingFurigana(260)}")
                 append("\n   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%")
             }
         }.joinToString("\n\n")
@@ -337,6 +403,7 @@ class DefaultGrammarTestGenerator(
         val prompt = """
             $roleAndMix
             - Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in $targetLanguage, the matching pointKey, and a short focusArea tag.
+            - IMPORTANT FURIGANA RULE: Whenever ANY Japanese kanji word appears in "question", "options", or "explanation", ALWAYS include inline furigana using the exact format 漢字[かんじ] (e.g., 食べる -> 食[た]べる, 日本語 -> 日本語[にほんご]). Preserve existing furigana annotations from the source material and add them if missing. Do NOT add furigana to pure hiragana or katakana.
             - NEVER include raw metadata prefixes such as LEARN_META:: or JSON fragments in questions or explanations.
             - Return valid JSON matching the schema only.
 

@@ -36,6 +36,7 @@ import ua.syt0r.kanji.core.user_data.database.GrammarPoint
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
+import ua.syt0r.kanji.presentation.common.ui.truncatePreservingFurigana
 
 @Serializable
 data class GrammarCatalogFile(
@@ -87,6 +88,7 @@ data class GrammarPackPoint(
     val dos: List<String> = emptyList(),
     val donts: List<String> = emptyList(),
     val note: String = "",
+    val reference: String = "",
     val examples: List<GrammarExample> = emptyList(),
     val quiz: GrammarPackQuiz? = null
 )
@@ -442,13 +444,16 @@ class DefaultGrammarCatalogService(
                     title = pt.data.title,
                     structure = if (effectiveType == LearnContentType.Grammar) pt.data.structure else "",
                     meaning = if (effectiveType == LearnContentType.Grammar) pt.data.meaning else "",
-                    nuance = if (effectiveType == LearnContentType.Grammar && decoded == null) pt.data.nuance else "",
+                    nuance = if (effectiveType == LearnContentType.Grammar) {
+                        decoded?.note ?: pt.data.nuance
+                    } else "",
                     read = if (effectiveType == LearnContentType.General) decoded?.read.orEmpty().ifBlank { pt.data.structure } else "",
                     clue = if (effectiveType == LearnContentType.General) decoded?.clue.orEmpty().ifBlank { pt.data.meaning } else "",
                     situation = if (effectiveType == LearnContentType.Culture) decoded?.situation.orEmpty().ifBlank { pt.data.structure } else "",
                     dos = if (effectiveType == LearnContentType.Culture) decoded?.dos.orEmpty() else emptyList(),
                     donts = if (effectiveType == LearnContentType.Culture) decoded?.donts.orEmpty() else emptyList(),
                     note = if (effectiveType == LearnContentType.Culture) decoded?.note.orEmpty().ifBlank { pt.data.meaning } else "",
+                    reference = decoded?.reference.orEmpty(),
                     examples = pt.data.examples,
                     quiz = pt.data.quiz?.let {
                         SharedLearnQuizDto(
@@ -484,7 +489,7 @@ class DefaultGrammarCatalogService(
                     LearnContentType.General -> {
                         val readText = point.read.ifBlank { point.structure.ifBlank { point.meaning } }
                         val clueText = point.clue.ifBlank { point.nuance.ifBlank { point.meaning } }
-                        val title = point.title.ifBlank { readText.take(40).ifBlank { key } }
+                        val title = point.title.ifBlank { readText.truncatePreservingFurigana(40).ifBlank { key } }
                         GrammarPointData(
                             key = key,
                             title = title,
@@ -494,7 +499,8 @@ class DefaultGrammarCatalogService(
                                 LearnPointExtras(
                                     contentType = LearnContentType.General.apiValue,
                                     read = readText,
-                                    clue = clueText
+                                    clue = clueText,
+                                    reference = point.reference.trim()
                                 )
                             ),
                             examples = point.examples,
@@ -505,7 +511,7 @@ class DefaultGrammarCatalogService(
                     LearnContentType.Culture -> {
                         val situationText = point.situation.ifBlank { point.structure }
                         val noteText = point.note.ifBlank { point.nuance.ifBlank { point.meaning } }
-                        val title = point.title.ifBlank { situationText.take(40).ifBlank { key } }
+                        val title = point.title.ifBlank { situationText.truncatePreservingFurigana(40).ifBlank { key } }
                         GrammarPointData(
                             key = key,
                             title = title,
@@ -517,7 +523,8 @@ class DefaultGrammarCatalogService(
                                     situation = situationText,
                                     dos = point.dos,
                                     donts = point.donts,
-                                    note = noteText
+                                    note = noteText,
+                                    reference = point.reference.trim()
                                 )
                             ),
                             examples = point.examples,
@@ -529,12 +536,23 @@ class DefaultGrammarCatalogService(
                         val title = point.title.ifBlank {
                             point.structure.ifBlank { point.meaning.ifBlank { key } }
                         }
+                        val encodedNuance = if (point.reference.isNotBlank()) {
+                            LearnPointExtras.encode(
+                                LearnPointExtras(
+                                    contentType = LearnContentType.Grammar.apiValue,
+                                    note = point.nuance,
+                                    reference = point.reference.trim()
+                                )
+                            )
+                        } else {
+                            point.nuance
+                        }
                         GrammarPointData(
                             key = key,
                             title = title,
                             structure = point.structure,
                             meaning = point.meaning,
-                            nuance = point.nuance,
+                            nuance = encodedNuance,
                             examples = point.examples,
                             quiz = quiz
                         )
@@ -563,6 +581,7 @@ class DefaultGrammarCatalogService(
                     dos = pt.dos,
                     donts = pt.donts,
                     note = pt.note,
+                    reference = pt.reference,
                     examples = pt.examples,
                     quiz = pt.quiz?.let {
                         GrammarPackQuiz(

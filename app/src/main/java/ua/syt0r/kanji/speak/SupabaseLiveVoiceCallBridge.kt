@@ -85,7 +85,7 @@ import kotlin.math.abs
 private const val TAG = "SupabaseLiveVoiceCall"
 private const val INPUT_SAMPLE_RATE = 16_000
 private const val OUTPUT_SAMPLE_RATE = 24_000
-private const val MIC_PCM_CHUNK_BYTES = 4096 // 2048 samples * 2 bytes/sample (16-bit mono)
+private const val MIC_PCM_CHUNK_BYTES = 2048 // 1024 samples * 2 bytes/sample (~64ms at 16kHz 16-bit mono)
 private const val DEFAULT_GEMINI_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
 
 private data class LiveSessionToken(
@@ -431,7 +431,7 @@ class SupabaseLiveVoiceCallBridge(
                         var isPlayingBurst = false
                         val silenceFrameBytes = ByteArray(MIC_PCM_CHUNK_BYTES)
                         while (isActive && !userRequestedStop) {
-                            val timeoutMs = if (serverTurnComplete.get()) 280L else 950L
+                            val timeoutMs = if (serverTurnComplete.get()) 120L else 650L
                             val chunk = withTimeoutOrNull(timeoutMs) {
                                 playbackChannel.receive()
                             }
@@ -440,7 +440,7 @@ class SupabaseLiveVoiceCallBridge(
                                     // Wait until hardware playbackHead catches up so final syllables never cut off
                                     val written = totalFramesWritten.get()
                                     if (written > 0L) {
-                                        val headDeadline = System.currentTimeMillis() + 1_200L
+                                        val headDeadline = System.currentTimeMillis() + 900L
                                         while (isActive && !userRequestedStop && !isFadingOutTrack.get() &&
                                             playbackChannel.isEmpty && System.currentTimeMillis() < headDeadline
                                         ) {
@@ -448,7 +448,7 @@ class SupabaseLiveVoiceCallBridge(
                                                 audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                                             }.getOrDefault(written)
                                             if (head >= written) break
-                                            delay(25L)
+                                            delay(15L)
                                         }
                                     }
                                     if (!playbackChannel.isEmpty) continue
@@ -469,12 +469,12 @@ class SupabaseLiveVoiceCallBridge(
                             }
 
                             while (isFadingOutTrack.get() && isActive && !userRequestedStop) {
-                                delay(15L)
+                                delay(12L)
                             }
 
                             if (!isPlayingBurst) {
                                 isPlayingBurst = true
-                                delay(45L) // small initial jitter cushion at burst start only
+                                delay(20L) // minimal initial jitter cushion at burst start only
                             }
 
                             if (!userRequestedStop && !isFadingOutTrack.get()) {
@@ -901,6 +901,15 @@ class SupabaseLiveVoiceCallBridge(
                 if (includeOptionalLatencyFields) {
                     putJsonObject("inputAudioTranscription") {}
                     putJsonObject("outputAudioTranscription") {}
+                    putJsonObject("realtimeInputConfig") {
+                        putJsonObject("automaticActivityDetection") {
+                            put("disabled", false)
+                            put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                            put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                            put("prefixPaddingMs", 120)
+                            put("silenceDurationMs", 450)
+                        }
+                    }
                 }
                 if (systemPrompt.isNotBlank()) {
                     putJsonObject("systemInstruction") {

@@ -38,6 +38,9 @@ data class LiveTestSetupUiState(
     val isLoadingDecks: Boolean = true,
     val isLoadingConfig: Boolean = false,
     val category: LiveCategory = LiveCategory.Letters,
+    val generalDecks: List<LiveDeckOption> = emptyList(),
+    val grammarDecks: List<LiveDeckOption> = emptyList(),
+    val cultureDecks: List<LiveDeckOption> = emptyList(),
     val letterDecks: List<LiveDeckOption> = emptyList(),
     val vocabDecks: List<LiveDeckOption> = emptyList(),
     val selectedDeckIds: Set<Long> = emptySet(),
@@ -66,8 +69,25 @@ data class LiveTestSetupUiState(
     val isCreating: Boolean = false,
     val errorMessage: String? = null
 ) {
+    fun decksFor(cat: LiveCategory): List<LiveDeckOption> = when (cat) {
+        LiveCategory.General -> generalDecks
+        LiveCategory.Grammar -> grammarDecks
+        LiveCategory.Culture -> cultureDecks
+        LiveCategory.Letters -> letterDecks
+        LiveCategory.Vocab -> vocabDecks
+    }
+
+    val availableCategories: List<LiveCategory>
+        get() = listOf(
+            LiveCategory.General,
+            LiveCategory.Grammar,
+            LiveCategory.Culture,
+            LiveCategory.Letters,
+            LiveCategory.Vocab
+        ).filter { decksFor(it).isNotEmpty() }
+
     val activeDecks: List<LiveDeckOption>
-        get() = if (category == LiveCategory.Letters) letterDecks else vocabDecks
+        get() = decksFor(category)
 
     val availableSubModes: List<LiveSubMode>
         get() = when (category) {
@@ -82,6 +102,9 @@ data class LiveTestSetupUiState(
                 LiveSubMode.Picker,
                 LiveSubMode.Writing
             )
+            LiveCategory.General,
+            LiveCategory.Grammar,
+            LiveCategory.Culture -> listOf(LiveSubMode.Picker)
         }
 
     val selectedCountLabel: Int
@@ -112,6 +135,21 @@ class LiveTestSetupViewModel(
     fun loadDecks() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoadingDecks = true)
+            val general = runCatching {
+                withContext(Dispatchers.IO) {
+                    questionBuilder.getLearnDeckOptions(ua.syt0r.kanji.core.learn.LearnContentType.General)
+                }
+            }.getOrDefault(emptyList())
+            val grammar = runCatching {
+                withContext(Dispatchers.IO) {
+                    questionBuilder.getLearnDeckOptions(ua.syt0r.kanji.core.learn.LearnContentType.Grammar)
+                }
+            }.getOrDefault(emptyList())
+            val culture = runCatching {
+                withContext(Dispatchers.IO) {
+                    questionBuilder.getLearnDeckOptions(ua.syt0r.kanji.core.learn.LearnContentType.Culture)
+                }
+            }.getOrDefault(emptyList())
             val letters = runCatching {
                 withContext(Dispatchers.IO) { questionBuilder.getLetterDeckOptions() }
             }.getOrDefault(emptyList())
@@ -120,31 +158,51 @@ class LiveTestSetupViewModel(
             }.getOrDefault(emptyList())
             val savedName = runCatching { repository.getSavedDisplayName() }.getOrDefault("")
             val current = _state.value
-            val initialDecks = if (current.category == LiveCategory.Letters) letters else vocab
+            val updated = current.copy(
+                isLoadingDecks = false,
+                generalDecks = general,
+                grammarDecks = grammar,
+                cultureDecks = culture,
+                letterDecks = letters,
+                vocabDecks = vocab,
+                hostNicknameDraft = savedName.ifBlank { "Host" }
+            )
+            val available = updated.availableCategories
+            val initialCategory = if (current.category in available) {
+                current.category
+            } else {
+                available.firstOrNull() ?: LiveCategory.Letters
+            }
+            val initialDecks = updated.decksFor(initialCategory)
+            val initialSubMode = defaultSubModeFor(initialCategory)
             val defaultSelected = if (current.selectedDeckIds.isEmpty() && initialDecks.isNotEmpty()) {
                 setOf(initialDecks.first().id)
             } else {
                 current.selectedDeckIds.filter { id -> initialDecks.any { it.id == id } }.toSet()
+                    .ifEmpty { initialDecks.firstOrNull()?.let { setOf(it.id) } ?: emptySet() }
             }
 
-            _state.value = current.copy(
-                isLoadingDecks = false,
-                letterDecks = letters,
-                vocabDecks = vocab,
-                selectedDeckIds = defaultSelected,
-                hostNicknameDraft = savedName.ifBlank { "Host" }
+            _state.value = updated.copy(
+                category = initialCategory,
+                subMode = initialSubMode,
+                selectedDeckIds = defaultSelected
             )
         }
+    }
+
+    private fun defaultSubModeFor(category: LiveCategory): LiveSubMode = when (category) {
+        LiveCategory.Letters -> LiveSubMode.Writing
+        LiveCategory.Vocab -> LiveSubMode.Flashcard
+        LiveCategory.General,
+        LiveCategory.Grammar,
+        LiveCategory.Culture -> LiveSubMode.Picker
     }
 
     fun selectCategory(category: LiveCategory) {
         val current = _state.value
         if (current.category == category) return
-        val nextDecks = if (category == LiveCategory.Letters) current.letterDecks else current.vocabDecks
-        val nextSubMode = when (category) {
-            LiveCategory.Letters -> LiveSubMode.Writing
-            LiveCategory.Vocab -> LiveSubMode.Flashcard
-        }
+        val nextDecks = current.decksFor(category)
+        val nextSubMode = defaultSubModeFor(category)
         reconcilePromptsForMode(current, category, nextSubMode)
         _state.value = current.copy(
             category = category,
@@ -205,6 +263,10 @@ class LiveTestSetupViewModel(
                     )
                 }
             }
+
+            LiveCategory.General,
+            LiveCategory.Grammar,
+            LiveCategory.Culture -> Unit
         }
     }
 
@@ -222,6 +284,9 @@ class LiveTestSetupViewModel(
                 when (current.category) {
                     LiveCategory.Letters -> questionBuilder.getLetterPreviewCharacters(deckIds)
                     LiveCategory.Vocab -> questionBuilder.getVocabPreviewWords(deckIds)
+                    LiveCategory.General,
+                    LiveCategory.Grammar,
+                    LiveCategory.Culture -> questionBuilder.getLearnPreviewTitles(deckIds)
                 }
             }
             val selector = PracticeConfigurationCardsSelectorState(

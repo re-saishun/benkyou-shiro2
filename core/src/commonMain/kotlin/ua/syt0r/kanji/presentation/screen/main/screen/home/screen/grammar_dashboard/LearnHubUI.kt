@@ -177,7 +177,8 @@ internal fun LearnCatalogDialog(
     onDismissRequest: () -> Unit,
     onRefresh: () -> Unit,
     onDownloadPack: (RemoteGrammarPack) -> Unit,
-    onCreateEmptyDeck: (String) -> Unit
+    onCreateEmptyDeck: (String) -> Unit,
+    onOpenCreateEmpty: (String) -> Unit = {}
 ) {
     val strings = resolveString { grammar }
     val appColors = MaterialTheme.appColors
@@ -384,14 +385,13 @@ internal fun LearnCatalogDialog(
                         modifier = Modifier.weight(1f)
                     )
                     Button(
-                        onClick = { onCreateEmptyDeck(localTitle) },
-                        enabled = localTitle.isNotBlank(),
+                        onClick = { onOpenCreateEmpty(localTitle.trim()) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("grammar_create_empty_button")
                     ) {
                         Text(
-                            text = strings.catalogCreateEmptyShortButton,
+                            text = "Create Empty",
                             maxLines = 1
                         )
                     }

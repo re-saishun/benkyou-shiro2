@@ -97,6 +97,8 @@ class GrammarPracticeViewModel(
     private var correctAnswersCount = 0
     private var answeredQuestionsCount = 0
     private var isCachedTest = false
+    private var furiganaEnabled = true
+    private val referenceTranslationCache = mutableMapOf<String, String>()
     private var currentAnswers: SrsAnswers? = null
 
     override fun initialize(configuration: GrammarPracticeScreenConfiguration) {
@@ -131,6 +133,47 @@ class GrammarPracticeViewModel(
         startSession()
     }
 
+    override fun translateReference(rawReference: String) {
+        val current = _state.value as? ScreenState.Review ?: return
+        val key = rawReference.trim()
+        if (key.isEmpty() || current.isTranslatingReference) return
+
+        val cached = referenceTranslationCache[key]
+        if (cached != null) {
+            _state.value = current.copy(
+                translatedReference = cached,
+                isTranslatingReference = false,
+                referenceTranslationError = null
+            )
+            return
+        }
+
+        _state.value = current.copy(
+            isTranslatingReference = true,
+            referenceTranslationError = null
+        )
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                grammarTestGenerator.translateReference(key)
+            }
+            val latest = _state.value as? ScreenState.Review ?: return@launch
+            if (latest.point.key != current.point.key) return@launch
+            result.onSuccess { translated ->
+                referenceTranslationCache[key] = translated
+                _state.value = latest.copy(
+                    translatedReference = translated,
+                    isTranslatingReference = false,
+                    referenceTranslationError = null
+                )
+            }.onFailure { err ->
+                _state.value = latest.copy(
+                    isTranslatingReference = false,
+                    referenceTranslationError = err.message ?: "Failed to translate reference."
+                )
+            }
+        }
+    }
+
     private fun startSession() {
         queue.clear()
         readItems.clear()
@@ -144,6 +187,7 @@ class GrammarPracticeViewModel(
         isCachedTest = false
 
         viewModelScope.launch {
+            furiganaEnabled = runCatching { grammarTestGenerator.isFuriganaEnabled() }.getOrDefault(true)
             when (practiceType) {
                 ScreenGrammarPracticeType.Read -> {
                     _state.value = ScreenState.Loading
@@ -357,7 +401,8 @@ class GrammarPracticeViewModel(
                 situation = extras?.situation.orEmpty().ifBlank { point.data.structure },
                 dos = extras?.dos.orEmpty(),
                 donts = extras?.donts.orEmpty(),
-                note = extras?.note.orEmpty().ifBlank { point.data.meaning }
+                note = extras?.note.orEmpty().ifBlank { point.data.meaning },
+                reference = extras?.reference.orEmpty()
             )
         }
     }
@@ -433,7 +478,9 @@ class GrammarPracticeViewModel(
         currentAnswers = answers
         reviewStart = now
 
-        val decodedType = LearnPointExtras.decode(item.point.data.nuance)?.parsedType ?: contentType
+        val decodedExtras = LearnPointExtras.decode(item.point.data.nuance)
+        val decodedType = decodedExtras?.parsedType ?: contentType
+        val refKey = decodedExtras?.reference.orEmpty().trim()
 
         _state.value = ScreenState.Review(
             point = item.point.data,
@@ -455,7 +502,9 @@ class GrammarPracticeViewModel(
             questionNumber = readIndex + 1,
             totalQuestions = readItems.size,
             canGoPrevious = readIndex > 0,
-            isLastReadItem = readIndex >= readItems.lastIndex
+            isLastReadItem = readIndex >= readItems.lastIndex,
+            furiganaEnabled = furiganaEnabled,
+            translatedReference = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
         )
     }
 
@@ -559,7 +608,9 @@ class GrammarPracticeViewModel(
 
         val isMcq = practiceType != ScreenGrammarPracticeType.Read
         val qNum = if (isMcq) (answeredQuestionsCount + 1).coerceAtMost(totalSessionQuestions) else 0
-        val decodedType = LearnPointExtras.decode(item.point.data.nuance)?.parsedType ?: contentType
+        val decodedExtras = LearnPointExtras.decode(item.point.data.nuance)
+        val decodedType = decodedExtras?.parsedType ?: contentType
+        val refKey = decodedExtras?.reference.orEmpty().trim()
 
         _state.value = ScreenState.Review(
             point = item.point.data,
@@ -587,7 +638,9 @@ class GrammarPracticeViewModel(
             activeTestQuestion = item.testQuestion,
             questionNumber = qNum,
             totalQuestions = totalSessionQuestions,
-            isCachedTest = isCachedTest
+            isCachedTest = isCachedTest,
+            furiganaEnabled = furiganaEnabled,
+            translatedReference = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
         )
     }
 
@@ -604,7 +657,8 @@ class GrammarPracticeViewModel(
                     reviews = it.reviews,
                     nextInterval = it.card.interval
                 )
-            }
+            },
+            furiganaEnabled = furiganaEnabled
         )
     }
 

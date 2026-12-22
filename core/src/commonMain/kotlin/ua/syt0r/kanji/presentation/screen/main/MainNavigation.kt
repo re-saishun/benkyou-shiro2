@@ -20,7 +20,9 @@ import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.DeckPickerScre
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_picker.data.DeckPickerScreenConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.feedback.FeedbackScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.feedback.FeedbackTopic
+import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.presentation.screen.main.screen.home.HomeScreen
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.CreateLearnDeckScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.SettingsScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreen
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenData
@@ -376,6 +378,40 @@ interface MainDestination {
 
     }
 
+    @Serializable
+    data object LiveTestSetup : MainDestination {
+
+        override val analyticsName: String = "live_test_setup"
+
+        @Composable
+        override fun Content(state: MainNavigationState) {
+            ua.syt0r.kanji.presentation.screen.main.screen.home.screen.memorize.LiveTestSetupScreen(
+                mainNavigationState = state,
+                onExitTestSetup = { state.navigateBack() }
+            )
+        }
+
+    }
+
+    @Serializable
+    data class CreateLearnDeck(
+        val contentType: String,
+        val initialTitle: String = ""
+    ) : MainDestination {
+
+        override val analyticsName: String = "create_learn_deck"
+
+        @Composable
+        override fun Content(state: MainNavigationState) {
+            CreateLearnDeckScreen(
+                contentType = LearnContentType.fromApiValue(contentType),
+                initialTitle = initialTitle,
+                mainNavigationState = state
+            )
+        }
+
+    }
+
 }
 
 sealed interface MainDestinationConfiguration<T : MainDestination> {
@@ -442,4 +478,6 @@ val defaultMainDestinations: List<MainDestinationConfiguration<*>> = listOf(
     MainDestination.GrammarPractice::class.configuration(),
     MainDestination.Account::class.configuration(),
     MainDestination.LiveRoom::class.configuration(),
+    MainDestination.LiveTestSetup.configuration(),
+    MainDestination.CreateLearnDeck::class.configuration(),
 )

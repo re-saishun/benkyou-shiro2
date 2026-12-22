@@ -4,6 +4,7 @@ import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.user_data.database.GrammarPoint
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
+import ua.syt0r.kanji.presentation.common.ui.truncatePreservingFurigana
 import kotlin.random.Random
 
 data class GeneratedGrammarQuizItem(
@@ -178,7 +179,7 @@ object GrammarQuizAutoGenerator {
                 out.add(
                     buildShuffledItem(
                         point = point,
-                        question = "What topic does this passage describe?\n${readText.take(260)}",
+                        question = "What topic does this passage describe?\n${readText.truncatePreservingFurigana(260)}",
                         correct = title,
                         distractors = distractors,
                         explanation = explanation,

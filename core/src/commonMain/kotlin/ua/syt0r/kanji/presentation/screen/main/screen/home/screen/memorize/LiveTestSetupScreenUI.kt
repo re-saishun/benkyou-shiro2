@@ -216,28 +216,31 @@ private fun TestDeckSelectionStage(
     val extraListSpacerState = rememberExtraListSpacerState()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Letters / Vocab Category Switcher
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            val selectedTabIndex = if (uiState.category == LiveCategory.Letters) 0 else 1
-            PrimaryTabRow(
-                selectedTabIndex = selectedTabIndex,
-                modifier = Modifier.widthIn(max = 400.dp)
+        // Dynamic Category Switcher (General, Grammar, Culture, Letters, Vocab) — hides empty categories
+        val availableCategories = uiState.availableCategories
+        if (availableCategories.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Tab(
-                    selected = uiState.category == LiveCategory.Letters,
-                    onClick = { onSelectCategory(LiveCategory.Letters) },
-                    text = { Text(strings.categoryLetters) },
-                    modifier = Modifier.testTag("live_setup_category_letters")
-                )
-                Tab(
-                    selected = uiState.category == LiveCategory.Vocab,
-                    onClick = { onSelectCategory(LiveCategory.Vocab) },
-                    text = { Text(strings.categoryVocab) },
-                    modifier = Modifier.testTag("live_setup_category_vocab")
-                )
+                items(items = availableCategories, key = { it.apiValue }) { cat ->
+                    FilterChip(
+                        selected = uiState.category == cat,
+                        onClick = { onSelectCategory(cat) },
+                        label = {
+                            Text(
+                                text = resolveLiveCategoryLabel(cat),
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("live_setup_category_${cat.apiValue}")
+                    )
+                }
             }
         }
 
@@ -502,6 +505,9 @@ private fun TestPracticeConfigurationStage(
     val configurationHeader = when (uiState.category) {
         LiveCategory.Letters -> resolveString { letterPractice.configurationTitle(practiceTypeTitle) }
         LiveCategory.Vocab -> resolveString { vocabPractice.configurationTitle(practiceTypeTitle) }
+        LiveCategory.General,
+        LiveCategory.Grammar,
+        LiveCategory.Culture -> "${resolveLiveCategoryLabel(uiState.category)} · $practiceTypeTitle"
     }
 
     PracticeConfigurationContainer(
@@ -853,6 +859,17 @@ private fun TestPracticeConfigurationStage(
                     }
                 }
             }
+
+            LiveCategory.General,
+            LiveCategory.Grammar,
+            LiveCategory.Culture -> {
+                Text(
+                    text = "Questions are automatically combined from Quiz and any cached AI Test items in the selected decks.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
@@ -917,7 +934,7 @@ private fun MultiplayerSettingsDialog(
 ) {
     val strings = resolveString { liveTest }
     val selectedCount = uiState.selectorState?.selectedCountIntState?.value ?: uiState.selectedCountLabel
-    val categoryLabel = if (uiState.category == LiveCategory.Letters) strings.categoryLetters else strings.categoryVocab
+    val categoryLabel = resolveLiveCategoryLabel(uiState.category)
     val modeLabel = resolveLiveSubModeLabel(uiState.category, uiState.subMode)
     val timerText = if (uiState.timerSeconds == 0) strings.timerOff else "${uiState.timerSeconds}s"
 
@@ -1041,6 +1058,18 @@ private fun MultiplayerSettingsDialog(
 }
 
 @Composable
+private fun resolveLiveCategoryLabel(category: LiveCategory): String {
+    val strings = resolveString { liveTest }
+    return when (category) {
+        LiveCategory.General -> "General"
+        LiveCategory.Grammar -> "Grammar"
+        LiveCategory.Culture -> "Culture"
+        LiveCategory.Letters -> strings.categoryLetters
+        LiveCategory.Vocab -> strings.categoryVocab
+    }
+}
+
+@Composable
 private fun resolveLiveSubModeLabel(category: LiveCategory, subMode: LiveSubMode): String {
     return when (category) {
         LiveCategory.Letters -> when (subMode) {
@@ -1055,5 +1084,8 @@ private fun resolveLiveSubModeLabel(category: LiveCategory, subMode: LiveSubMode
             LiveSubMode.Writing -> resolveString(ScreenVocabPracticeType.Writing.titleResolver)
             LiveSubMode.Reading -> resolveString(ScreenVocabPracticeType.ReadingPicker.titleResolver)
         }
+        LiveCategory.General,
+        LiveCategory.Grammar,
+        LiveCategory.Culture -> "Quiz & Test"
     }
 }

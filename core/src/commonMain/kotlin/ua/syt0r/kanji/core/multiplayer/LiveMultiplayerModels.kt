@@ -6,6 +6,15 @@ import kotlinx.serialization.json.JsonObject
 
 @Serializable
 enum class LiveCategory(val apiValue: String) {
+    @SerialName("general")
+    General("general"),
+
+    @SerialName("grammar")
+    Grammar("grammar"),
+
+    @SerialName("culture")
+    Culture("culture"),
+
     @SerialName("letters")
     Letters("letters"),
 

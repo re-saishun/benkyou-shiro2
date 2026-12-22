@@ -44,6 +44,9 @@ interface GrammarPracticeScreenContract {
         /** Test mode: retry AI question generation after an error */
         fun retryTestGeneration()
 
+        /** Translate Japanese reference text using user Gemini API key */
+        fun translateReference(rawReference: String)
+
         /** Quiz / Test mode: continue after the result was shown */
         fun next()
 
@@ -84,7 +87,11 @@ interface GrammarPracticeScreenContract {
             val totalQuestions: Int = 0,
             val isCachedTest: Boolean = false,
             val canGoPrevious: Boolean = false,
-            val isLastReadItem: Boolean = false
+            val isLastReadItem: Boolean = false,
+            val furiganaEnabled: Boolean = true,
+            val translatedReference: String? = null,
+            val isTranslatingReference: Boolean = false,
+            val referenceTranslationError: String? = null
         ) : ScreenState
 
         data class Summary(
@@ -92,7 +99,8 @@ interface GrammarPracticeScreenContract {
             val reviewsCount: Int,
             val correctCount: Int? = null,
             val totalCount: Int? = null,
-            val items: List<SummaryItem>
+            val items: List<SummaryItem>,
+            val furiganaEnabled: Boolean = true
         ) : ScreenState
 
     }

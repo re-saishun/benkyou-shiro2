@@ -19,6 +19,7 @@ fun GrammarDashboardScreen(
         screenState = viewModel.screenState.collectAsState(),
         catalogState = viewModel.catalogState.collectAsState(),
         geminiApiKey = viewModel.geminiApiKey.collectAsState(),
+        furiganaEnabled = viewModel.furiganaEnabled.collectAsState(),
         selectedContentType = viewModel.selectedContentType.collectAsState(),
         catalogSource = viewModel.catalogSource.collectAsState(),
         showArchived = viewModel.showArchived.collectAsState(),
@@ -31,6 +32,17 @@ fun GrammarDashboardScreen(
         onCatalogRefresh = { viewModel.loadCatalog(forceRefresh = true) },
         onDownloadPack = { viewModel.downloadPack(it) },
         onCreateEmptyDeck = { viewModel.createEmptyDeck(it) },
+        onCreateStructuredDeck = { title, level, description, points ->
+            viewModel.createStructuredDeck(title, level, description, points)
+        },
+        onOpenCreateEmptyScreen = { contentType, draftTitle ->
+            mainNavigationState.navigate(
+                MainDestination.CreateLearnDeck(
+                    contentType = contentType.apiValue,
+                    initialTitle = draftTitle
+                )
+            )
+        },
         onDeleteDeck = { viewModel.deleteDeck(it.deckId) },
         onDeleteDecks = { viewModel.deleteDecks(it) },
         onCreateAccordionGroup = { title, ids -> viewModel.createAccordionGroup(title, ids) },
@@ -38,7 +50,7 @@ fun GrammarDashboardScreen(
         onSetDeckArchived = { deckId, archived -> viewModel.setDeckArchived(deckId, archived) },
         onSetGroupArchived = { groupId, archived -> viewModel.setGroupArchived(groupId, archived) },
         onSortDecks = { ids, sortByTime -> viewModel.sortDecks(ids, sortByTime) },
-        onSaveGeminiApiKey = { viewModel.saveGeminiApiKey(it) },
+        onSaveLearnSettings = { key, furigana -> viewModel.saveLearnSettings(key, furigana) },
         onExportDeckJson = { viewModel.exportDeckJson(it) },
         onExportGroupJson = { viewModel.exportGroupJson(it) },
         onShareDeckToDatabase = { deckId, title, creator ->

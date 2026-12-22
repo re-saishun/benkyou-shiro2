@@ -22,6 +22,7 @@ interface PointStatInput {
   dos?: string[];
   donts?: string[];
   note?: string;
+  reference?: string;
   examples?: Array<{ japanese?: string; reading?: string; translation?: string }>;
   totalAttempts: number;
   mistakes: number;
@@ -58,11 +59,13 @@ function buildGeminiPayload(
       .map((ex) => `${ex.japanese ?? ""} (${ex.translation ?? ""})`)
       .filter((s) => s.trim().length > 3)
       .join(" | ");
+    const refLine = p.reference ? `   reference: ${p.reference}` : "";
     if (contentType === "general") {
       return [
         `${idx + 1}. key="${p.pointKey}" | title="${p.title}"`,
         p.read ? `   read: ${p.read}` : "",
         p.clue ? `   clue: ${p.clue}` : "",
+        refLine,
         `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
       ]
         .filter(Boolean)
@@ -76,6 +79,7 @@ function buildGeminiPayload(
         p.donts && p.donts.length > 0 ? `   dont: ${p.donts.join(" ; ")}` : "",
         p.note ? `   note: ${p.note}` : "",
         exampleStr ? `   examples: ${exampleStr}` : "",
+        refLine,
         `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
       ]
         .filter(Boolean)
@@ -86,6 +90,7 @@ function buildGeminiPayload(
       `${idx + 1}. key="${p.pointKey}" | title="${p.title}" | structure="${p.structure}" | meaning="${p.meaning}"`,
       cleanNuance ? `   nuance: ${cleanNuance}` : "",
       exampleStr ? `   examples: ${exampleStr}` : "",
+      refLine,
       `   quiz_stats: attempts=${p.totalAttempts}, mistakes=${p.mistakes}, lapses=${p.lapses}, accuracy=${p.accuracyPercent}%`,
     ]
       .filter(Boolean)
@@ -105,6 +110,7 @@ Rules:
 - Return exactly ${questionCount} multiple-choice questions (or fewer only if impossible, minimum 5).
 - Prioritize items where the student had lower quiz accuracy, more mistakes, or more lapses, while still covering the chapter thoroughly.
 - Every question MUST have exactly 4 distinct options, a valid 0-based correctIndex (0..3), a concise explanation in ${targetLanguage}, the matching pointKey, and a short focusArea tag.
+- IMPORTANT FURIGANA RULE: Whenever ANY Japanese kanji word appears in "question", "options", or "explanation", ALWAYS include inline furigana using the exact format 漢字[かんじ] (e.g., 食[た]べる, 日本語[にほんご]). Preserve existing furigana annotations from the source material and add them if missing. Do NOT add furigana to pure hiragana or katakana.
 - NEVER include raw metadata tags like LEARN_META:: or JSON fragments in questions or explanations.
 - Do NOT include markdown fences or extra text outside the JSON schema.
 
@@ -236,6 +242,7 @@ Deno.serve(async (req: Request) => {
       dos: Array.isArray(obj.dos) ? obj.dos.slice(0, 5).map((v) => String(v ?? "").slice(0, 200)) : [],
       donts: Array.isArray(obj.donts) ? obj.donts.slice(0, 5).map((v) => String(v ?? "").slice(0, 200)) : [],
       note: typeof obj.note === "string" ? obj.note.slice(0, 400) : "",
+      reference: typeof obj.reference === "string" ? obj.reference.slice(0, 300) : "",
       examples: Array.isArray(obj.examples) ? obj.examples.slice(0, 2) : [],
       totalAttempts: Number.isFinite(Number(obj.totalAttempts)) ? Number(obj.totalAttempts) : 0,
       mistakes: Number.isFinite(Number(obj.mistakes)) ? Number(obj.mistakes) : 0,

@@ -13,6 +13,7 @@ interface GrammarDashboardScreenContract {
         val screenState: StateFlow<ScreenState>
         val catalogState: StateFlow<CatalogState>
         val geminiApiKey: StateFlow<String>
+        val furiganaEnabled: StateFlow<Boolean>
         val selectedContentType: StateFlow<LearnContentType?>
         val catalogSource: StateFlow<PackSourceTab>
         val showArchived: StateFlow<Boolean>
@@ -25,6 +26,12 @@ interface GrammarDashboardScreenContract {
         fun loadCatalog(forceRefresh: Boolean = false)
         fun downloadPack(pack: RemoteGrammarPack)
         fun createEmptyDeck(title: String)
+        fun createStructuredDeck(
+            title: String,
+            level: String,
+            description: String,
+            points: List<ua.syt0r.kanji.core.user_data.database.GrammarPointData>
+        )
         fun deleteDeck(deckId: Long)
         fun deleteDecks(deckIds: List<Long>)
         fun createAccordionGroup(title: String, deckIds: List<Long>)
@@ -33,6 +40,7 @@ interface GrammarDashboardScreenContract {
         fun setGroupArchived(groupId: String, archived: Boolean)
         fun sortDecks(reorderedDeckIds: List<Long>, sortByReviewTime: Boolean)
         fun saveGeminiApiKey(apiKey: String)
+        fun saveLearnSettings(apiKey: String, furiganaEnabled: Boolean)
         suspend fun exportDeckJson(deckId: Long): String?
         suspend fun exportGroupJson(groupId: String): String?
         fun shareDeckToDatabase(deckId: Long, title: String, creator: String)
