@@ -5,6 +5,7 @@ import androidx.compose.runtime.State
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.StringResource
+import ua.syt0r.kanji.core.app_data.data.JapaneseWord
 import ua.syt0r.kanji.core.user_data.database.VocabCardData
 
 interface VocabCardScreenContract {
@@ -26,6 +27,8 @@ interface VocabCardScreenContract {
             val kanaOptions: List<VocabCardReadingSuggestion>,
             val meaningData: VocabCardMeaningData,
             val jmDictId: Long?,
+            val selectedJmDictId: MutableState<Long?>,
+            val detectedDictionaryMatches: State<List<JapaneseWord>>,
             val cardState: State<VocabCardEditState>
         ) : ScreenState
 

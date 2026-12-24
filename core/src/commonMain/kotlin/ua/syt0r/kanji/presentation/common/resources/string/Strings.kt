@@ -19,11 +19,18 @@ fun <T> resolveString(resolveScope: StringResolveScope<T>): T {
     return LocalStrings.current.resolveScope()
 }
 
-fun getStrings(): Strings {
-    return when (Locale.current.language) {
-        "ja" -> JapaneseStrings
-        "in", "id" -> IndonesianStrings
-        else -> EnglishStrings
+fun getStrings(
+    uiLanguage: ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage =
+        ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage.System
+): Strings {
+    return when (uiLanguage) {
+        ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage.English -> EnglishStrings
+        ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage.Indonesian -> IndonesianStrings
+        ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage.System -> when (Locale.current.language) {
+            "ja" -> JapaneseStrings
+            "in", "id" -> IndonesianStrings
+            else -> EnglishStrings
+        }
     }
 }
 
@@ -431,6 +438,10 @@ interface SettingsStrings {
     val contentLanguageTitle: String
     val contentLanguageEnglish: String
     val contentLanguageIndonesian: String
+    val uiLanguageTitle: String
+    val uiLanguageSystem: String
+    val uiLanguageEnglish: String
+    val uiLanguageIndonesian: String
     val feedbackTitle: String
     val account: String
     val sync: String

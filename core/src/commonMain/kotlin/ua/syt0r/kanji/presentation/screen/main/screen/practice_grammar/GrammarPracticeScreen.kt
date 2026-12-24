@@ -27,6 +27,10 @@ fun GrammarPracticeScreen(
         onTestOptionSelected = { viewModel.selectTestOption(it) },
         onRetryTestGeneration = { viewModel.retryTestGeneration() },
         onTranslateReference = { viewModel.translateReference(it) },
+        onAddWordToVocabDeck = { word, deckId, newTitle ->
+            viewModel.addWordToVocabDeck(word, deckId, newTitle)
+        },
+        onClearVocabSaveMessage = { viewModel.clearVocabSaveMessage() },
         onNext = { viewModel.next() },
         onFinishPractice = { viewModel.finishPractice() },
         navigateBack = { mainNavigationState.navigateBack() }

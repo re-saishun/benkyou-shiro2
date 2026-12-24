@@ -58,6 +58,13 @@ class LetterPracticeViewModel(
         }
     }
 
+    override fun saveConfiguration() {
+        val configurationState = _state.value as? ScreenState.Configuring ?: return
+        viewModelScope.launch {
+            updateConfigurationUseCase(configurationState.configuration)
+        }
+    }
+
     override fun configure() {
         val configurationState = _state.value as ScreenState.Configuring
         _state.value = ScreenState.Loading

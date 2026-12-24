@@ -47,6 +47,8 @@ fun GrammarDashboardScreen(
         onDeleteDecks = { viewModel.deleteDecks(it) },
         onCreateAccordionGroup = { title, ids -> viewModel.createAccordionGroup(title, ids) },
         onUngroupAccordion = { viewModel.ungroupAccordion(it) },
+        onUpdateAccordionGroup = { id, title, deckIds -> viewModel.updateAccordionGroup(id, title, deckIds) },
+        onAddDecksToGroup = { groupId, deckIds -> viewModel.addDecksToGroup(groupId, deckIds) },
         onSetDeckArchived = { deckId, archived -> viewModel.setDeckArchived(deckId, archived) },
         onSetGroupArchived = { groupId, archived -> viewModel.setGroupArchived(groupId, archived) },
         onSortDecks = { ids, sortByTime -> viewModel.sortDecks(ids, sortByTime) },

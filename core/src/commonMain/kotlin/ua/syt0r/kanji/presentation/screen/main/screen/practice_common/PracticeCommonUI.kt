@@ -99,6 +99,19 @@ import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.theme.neutralButtonColors
 import ua.syt0r.kanji.presentation.common.theme.snapToBiggerContainerCrossfadeTransitionSpec
 import ua.syt0r.kanji.presentation.common.ui.FilledTextField
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
+import ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+import ua.syt0r.kanji.presentation.common.resources.string.LocalStrings
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 
@@ -223,13 +236,23 @@ private fun ToolbarCountItem(count: Int, color: Color) {
 fun PracticeConfigurationContainer(
     onClick: () -> Unit,
     practiceTypeMessage: String,
+    onSaveClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
+    var showSavedFeedback by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showSavedFeedback) {
+        if (showSavedFeedback) {
+            delay(1500)
+            showSavedFeedback = false
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize()
             .wrapContentSize()
-            .widthIn(max = 400.dp)
+            .widthIn(max = 420.dp)
             .padding(horizontal = 20.dp)
             .padding(bottom = 20.dp)
     ) {
@@ -248,20 +271,280 @@ fun PracticeConfigurationContainer(
 
             content()
 
+            Spacer(Modifier.padding(bottom = 12.dp))
         }
 
-        Button(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium
-        ) {
-            Text(
-                text = resolveString { commonPractice.configurationCompleteButton }
-            )
+        if (onSaveClick != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onSaveClick()
+                        showSavedFeedback = true
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("practice_config_save_button")
+                ) {
+                    Text(
+                        text = when {
+                            showSavedFeedback && isIndonesian -> "Tersimpan"
+                            showSavedFeedback -> "Saved"
+                            isIndonesian -> "Simpan"
+                            else -> "Save"
+                        }
+                    )
+                }
+
+                Button(
+                    onClick = onClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("practice_config_start_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        text = resolveString { commonPractice.configurationCompleteButton }
+                    )
+                }
+            }
+        } else {
+            Button(
+                onClick = onClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("practice_config_start_button"),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    text = resolveString { commonPractice.configurationCompleteButton }
+                )
+            }
         }
 
     }
 
+}
+
+@Composable
+fun PracticeConfigurationAccordion(
+    title: String,
+    subtitle: String? = null,
+    summaryText: String? = null,
+    initiallyExpanded: Boolean = false,
+    testTag: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { expanded = !expanded }
+                .minimumInteractiveComponentSize()
+                .let { if (testTag != null) it.testTag(testTag) else it }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (!summaryText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = summaryText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ShareModeAccordion(
+    availableModes: List<Pair<String, String>>,
+    selectedModes: Set<String>,
+    onSelectedModesChange: (Set<String>) -> Unit,
+    testTagPrefix: String = "share_mode"
+) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
+    val validSelected = selectedModes.filter { key -> availableModes.any { it.first == key } }.toSet()
+    val summary = when (validSelected.size) {
+        0 -> if (isIndonesian) "Nonaktif" else "Off"
+        1 -> if (isIndonesian) "+1 mode" else "+1 mode"
+        else -> if (isIndonesian) "+${validSelected.size} mode" else "+${validSelected.size} modes"
+    }
+
+    PracticeConfigurationAccordion(
+        title = if (isIndonesian) "Share Mode" else "Share Mode",
+        subtitle = if (isIndonesian) {
+            "Hitung hasil review ke mode lain juga (tetap dihitung 1x per mode)"
+        } else {
+            "Count this review in other mode(s) too (counted once per mode)"
+        },
+        summaryText = summary,
+        testTag = "${testTagPrefix}_accordion"
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = validSelected.isEmpty(),
+                    onClick = { onSelectedModesChange(emptySet()) },
+                    label = { Text(if (isIndonesian) "Nonaktif" else "Off") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("${testTagPrefix}_off")
+                )
+
+                if (availableModes.isNotEmpty()) {
+                    FilterChip(
+                        selected = validSelected.size == 1,
+                        onClick = {
+                            if (validSelected.size != 1) {
+                                onSelectedModesChange(setOf(availableModes.first().first))
+                            }
+                        },
+                        label = { Text(if (isIndonesian) "+1 mode lain" else "+1 other mode") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("${testTagPrefix}_plus_1")
+                    )
+                }
+
+                if (availableModes.size >= 2) {
+                    FilterChip(
+                        selected = validSelected.size >= 2,
+                        onClick = {
+                            onSelectedModesChange(availableModes.map { it.first }.toSet())
+                        },
+                        label = { Text(if (isIndonesian) "+2 mode lain" else "+2 other modes") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("${testTagPrefix}_plus_2")
+                    )
+                }
+            }
+
+            if (validSelected.isNotEmpty()) {
+                Text(
+                    text = if (isIndonesian) "Pilih mode tujuan:" else "Target mode(s):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    availableModes.forEach { (key, label) ->
+                        val isSelected = key in validSelected
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                val next = validSelected.toMutableSet()
+                                if (isSelected) next.remove(key) else next.add(key)
+                                onSelectedModesChange(next)
+                            },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("${testTagPrefix}_target_$key")
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 class PracticeConfigurationCardsSelectorState(

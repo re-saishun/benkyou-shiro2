@@ -74,7 +74,9 @@ class DefaultGetVocabPracticeQueueDataUseCase(
                             cardId = card.cardId,
                             deckId = card.deckId,
                             questionMode = configuratedState.flashcard.questionMode.value,
-                            answerMode = configuratedState.flashcard.answerMode.value
+                            answerMode = configuratedState.flashcard.answerMode.value,
+                            cleanMode = configuratedState.flashcard.cleanMode.value,
+                            shareTargetModes = configuratedState.flashcard.shareModes.value
                         )
                     }
 
@@ -84,7 +86,9 @@ class DefaultGetVocabPracticeQueueDataUseCase(
                             deckId = card.deckId,
                             questionMode = configuratedState.readingPicker.questionMode.value,
                             answerMode = configuratedState.readingPicker.answerMode.value,
-                            showMeaning = configuratedState.readingPicker.showMeaning.value
+                            showMeaning = configuratedState.readingPicker.showMeaning.value,
+                            cleanMode = configuratedState.readingPicker.cleanMode.value,
+                            shareTargetModes = configuratedState.readingPicker.shareModes.value
                         )
                     }
 
@@ -104,7 +108,9 @@ class DefaultGetVocabPracticeQueueDataUseCase(
                             inputMode = configuratedState.writing.inputMode.value,
                             evaluator = evaluator,
                             noTranslationsLayout = configuratedState.writing.noTranslationsLayout.value,
-                            leftHandedMode = configuratedState.writing.leftHandedMode.value
+                            leftHandedMode = configuratedState.writing.leftHandedMode.value,
+                            cleanMode = configuratedState.writing.cleanMode.value,
+                            shareTargetModes = configuratedState.writing.shareModes.value
                         )
                     }
                 }

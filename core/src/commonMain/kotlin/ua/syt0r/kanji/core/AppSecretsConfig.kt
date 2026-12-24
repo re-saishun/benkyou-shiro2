@@ -10,6 +10,6 @@ interface AppSecretsConfig {
         get() = supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()
 
     val resolvedAppGithubUrl: String
-        get() = "https://github.com/re-saishun/benkyou"
+        get() = "https://github.com/re-saishun/benkyou-shiro2"
 
 }

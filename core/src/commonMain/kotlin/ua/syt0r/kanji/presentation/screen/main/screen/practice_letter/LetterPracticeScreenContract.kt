@@ -35,6 +35,7 @@ interface LetterPracticeScreenContract {
         val state: State<ScreenState>
 
         fun initialize(configuration: LetterPracticeScreenConfiguration)
+        fun saveConfiguration()
         fun configure()
 
         fun submitAnswer(answer: PracticeAnswer)

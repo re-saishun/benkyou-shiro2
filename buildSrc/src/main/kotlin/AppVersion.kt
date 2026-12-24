@@ -1,8 +1,8 @@
 object AppVersion {
 
-    const val versionCode = 2210
+    const val versionCode = 2300
 
-    const val versionName = "2.2.1"
+    const val versionName = "2.3.0"
 
     // Requires 3 numbers
     const val desktopAppVersion = versionName

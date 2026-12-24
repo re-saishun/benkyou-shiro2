@@ -204,13 +204,6 @@ fun SettingsScreenUI(
                                     testTag = "settings_backup_button",
                                     onClick = onBackupButtonClick
                                 )
-                                SettingsCategoryCard(
-                                    icon = Icons.Outlined.Sync,
-                                    title = resolveString { settings.sync },
-                                    subtitle = resolveString { sync.guideTitle },
-                                    testTag = "settings_sync_button",
-                                    onClick = onSyncButtonClick
-                                )
                                 Spacer(Modifier.height(20.dp))
                             }
                         }

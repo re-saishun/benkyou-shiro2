@@ -38,21 +38,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.ArrowOutward
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +70,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -78,8 +88,10 @@ import ua.syt0r.kanji.core.app_data.data.JapaneseWord
 import ua.syt0r.kanji.core.app_data.data.toFurigana
 import ua.syt0r.kanji.core.japanese.isHiragana
 import ua.syt0r.kanji.presentation.common.AppListItemDefaults
-import ua.syt0r.kanji.presentation.common.AutopaddedScrollableColumn
+import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.copyCentered
+import ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+import ua.syt0r.kanji.presentation.common.resources.string.LocalStrings
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.Dimens
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
@@ -173,28 +185,42 @@ fun VocabPracticeWritingUI(
         ) {
             when (LocalOrientation.current) {
                 Orientation.Portrait -> {
-                    AutopaddedScrollableColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        bottomOverlayContent = {
-                            Input(
-                                state = selectedReviewState,
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                                    .wrapContentSize()
-                                    .widthIn(max = 400.dp)
-                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                            )
-                        }
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxSize()
                     ) {
+                        val inputCanvasSize = minOf(
+                            maxWidth - 40.dp,
+                            maxHeight * 0.48f
+                        ).coerceIn(180.dp, 380.dp)
 
-                        Progress(
-                            reviewState = reviewState,
-                            revealAnswer = revealAnswer,
-                            onInfoClick = onInfoClick,
-                            onCharacterInfoClick = onCharacterInfoClick,
-                            modifier = Modifier.fillMaxSize().padding(20.dp)
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Progress(
+                                reviewState = reviewState,
+                                revealAnswer = revealAnswer,
+                                onInfoClick = onInfoClick,
+                                onCharacterInfoClick = onCharacterInfoClick,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                            )
 
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Input(
+                                    state = selectedReviewState,
+                                    modifier = Modifier.size(inputCanvasSize)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -354,11 +380,10 @@ private fun Progress(
 
         val isRevealedOrStudy = reviewState.isStudyMode.value || revealAnswer.value
         val showMeaningCard = isRevealedOrStudy || reviewState.questionMode == VocabQuestionMode.Meaning
+        val isIndonesian = LocalStrings.current === IndonesianStrings
 
-        VocabPromptBadgeRow(
-            questionMode = reviewState.questionMode,
-            answerMode = reviewState.answerMode
-        )
+        var showLettersInfoHelpDialog by remember { mutableStateOf(false) }
+        var detailDialogCharacter by remember(reviewState) { mutableStateOf<VocabCharacterDetails?>(null) }
 
         if (!isRevealedOrStudy) {
             when (reviewState.questionMode) {
@@ -366,28 +391,19 @@ private fun Progress(
                     val wordPrompt = reviewState.vocabReference.kanjiReading
                         ?: reviewState.vocabReference.kanaReading
                         ?: reviewState.kanaReading
-                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
-                    VocabPromptCard(
-                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
-                    ) {
+                    VocabPromptCard {
                         VocabAdaptiveFuriganaText(furiganaString = wordPrompt.toFurigana())
                     }
                 }
 
                 VocabQuestionMode.Kana -> {
-                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
-                    VocabPromptCard(
-                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
-                    ) {
+                    VocabPromptCard {
                         VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
                     }
                 }
 
                 VocabQuestionMode.Romaji -> {
-                    val qTitle = resolveString(reviewState.questionMode.titleResolver)
-                    VocabPromptCard(
-                        badge = resolveString { commonPractice.questionPromptBadge(qTitle) }
-                    ) {
+                    VocabPromptCard {
                         VocabAdaptiveRomajiText(romaji = reviewState.romaji)
                     }
                 }
@@ -395,8 +411,6 @@ private fun Progress(
                 VocabQuestionMode.Meaning -> Unit
             }
         } else {
-            val aTitle = resolveString(reviewState.answerMode.titleResolver)
-            val answerBadge = resolveString { commonPractice.answerPromptBadge(aTitle) }
             when (reviewState.answerMode) {
                 VocabQuestionMode.Word -> {
                     val wordAnswerText = reviewState.vocabReference.kanjiReading
@@ -410,27 +424,19 @@ private fun Progress(
                     } else {
                         reviewState.romaji
                     }
-                    VocabPromptCard(
-                        badge = answerBadge,
-                        subtitle = wordSubtitle
-                    ) {
+                    VocabPromptCard(subtitle = wordSubtitle) {
                         VocabAdaptiveFuriganaText(furiganaString = wordAnswerText.toFurigana())
                     }
                 }
 
                 VocabQuestionMode.Kana -> {
-                    VocabPromptCard(
-                        badge = answerBadge,
-                        subtitle = reviewState.romaji
-                    ) {
+                    VocabPromptCard(subtitle = reviewState.romaji) {
                         VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
                     }
                 }
 
                 VocabQuestionMode.Romaji -> {
-                    VocabPromptCard(
-                        badge = answerBadge
-                    ) {
+                    VocabPromptCard {
                         VocabAdaptiveRomajiText(romaji = reviewState.romaji)
                     }
                 }
@@ -504,103 +510,169 @@ private fun Progress(
         val lazyListState = rememberLazyListState()
         AutoscrollCharacterIndicatorRowLaunchedEffect(reviewState, lazyListState)
 
-        LazyRow(
-            modifier = Modifier,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            state = lazyListState
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { showLettersInfoHelpDialog = true },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("vocab_writing_letters_info_help_button")
+                    ) {
+                        Text(
+                            text = if (isIndonesian) "Info huruf" else "Letters info",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.HelpOutline,
+                            contentDescription = if (isIndonesian) "Info huruf" else "Letters info",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
 
-            items(reviewState.charactersData) {
-                CharacterStateIndicator(
-                    characterData = it,
-                    selectedState = reviewState.selected,
-                    isStudyMode = reviewState.isStudyMode.value
-                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    state = lazyListState
+                ) {
+                    items(reviewState.charactersData) { charData ->
+                        val isTileCompleted = (charData as? VocabCharacterWritingData.WithStrokes)
+                            ?.writerState?.value?.progress?.value is CharacterWritingProgress.Completed
+                        val canShowDetails = reviewState.isStudyMode.value ||
+                                isTileCompleted ||
+                                revealAnswer.value
+                        val details = reviewState.characterDetails[charData.character]
+
+                        CharacterStateIndicator(
+                            characterData = charData,
+                            selectedState = reviewState.selected,
+                            isStudyMode = reviewState.isStudyMode.value,
+                            onTileClick = {
+                                if (canShowDetails && details != null) {
+                                    detailDialogCharacter = details
+                                }
+                            }
+                        )
+                    }
+                }
             }
-
         }
 
-        SelectedCharacterInfoSection(
-            reviewState = reviewState,
-            onCharacterInfoClick = onCharacterInfoClick
-        )
+        if (showLettersInfoHelpDialog) {
+            MultiplatformDialog(
+                onDismissRequest = { showLettersInfoHelpDialog = false },
+                title = {
+                    Text(
+                        text = if (isIndonesian) "Info huruf" else "Letters info"
+                    )
+                },
+                content = {
+                    Text(
+                        text = if (isIndonesian) {
+                            "Ketuk salah satu kotak huruf untuk melihat detail huruf, urutan goresan, bacaan, dan artinya (tersedia saat mode petunjuk goresan atau setelah huruf selesai dijawab)."
+                        } else {
+                            "Tap a tile to view letter detail info, stroke order, readings, and meanings (available during hint stroke study mode or after answering)."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                buttons = {
+                    TextButton(
+                        onClick = { showLettersInfoHelpDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(if (isIndonesian) "Mengerti" else "Got it")
+                    }
+                }
+            )
+        }
+
+        detailDialogCharacter?.let { details ->
+            CharacterDetailPopupDialog(
+                details = details,
+                reviewState = reviewState,
+                isIndonesian = isIndonesian,
+                onDismiss = { detailDialogCharacter = null },
+                onOpenFullInfo = {
+                    detailDialogCharacter = null
+                    onCharacterInfoClick(details.character)
+                }
+            )
+        }
     }
 
 }
 
 @Composable
-private fun SelectedCharacterInfoSection(
+private fun CharacterDetailPopupDialog(
+    details: VocabCharacterDetails,
     reviewState: VocabReviewState.Writing,
-    onCharacterInfoClick: (String) -> Unit
+    isIndonesian: Boolean,
+    onDismiss: () -> Unit,
+    onOpenFullInfo: () -> Unit
 ) {
-    val selectedChar = reviewState.selected.value
-    val details = reviewState.characterDetails[selectedChar.character] ?: return
-    val isSelectedCompleted = (selectedChar as? VocabCharacterWritingData.WithStrokes)
-        ?.writerState?.value?.progress?.value !is CharacterWritingProgress.Writing
-    val revealCharacter = reviewState.isStudyMode.value || isSelectedCompleted
-
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+    MultiplatformDialog(
+        onDismissRequest = onDismiss,
+        title = {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = resolveString { vocabPractice.writingKanjiInfoTitle },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+                    text = details.character,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = resolveString { letterPractice.strokeCountTitle(details.strokes.size) },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                IconButton(
-                    enabled = revealCharacter,
-                    onClick = { onCharacterInfoClick(details.character) },
-                    modifier = Modifier.size(36.dp).testTag("vocab_writing_character_info_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowOutward,
-                        contentDescription = resolveString { vocabPractice.writingCharacterDetailsButton },
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
-
-            when (details) {
-                is VocabCharacterDetails.Kanji -> {
-                    val showMeanings = (revealCharacter ||
-                            (!reviewState.noTranslationsLayout &&
-                                    reviewState.answerMode != VocabQuestionMode.Meaning)) &&
-                            details.meanings.isNotEmpty()
-
-                    if (revealCharacter || showMeanings) {
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (details) {
+                    is VocabCharacterDetails.Kanji -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (revealCharacter) {
-                                VocabAnimatedKanjiPreview(
-                                    strokes = details.strokes,
-                                    radicals = details.radicals,
-                                    shouldHighlightRadicals = reviewState.radicalsHighlight,
-                                    toggleRadicalsHighlight = {
-                                        reviewState.radicalsHighlight.value = !reviewState.radicalsHighlight.value
-                                    }
-                                )
-                            }
-                            if (showMeanings) {
+                            VocabAnimatedKanjiPreview(
+                                strokes = details.strokes,
+                                radicals = details.radicals,
+                                shouldHighlightRadicals = reviewState.radicalsHighlight,
+                                toggleRadicalsHighlight = {
+                                    reviewState.radicalsHighlight.value = !reviewState.radicalsHighlight.value
+                                },
+                                modifier = Modifier.size(80.dp)
+                            )
+                            if (details.meanings.isNotEmpty()) {
                                 Text(
                                     text = details.meanings.joinToString(),
                                     style = MaterialTheme.typography.titleMedium,
@@ -608,9 +680,7 @@ private fun SelectedCharacterInfoSection(
                                 )
                             }
                         }
-                    }
 
-                    if (revealCharacter) {
                         KanjiReadingsContainer(
                             on = details.on,
                             kun = details.kun,
@@ -621,18 +691,16 @@ private fun SelectedCharacterInfoSection(
                             KanjiVariantsRow(variants = it)
                         }
                     }
-                }
 
-                is VocabCharacterDetails.Kana -> {
-                    if (revealCharacter) {
+                    is VocabCharacterDetails.Kana -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Kanji(
                                 strokes = details.strokes,
-                                modifier = Modifier.size(56.dp)
+                                modifier = Modifier.size(72.dp)
                             )
                             LetterPracticeKanaInfo(
                                 kanaSystem = details.kanaSystem,
@@ -643,8 +711,30 @@ private fun SelectedCharacterInfoSection(
                     }
                 }
             }
+        },
+        buttons = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(if (isIndonesian) "Tutup" else "Close")
+            }
+            Button(
+                onClick = onOpenFullInfo,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("vocab_writing_character_info_button")
+            ) {
+                Text(if (isIndonesian) "Detail lengkap" else "Full info")
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Default.ArrowOutward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-    }
+    )
 }
 
 @Composable
@@ -726,7 +816,8 @@ private enum class CharacterWritingDisplayState { NoWritingData, Writing, Correc
 private fun CharacterStateIndicator(
     characterData: VocabCharacterWritingData,
     selectedState: MutableState<VocabCharacterWritingData>,
-    isStudyMode: Boolean
+    isStudyMode: Boolean,
+    onTileClick: () -> Unit = {}
 ) {
 
     val state = when (characterData) {
@@ -775,11 +866,14 @@ private fun CharacterStateIndicator(
             text = characterData.character,
             color = textColor,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(MaterialTheme.shapes.small)
                 .clickable(
                     enabled = state != CharacterWritingDisplayState.NoWritingData
-                ) { selectedState.value = characterData }
+                ) {
+                    selectedState.value = characterData
+                    onTileClick()
+                }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(2.dp, borderColor, MaterialTheme.shapes.small)
                 .wrapContentSize()

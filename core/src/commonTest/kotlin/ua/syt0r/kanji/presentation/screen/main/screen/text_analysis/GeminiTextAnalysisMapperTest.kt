@@ -143,6 +143,7 @@ class GeminiTextAnalysisMapperTest {
             override val learnFuriganaEnabled: SuspendedProperty<Boolean> get() = error("Unused")
             override val dailyResetTime: SuspendedProperty<LocalTime> get() = error("Unused")
             override val contentLanguage: SuspendedProperty<PreferencesContentLanguage> get() = error("Unused")
+            override val uiLanguage: SuspendedProperty<ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage> get() = error("Unused")
             override val dailyStreak: SuspendedProperty<DailyStreakData> get() = error("Unused")
             override val textAnalysisProvider: SuspendedProperty<PreferencesTextAnalysisProvider> get() = error("Unused")
             override val textAnalysisGeminiApiKey: SuspendedProperty<String> get() = error("Unused")

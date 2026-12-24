@@ -21,13 +21,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlinx.datetime.Clock
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.app_data.AppDataRepository
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.supabase.SupabaseService
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
+import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 import ua.syt0r.kanji.presentation.common.ui.truncatePreservingFurigana
 
 @Serializable
@@ -82,7 +85,14 @@ interface GrammarTestGenerator {
 
     suspend fun translateReference(text: String): Result<String>
 
+    suspend fun translateReferenceRich(
+        text: String,
+        onProgress: (phase: ReferenceTranslatePhase, progress: Float) -> Unit = { _, _ -> }
+    ): Result<ReferenceTranslationEntry>
+
     suspend fun isFuriganaEnabled(): Boolean
+
+    suspend fun getContentLanguage(): PreferencesContentLanguage
 
     fun decodeCachedQuestions(jsonText: String): List<GrammarTestQuestion>
 
@@ -93,10 +103,28 @@ interface GrammarTestGenerator {
     }
 }
 
+@Serializable
+private data class RichTranslateAiPayload(
+    val fullTranslation: String = "",
+    val sentences: List<ReferenceSentenceTranslation> = emptyList(),
+    val words: List<RichTranslateAiWord> = emptyList()
+)
+
+@Serializable
+private data class RichTranslateAiWord(
+    val surface: String = "",
+    val baseForm: String = "",
+    val reading: String = "",
+    val meaning: String = "",
+    val explanation: String = "",
+    val partOfSpeech: String = ""
+)
+
 class DefaultGrammarTestGenerator(
     private val networkClients: NetworkClients,
     private val appPreferences: PreferencesContract.AppPreferences,
-    private val supabaseService: SupabaseService
+    private val supabaseService: SupabaseService,
+    private val appDataRepository: AppDataRepository
 ) : GrammarTestGenerator {
 
     private val json = Json {
@@ -158,7 +186,18 @@ class DefaultGrammarTestGenerator(
         return appPreferences.learnFuriganaEnabled.get()
     }
 
-    override suspend fun translateReference(text: String): Result<String> = runCatching {
+    override suspend fun getContentLanguage(): PreferencesContentLanguage {
+        return appPreferences.contentLanguage.get()
+    }
+
+    override suspend fun translateReference(text: String): Result<String> {
+        return translateReferenceRich(text).map { it.fullTranslation }
+    }
+
+    override suspend fun translateReferenceRich(
+        text: String,
+        onProgress: (phase: ReferenceTranslatePhase, progress: Float) -> Unit
+    ): Result<ReferenceTranslationEntry> = runCatching {
         val trimmedText = text.trim()
         require(trimmedText.isNotEmpty()) { "Reference text is empty." }
         val customApiKey = appPreferences.grammarGeminiApiKey.get().trim()
@@ -169,14 +208,76 @@ class DefaultGrammarTestGenerator(
             PreferencesContentLanguage.Indonesian -> "Indonesian"
             PreferencesContentLanguage.English -> "English"
         }
-        val prompt = """
-            Translate the following Japanese reference text accurately and naturally into $targetLanguage.
-            Keep inline formatting and line breaks clean. If the text already has furigana annotations like 漢字[かんじ] or {漢字|かんじ}, ignore the ruby tags when translating so the result reads naturally.
-            Return ONLY the translated text without quotes, markdown fences, or commentary.
 
-            Text:
-            $trimmedText
+        // Phase 1: Split sentences & scan the app's own dictionary DB first
+        onProgress(ReferenceTranslatePhase.ScanningDatabase, 0.12f)
+        val rawSentences = ReferenceTranslationHelper.splitSentences(trimmedText)
+            .ifEmpty { listOf(trimmedText) }
+        val cleanText = trimmedText.stripFuriganaAnnotations()
+        val candidateTerms = ReferenceTranslationHelper.extractCandidateTerms(cleanText).take(60)
+        val dbWordsBySurface = linkedMapOf<String, ReferenceWordItem>()
+        for ((idx, term) in candidateTerms.withIndex()) {
+            val hits = runCatching { appDataRepository.getWordsWithText(term, offset = 0, limit = 5) }
+                .getOrDefault(emptyList())
+            val exactHit = hits.firstOrNull { w ->
+                w.reading.kanjiReading == term || w.reading.kanaReading == term
+            }
+            if (exactHit != null) {
+                val primaryReading = exactHit.reading
+                val meaning = exactHit.combinedGlossary().take(180)
+                if (meaning.isNotBlank()) {
+                    dbWordsBySurface[term] = ReferenceWordItem(
+                        surface = term,
+                        baseForm = primaryReading.kanjiReading ?: primaryReading.kanaReading,
+                        reading = primaryReading.kanaReading,
+                        meaning = meaning,
+                        partOfSpeech = exactHit.partOfSpeechList.firstOrNull().orEmpty(),
+                        dictionaryId = exactHit.id,
+                        fromAppDb = true
+                    )
+                }
+            }
+            if (candidateTerms.isNotEmpty() && idx % 6 == 0) {
+                val frac = 0.12f + 0.22f * ((idx + 1).toFloat() / candidateTerms.size)
+                onProgress(ReferenceTranslatePhase.ScanningDatabase, frac.coerceAtMost(0.34f))
+            }
+        }
+
+        // Phase 2: Call Gemini for full + sentence-by-sentence + word-by-word analysis
+        onProgress(ReferenceTranslatePhase.TranslatingSentences, 0.45f)
+        val sentenceListPrompt = rawSentences.mapIndexed { index, s ->
+            "${index + 1}. ${s.stripFuriganaAnnotations()}"
+        }.joinToString("\n")
+        val dbWordsPrompt = if (dbWordsBySurface.isEmpty()) {
+            "(none found)"
+        } else {
+            dbWordsBySurface.values.take(35).joinToString("\n") { w ->
+                "- ${w.surface} (${w.reading}): ${w.meaning}"
+            }
+        }
+
+        val prompt = """
+            You are a precise Japanese-to-$targetLanguage teacher and translator.
+            Analyze the following Japanese reference text in THREE layers and return valid JSON matching the schema:
+            1. "fullTranslation": accurate, natural full translation into $targetLanguage (no furigana tags).
+            2. "sentences": EXACTLY ${rawSentences.size} items in the same order as the numbered sentences below. Each item has:
+               - "original": the original sentence text (without furigana tags).
+               - "translation": natural $targetLanguage translation for that single sentence.
+            3. "words": every important content word/kotoba/expression from the text (nouns, verbs, adjectives, adverbs, key grammar expressions — skip single-char trivial punctuation). For each item:
+               - "surface": exact word form appearing in the text (no furigana tags).
+               - "baseForm": dictionary form in kanji/kana.
+               - "reading": kana reading (hiragana/katakana).
+               - "meaning": concise $targetLanguage meaning.
+               - "partOfSpeech": short tag in $targetLanguage (e.g. Kata benda, Kata kerja, Kata sifat, Ekspresi).
+               - "explanation": 1-2 short clear sentences in $targetLanguage explaining its meaning/nuance in this context (for words already in the app DB below, keep their meaning consistent and add a brief contextual note).
+
+            Words already found in the app dictionary database:
+            $dbWordsPrompt
+
+            Numbered sentences (total ${rawSentences.size}):
+            $sentenceListPrompt
         """.trimIndent()
+
         val requestBody = buildJsonObject {
             putJsonArray("contents") {
                 add(buildJsonObject {
@@ -187,6 +288,51 @@ class DefaultGrammarTestGenerator(
             }
             putJsonObject("generationConfig") {
                 put("temperature", 0.2)
+                put("responseMimeType", "application/json")
+                putJsonObject("responseSchema") {
+                    put("type", "OBJECT")
+                    putJsonObject("properties") {
+                        putJsonObject("fullTranslation") { put("type", "STRING") }
+                        putJsonObject("sentences") {
+                            put("type", "ARRAY")
+                            putJsonObject("items") {
+                                put("type", "OBJECT")
+                                putJsonObject("properties") {
+                                    putJsonObject("original") { put("type", "STRING") }
+                                    putJsonObject("translation") { put("type", "STRING") }
+                                }
+                                putJsonArray("required") {
+                                    add(kotlinx.serialization.json.JsonPrimitive("original"))
+                                    add(kotlinx.serialization.json.JsonPrimitive("translation"))
+                                }
+                            }
+                        }
+                        putJsonObject("words") {
+                            put("type", "ARRAY")
+                            putJsonObject("items") {
+                                put("type", "OBJECT")
+                                putJsonObject("properties") {
+                                    putJsonObject("surface") { put("type", "STRING") }
+                                    putJsonObject("baseForm") { put("type", "STRING") }
+                                    putJsonObject("reading") { put("type", "STRING") }
+                                    putJsonObject("meaning") { put("type", "STRING") }
+                                    putJsonObject("partOfSpeech") { put("type", "STRING") }
+                                    putJsonObject("explanation") { put("type", "STRING") }
+                                }
+                                putJsonArray("required") {
+                                    add(kotlinx.serialization.json.JsonPrimitive("surface"))
+                                    add(kotlinx.serialization.json.JsonPrimitive("reading"))
+                                    add(kotlinx.serialization.json.JsonPrimitive("meaning"))
+                                }
+                            }
+                        }
+                    }
+                    putJsonArray("required") {
+                        add(kotlinx.serialization.json.JsonPrimitive("fullTranslation"))
+                        add(kotlinx.serialization.json.JsonPrimitive("sentences"))
+                        add(kotlinx.serialization.json.JsonPrimitive("words"))
+                    }
+                }
             }
         }.toString()
 
@@ -209,7 +355,80 @@ class DefaultGrammarTestGenerator(
         if (!response.status.isSuccess()) {
             throw IllegalStateException(extractErrorMessage(response.status.value, bodyText))
         }
-        extractGeminiCandidateText(bodyText).trim()
+
+        // Phase 3: Merge app DB entries + AI word explanations
+        onProgress(ReferenceTranslatePhase.TranslatingWords, 0.80f)
+        val rawAiJson = extractGeminiCandidateText(bodyText)
+            .trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val parsed = runCatching {
+            json.decodeFromString<RichTranslateAiPayload>(rawAiJson)
+        }.getOrElse {
+            RichTranslateAiPayload(fullTranslation = rawAiJson)
+        }
+
+        val alignedSentences = rawSentences.mapIndexed { idx, originalWithRuby ->
+            val aiSentence = parsed.sentences.getOrNull(idx)
+            ReferenceSentenceTranslation(
+                original = originalWithRuby,
+                translation = aiSentence?.translation?.trim().orEmpty()
+            )
+        }
+
+        val mergedWords = linkedMapOf<String, ReferenceWordItem>()
+        // Start with AI words ordered naturally as they appear in the text
+        parsed.words.forEach { aiWord ->
+            val surface = aiWord.surface.stripFuriganaAnnotations().trim()
+            if (surface.isEmpty()) return@forEach
+            val baseForm = aiWord.baseForm.stripFuriganaAnnotations().trim().ifEmpty { surface }
+            val dbHit = dbWordsBySurface[surface] ?: dbWordsBySurface[baseForm]
+            if (dbHit != null) {
+                mergedWords[surface] = dbHit.copy(
+                    surface = surface,
+                    baseForm = dbHit.baseForm.ifEmpty { baseForm },
+                    reading = dbHit.reading.ifEmpty { aiWord.reading.trim() },
+                    meaning = dbHit.meaning.ifEmpty { aiWord.meaning.trim() },
+                    partOfSpeech = aiWord.partOfSpeech.trim(),
+                    explanation = aiWord.explanation.trim().ifEmpty { dbHit.meaning }
+                )
+            } else {
+                mergedWords[surface] = ReferenceWordItem(
+                    surface = surface,
+                    baseForm = baseForm,
+                    reading = aiWord.reading.trim(),
+                    meaning = aiWord.meaning.trim(),
+                    partOfSpeech = aiWord.partOfSpeech.trim(),
+                    explanation = aiWord.explanation.trim(),
+                    dictionaryId = null,
+                    fromAppDb = false
+                )
+            }
+        }
+        // Include any DB-matched words that AI skipped
+        dbWordsBySurface.forEach { (surface, dbWord) ->
+            val alreadyCovered = mergedWords.containsKey(surface) ||
+                mergedWords.values.any { it.baseForm == dbWord.baseForm && it.dictionaryId == dbWord.dictionaryId }
+            if (!alreadyCovered) {
+                mergedWords[surface] = dbWord.copy(explanation = dbWord.meaning)
+            }
+        }
+
+        val fullTranslation = parsed.fullTranslation.trim()
+            .ifBlank { alignedSentences.joinToString(" ") { it.translation }.trim() }
+        require(fullTranslation.isNotEmpty()) { "AI returned an empty translation." }
+
+        onProgress(ReferenceTranslatePhase.Done, 1f)
+        ReferenceTranslationEntry(
+            sourceKey = ReferenceTranslationHelper.sourceKeyFor(trimmedText),
+            fullTranslation = fullTranslation,
+            sentences = alignedSentences,
+            words = mergedWords.values.toList(),
+            targetLanguage = targetLanguage,
+            translatedAtEpochMs = Clock.System.now().toEpochMilliseconds()
+        )
     }
 
     private suspend fun generateViaCustomGeminiKey(

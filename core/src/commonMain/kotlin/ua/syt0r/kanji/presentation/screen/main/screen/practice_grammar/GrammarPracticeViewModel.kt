@@ -12,6 +12,10 @@ import ua.syt0r.kanji.core.grammar.GrammarPointQuizStat
 import ua.syt0r.kanji.core.grammar.GrammarQuizAutoGenerator
 import ua.syt0r.kanji.core.grammar.GrammarTestGenerator
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.grammar.ReferenceTranslatePhase
+import ua.syt0r.kanji.core.grammar.ReferenceTranslationEntry
+import ua.syt0r.kanji.core.grammar.ReferenceTranslationHelper
+import ua.syt0r.kanji.core.grammar.ReferenceWordItem
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.srs.SrsAnswer
@@ -27,6 +31,11 @@ import ua.syt0r.kanji.core.user_data.database.GrammarPracticeRepository
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryItem
 import ua.syt0r.kanji.core.user_data.database.ReviewHistoryRepository
+import ua.syt0r.kanji.core.user_data.database.VocabCardData
+import ua.syt0r.kanji.core.user_data.database.VocabDeck
+import ua.syt0r.kanji.core.user_data.database.VocabPracticeRepository
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
+import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswers
@@ -47,7 +56,9 @@ class GrammarPracticeViewModel(
     private val srsCardRepository: SrsCardRepository,
     private val srsScheduler: SrsScheduler,
     private val reviewHistoryRepository: ReviewHistoryRepository,
-    private val timeUtils: TimeUtils
+    private val timeUtils: TimeUtils,
+    private val appPreferences: PreferencesContract.AppPreferences,
+    private val vocabPracticeRepository: VocabPracticeRepository
 ) : GrammarPracticeScreenContract.ViewModel {
 
     private class QueueItem(
@@ -98,7 +109,9 @@ class GrammarPracticeViewModel(
     private var answeredQuestionsCount = 0
     private var isCachedTest = false
     private var furiganaEnabled = true
-    private val referenceTranslationCache = mutableMapOf<String, String>()
+    private var contentLanguage = PreferencesContentLanguage.English
+    private val referenceTranslationCache = mutableMapOf<String, ReferenceTranslationEntry>()
+    private var vocabDecks: List<VocabDeck> = emptyList()
     private var currentAnswers: SrsAnswers? = null
 
     override fun initialize(configuration: GrammarPracticeScreenConfiguration) {
@@ -135,14 +148,17 @@ class GrammarPracticeViewModel(
 
     override fun translateReference(rawReference: String) {
         val current = _state.value as? ScreenState.Review ?: return
-        val key = rawReference.trim()
-        if (key.isEmpty() || current.isTranslatingReference) return
+        val trimmed = rawReference.trim()
+        if (trimmed.isEmpty() || current.isTranslatingReference) return
+        val key = ReferenceTranslationHelper.sourceKeyFor(trimmed)
 
         val cached = referenceTranslationCache[key]
         if (cached != null) {
             _state.value = current.copy(
-                translatedReference = cached,
+                referenceTranslation = cached,
                 isTranslatingReference = false,
+                referenceTranslatePhase = ReferenceTranslatePhase.Done,
+                referenceTranslateProgress = 1f,
                 referenceTranslationError = null
             )
             return
@@ -150,27 +166,106 @@ class GrammarPracticeViewModel(
 
         _state.value = current.copy(
             isTranslatingReference = true,
+            referenceTranslatePhase = ReferenceTranslatePhase.ScanningDatabase,
+            referenceTranslateProgress = 0.08f,
             referenceTranslationError = null
         )
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                grammarTestGenerator.translateReference(key)
+                grammarTestGenerator.translateReferenceRich(
+                    text = trimmed,
+                    onProgress = { phase, progress ->
+                        val active = _state.value as? ScreenState.Review ?: return@translateReferenceRich
+                        if (active.point.key == current.point.key && active.isTranslatingReference) {
+                            _state.value = active.copy(
+                                referenceTranslatePhase = phase,
+                                referenceTranslateProgress = progress
+                            )
+                        }
+                    }
+                )
             }
             val latest = _state.value as? ScreenState.Review ?: return@launch
             if (latest.point.key != current.point.key) return@launch
-            result.onSuccess { translated ->
-                referenceTranslationCache[key] = translated
+            result.onSuccess { entry ->
+                referenceTranslationCache[key] = entry
+                launch(Dispatchers.IO) {
+                    runCatching {
+                        appPreferences.referenceTranslationHistoryJson.set(
+                            ReferenceTranslationHelper.encodeHistory(referenceTranslationCache)
+                        )
+                    }
+                }
                 _state.value = latest.copy(
-                    translatedReference = translated,
+                    referenceTranslation = entry,
                     isTranslatingReference = false,
+                    referenceTranslatePhase = ReferenceTranslatePhase.Done,
+                    referenceTranslateProgress = 1f,
                     referenceTranslationError = null
                 )
             }.onFailure { err ->
                 _state.value = latest.copy(
                     isTranslatingReference = false,
+                    referenceTranslatePhase = ReferenceTranslatePhase.Idle,
+                    referenceTranslateProgress = 0f,
                     referenceTranslationError = err.message ?: "Failed to translate reference."
                 )
             }
+        }
+    }
+
+    override fun addWordToVocabDeck(
+        word: ReferenceWordItem,
+        existingDeckId: Long?,
+        newDeckTitle: String?
+    ) {
+        val display = word.baseForm.ifBlank { word.surface }.trim()
+        val kana = word.reading.ifBlank { display }.trim()
+        if (display.isEmpty() || kana.isEmpty()) return
+        val kanji = if (display != kana) display else null
+        val cardData = VocabCardData(
+            kanjiReading = kanji,
+            kanaReading = kana,
+            meaning = word.meaning.ifBlank { word.explanation }.trim().ifEmpty { null },
+            dictionaryId = word.dictionaryId
+        )
+
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    val targetDeckName: String
+                    if (!newDeckTitle.isNullOrBlank()) {
+                        targetDeckName = newDeckTitle.trim()
+                        vocabPracticeRepository.createDeck(targetDeckName, listOf(cardData))
+                    } else if (existingDeckId != null) {
+                        val deck = vocabDecks.firstOrNull { it.id == existingDeckId }
+                        targetDeckName = deck?.title ?: "Vocab Deck"
+                        vocabPracticeRepository.addCard(existingDeckId, cardData)
+                    } else {
+                        throw IllegalArgumentException("Pilih deck atau masukkan nama deck baru.")
+                    }
+                    vocabDecks = vocabPracticeRepository.getDecks()
+                    targetDeckName
+                }
+            }
+            val latest = _state.value as? ScreenState.Review ?: return@launch
+            outcome.onSuccess { deckName ->
+                _state.value = latest.copy(
+                    vocabDecks = vocabDecks,
+                    vocabSaveMessage = "\"$display\" ditambahkan ke \"$deckName\"."
+                )
+            }.onFailure { err ->
+                _state.value = latest.copy(
+                    vocabSaveMessage = err.message ?: "Gagal menambahkan kata ke deck."
+                )
+            }
+        }
+    }
+
+    override fun clearVocabSaveMessage() {
+        val latest = _state.value as? ScreenState.Review ?: return
+        if (latest.vocabSaveMessage != null) {
+            _state.value = latest.copy(vocabSaveMessage = null)
         }
     }
 
@@ -188,6 +283,14 @@ class GrammarPracticeViewModel(
 
         viewModelScope.launch {
             furiganaEnabled = runCatching { grammarTestGenerator.isFuriganaEnabled() }.getOrDefault(true)
+            contentLanguage = runCatching { grammarTestGenerator.getContentLanguage() }
+                .getOrDefault(PreferencesContentLanguage.English)
+            withContext(Dispatchers.IO) {
+                val savedJson = runCatching { appPreferences.referenceTranslationHistoryJson.get() }.getOrDefault("")
+                referenceTranslationCache.clear()
+                referenceTranslationCache.putAll(ReferenceTranslationHelper.decodeHistory(savedJson))
+                vocabDecks = runCatching { vocabPracticeRepository.getDecks() }.getOrDefault(emptyList())
+            }
             when (practiceType) {
                 ScreenGrammarPracticeType.Read -> {
                     _state.value = ScreenState.Loading
@@ -257,7 +360,8 @@ class GrammarPracticeViewModel(
         val generatedItems = GrammarQuizAutoGenerator.buildQuizSession(
             deckPoints = deckPoints,
             allPoints = allPoints,
-            targetCount = GrammarQuizAutoGenerator.DEFAULT_QUIZ_QUESTION_COUNT
+            targetCount = GrammarQuizAutoGenerator.DEFAULT_QUIZ_QUESTION_COUNT,
+            language = contentLanguage
         )
 
         val cardCache = mutableMapOf<String, SrsCard>()
@@ -480,7 +584,9 @@ class GrammarPracticeViewModel(
 
         val decodedExtras = LearnPointExtras.decode(item.point.data.nuance)
         val decodedType = decodedExtras?.parsedType ?: contentType
-        val refKey = decodedExtras?.reference.orEmpty().trim()
+        val refText = decodedExtras?.reference.orEmpty().trim()
+        val refKey = if (refText.isNotEmpty()) ReferenceTranslationHelper.sourceKeyFor(refText) else ""
+        val savedEntry = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
 
         _state.value = ScreenState.Review(
             point = item.point.data,
@@ -504,7 +610,10 @@ class GrammarPracticeViewModel(
             canGoPrevious = readIndex > 0,
             isLastReadItem = readIndex >= readItems.lastIndex,
             furiganaEnabled = furiganaEnabled,
-            translatedReference = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
+            referenceTranslation = savedEntry,
+            referenceTranslatePhase = if (savedEntry != null) ReferenceTranslatePhase.Done else ReferenceTranslatePhase.Idle,
+            referenceTranslateProgress = if (savedEntry != null) 1f else 0f,
+            vocabDecks = vocabDecks
         )
     }
 
@@ -610,7 +719,9 @@ class GrammarPracticeViewModel(
         val qNum = if (isMcq) (answeredQuestionsCount + 1).coerceAtMost(totalSessionQuestions) else 0
         val decodedExtras = LearnPointExtras.decode(item.point.data.nuance)
         val decodedType = decodedExtras?.parsedType ?: contentType
-        val refKey = decodedExtras?.reference.orEmpty().trim()
+        val refText = decodedExtras?.reference.orEmpty().trim()
+        val refKey = if (refText.isNotEmpty()) ReferenceTranslationHelper.sourceKeyFor(refText) else ""
+        val savedEntry = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
 
         _state.value = ScreenState.Review(
             point = item.point.data,
@@ -640,7 +751,10 @@ class GrammarPracticeViewModel(
             totalQuestions = totalSessionQuestions,
             isCachedTest = isCachedTest,
             furiganaEnabled = furiganaEnabled,
-            translatedReference = if (refKey.isNotEmpty()) referenceTranslationCache[refKey] else null
+            referenceTranslation = savedEntry,
+            referenceTranslatePhase = if (savedEntry != null) ReferenceTranslatePhase.Done else ReferenceTranslatePhase.Idle,
+            referenceTranslateProgress = if (savedEntry != null) 1f else 0f,
+            vocabDecks = vocabDecks
         )
     }
 

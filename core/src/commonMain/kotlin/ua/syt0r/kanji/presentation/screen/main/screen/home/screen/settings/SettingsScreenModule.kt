@@ -7,6 +7,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.items
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.items.DailyResetTimeSettingItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.items.DefaultHomeTabSettingItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.items.ThemeSettingItem
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.settings.items.UiLanguageSettingItem
 
 val defaultSettingItemsQualifier = qualifier("default_setting_items")
 val settingItemsQualifier = qualifier("setting_items")
@@ -24,6 +25,7 @@ val settingsScreenModule = module {
     factory(defaultSettingItemsQualifier) {
         listOf(
             ThemeSettingItem(themeManager = get()),
+            UiLanguageSettingItem(themeManager = get()),
             ContentLanguageSettingItem(appPreferences = get()),
             DefaultHomeTabSettingItem(appPreferences = get()),
             DailyResetTimeSettingItem(appPreferences = get())

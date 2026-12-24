@@ -239,6 +239,13 @@ class AppPreferences(
         initialValue = { true }
     )
 
+    override val referenceTranslationHistoryJson: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "reference_translation_history_json",
+        initialValue = { "" },
+        affectSync = true
+    )
+
     override val dailyResetTime: SuspendedProperty<LocalTime> = createProperty(
         type = LocalTimeSuspendedPropertyType,
         key = "daily_reset_time",
@@ -251,6 +258,12 @@ class AppPreferences(
         key = "content_language",
         initialValue = { PreferencesContentLanguage.English },
         affectSync = true
+    )
+
+    override val uiLanguage: SuspendedProperty<PreferencesUiLanguage> = createProperty(
+        type = enumSuspendedPropertyType<PreferencesUiLanguage>(),
+        key = "ui_language",
+        initialValue = { PreferencesUiLanguage.System }
     )
 
     override val dailyStreak: SuspendedProperty<DailyStreakData> = createProperty(

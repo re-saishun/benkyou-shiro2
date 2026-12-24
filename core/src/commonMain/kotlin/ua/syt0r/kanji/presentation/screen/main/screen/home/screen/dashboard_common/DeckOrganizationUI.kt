@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -33,15 +35,23 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
+import ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+import ua.syt0r.kanji.presentation.common.resources.string.LocalStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +145,7 @@ fun AccordionDeckGroupCard(
     isArchived: Boolean = false,
     onPlayGroup: (() -> Unit)? = null,
     playLabel: String = "Play All",
+    onEdit: (() -> Unit)? = null,
     onUngroup: () -> Unit,
     onToggleArchive: () -> Unit,
     onShare: () -> Unit,
@@ -224,6 +235,18 @@ fun AccordionDeckGroupCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        if (onEdit != null) {
+                            AppDropdownMenuItem(
+                                onClick = {
+                                    showMenu = false
+                                    onEdit()
+                                },
+                                content = {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                    Text("Edit")
+                                }
+                            )
+                        }
                         AppDropdownMenuItem(
                             onClick = {
                                 showMenu = false
@@ -460,3 +483,245 @@ fun ShareDeckDialog(
         }
     )
 }
+
+@Composable
+fun EditGroupDialog(
+    initialTitle: String,
+    memberDecks: List<Pair<Long, String>>,
+    onDismiss: () -> Unit,
+    onSave: (newTitle: String, keptDeckIds: List<Long>) -> Unit,
+    onUngroupAll: () -> Unit
+) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
+    var groupTitle by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var keptIds by remember(memberDecks) { mutableStateOf(memberDecks.map { it.first }.toSet()) }
+
+    MultiplatformDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (isIndonesian) "Edit grup" else "Edit group")
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = groupTitle,
+                    onValueChange = { groupTitle = it.take(80) },
+                    label = { Text(if (isIndonesian) "Nama grup" else "Group name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_group_title_input")
+                )
+
+                Text(
+                    text = if (isIndonesian) {
+                        "Hapus centang untuk mengeluarkan deck dari grup:"
+                    } else {
+                        "Uncheck decks to remove them from this group:"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    memberDecks.forEach { (deckId, deckTitle) ->
+                        val checked = deckId in keptIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    keptIds = if (checked) keptIds - deckId else keptIds + deckId
+                                }
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { isChecked ->
+                                    keptIds = if (isChecked) keptIds + deckId else keptIds - deckId
+                                }
+                            )
+                            Text(
+                                text = deckTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                OutlinedButton(
+                    onClick = {
+                        onUngroupAll()
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("edit_group_ungroup_all_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CallSplit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isIndonesian) "Pisahkan semua deck" else "Ungroup All",
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+            }
+        },
+        buttons = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(if (isIndonesian) "Batal" else "Cancel")
+            }
+            Button(
+                onClick = {
+                    onSave(groupTitle.trim(), memberDecks.map { it.first }.filter { it in keptIds })
+                    onDismiss()
+                },
+                enabled = groupTitle.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("edit_group_save_button")
+            ) {
+                Text(if (isIndonesian) "Simpan" else "Save")
+            }
+        }
+    )
+}
+
+@Composable
+fun AssignToGroupDialog(
+    selectedCount: Int,
+    existingGroups: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onAddToGroup: (groupId: String) -> Unit,
+    onCreateNewGroup: () -> Unit
+) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
+    var selectedGroupId by remember(existingGroups) {
+        mutableStateOf(existingGroups.firstOrNull()?.first)
+    }
+
+    MultiplatformDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isIndonesian) "Masukkan ke grup" else "Add to group"
+            )
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (isIndonesian) {
+                        "Pilih grup untuk $selectedCount deck terpilih:"
+                    } else {
+                        "Choose a group for $selectedCount selected deck(s):"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                existingGroups.forEach { (groupId, groupTitle) ->
+                    val selected = selectedGroupId == groupId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedGroupId = groupId }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { selectedGroupId = groupId }
+                        )
+                        Icon(
+                            imageVector = Icons.Default.FolderOpen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = groupTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (selectedCount > 1) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onCreateNewGroup()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("assign_create_new_group_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isIndonesian) "Buat grup baru" else "Create new group",
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
+        },
+        buttons = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(if (isIndonesian) "Batal" else "Cancel")
+            }
+            Button(
+                onClick = {
+                    val target = selectedGroupId ?: return@Button
+                    onAddToGroup(target)
+                    onDismiss()
+                },
+                enabled = selectedGroupId != null,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("assign_confirm_group_button")
+            ) {
+                Text(if (isIndonesian) "Tambahkan" else "Add")
+            }
+        }
+    )
+}
+

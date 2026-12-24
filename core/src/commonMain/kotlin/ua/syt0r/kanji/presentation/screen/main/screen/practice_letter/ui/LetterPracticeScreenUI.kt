@@ -98,6 +98,7 @@ fun LetterPracticeScreenUI(
     navigateBack: () -> Unit,
     navigateToWordFeedback: (JapaneseWord) -> Unit,
     onConfigured: () -> Unit,
+    onSaveConfiguration: () -> Unit = {},
     speakKana: (KanaReading) -> Unit,
     onNextClick: (PracticeAnswer) -> Unit,
     onWordClick: (JapaneseWord) -> Unit,
@@ -144,7 +145,8 @@ fun LetterPracticeScreenUI(
         configuration = {
             ConfiguringState(
                 state = it,
-                onConfigurationCompleted = onConfigured
+                onConfigurationCompleted = onConfigured,
+                onSaveConfiguration = onSaveConfiguration
             )
         },
         review = {
@@ -226,15 +228,30 @@ private fun State<ScreenState>.toToolbarState(): State<PracticeToolbarState> {
 @Composable
 private fun ConfiguringState(
     state: ScreenState.Configuring,
-    onConfigurationCompleted: () -> Unit
+    onConfigurationCompleted: () -> Unit,
+    onSaveConfiguration: () -> Unit
 ) {
 
     val strings = resolveString { letterPractice }
+    val isIndonesian = ua.syt0r.kanji.presentation.common.resources.string.LocalStrings.current ===
+        ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+
+    val writingLabel = resolveString { letterPracticeTypeWriting }
+    val readingLabel = resolveString { letterPracticeTypeReading }
+    val readingPickerLabel = resolveString { letterPracticeTypeReadingPicker }
+
+    val optionalTitle = if (isIndonesian) "Opsional" else "Optional"
+    val optionalSubtitle = if (isIndonesian) {
+        "Share mode dan pengaturan tambahan"
+    } else {
+        "Share mode and extra options"
+    }
 
     val practiceTypeTitle = resolveString(state.configuration.practiceType.titleResolver)
 
     PracticeConfigurationContainer(
         onClick = onConfigurationCompleted,
+        onSaveClick = onSaveConfiguration,
         practiceTypeMessage = strings.configurationTitle(practiceTypeTitle)
     ) {
 
@@ -249,6 +266,7 @@ private fun ConfiguringState(
                 var altStrokeEvaluatorEnabled by configuration.altStrokeEvaluatorEnabled
                 var selectedHintMode by configuration.hintMode
                 var selectedInputMode by configuration.inputMode
+                var shareModes by configuration.shareModes
 
                 PracticeConfigurationItemsSelector(
                     state = configuration.selectorState
@@ -297,38 +315,55 @@ private fun ConfiguringState(
                     onSelected = { selectedInputMode = it }
                 )
 
-                PracticeConfigurationOption(
-                    title = strings.kanaRomajiTitle,
-                    subtitle = strings.kanaRomajiMessage,
-                    checked = kanaRomaji,
-                    onChange = { kanaRomaji = it }
-                )
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "letter_writing_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.Reading.srsPracticeType.value.toString() to readingLabel,
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.ReadingPicker.srsPracticeType.value.toString() to readingPickerLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "letter_writing_share_mode"
+                    )
 
-                PracticeConfigurationOption(
-                    title = strings.noTranslationLayoutTitle,
-                    subtitle = strings.noTranslationLayoutMessage,
-                    checked = noTranslationLayout,
-                    onChange = { noTranslationLayout = it }
-                )
+                    PracticeConfigurationOption(
+                        title = strings.kanaRomajiTitle,
+                        subtitle = strings.kanaRomajiMessage,
+                        checked = kanaRomaji,
+                        onChange = { kanaRomaji = it }
+                    )
 
-                PracticeConfigurationOption(
-                    title = strings.leftHandedModeTitle,
-                    subtitle = strings.leftHandedModeMessage,
-                    checked = leftHandedMode,
-                    onChange = { leftHandedMode = it }
-                )
+                    PracticeConfigurationOption(
+                        title = strings.noTranslationLayoutTitle,
+                        subtitle = strings.noTranslationLayoutMessage,
+                        checked = noTranslationLayout,
+                        onChange = { noTranslationLayout = it }
+                    )
 
-                PracticeConfigurationOption(
-                    title = strings.altStrokeEvaluatorTitle,
-                    subtitle = strings.altStrokeEvaluatorMessage,
-                    checked = altStrokeEvaluatorEnabled,
-                    onChange = { altStrokeEvaluatorEnabled = it }
-                )
+                    PracticeConfigurationOption(
+                        title = strings.leftHandedModeTitle,
+                        subtitle = strings.leftHandedModeMessage,
+                        checked = leftHandedMode,
+                        onChange = { leftHandedMode = it }
+                    )
+
+                    PracticeConfigurationOption(
+                        title = strings.altStrokeEvaluatorTitle,
+                        subtitle = strings.altStrokeEvaluatorMessage,
+                        checked = altStrokeEvaluatorEnabled,
+                        onChange = { altStrokeEvaluatorEnabled = it }
+                    )
+                }
             }
 
             is LetterPracticeConfiguration.Reading -> {
                 var questionMode by configuration.questionMode
                 var answerMode by configuration.answerMode
+                var shareModes by configuration.shareModes
 
                 PracticeConfigurationItemsSelector(
                     state = configuration.selectorState
@@ -368,11 +403,28 @@ private fun ConfiguringState(
                     onChange = { configuration.useRomajiForKanaWords.value = it }
                 )
 
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "letter_reading_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.Writing.srsPracticeType.value.toString() to writingLabel,
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.ReadingPicker.srsPracticeType.value.toString() to readingPickerLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "letter_reading_share_mode"
+                    )
+                }
+
             }
 
             is LetterPracticeConfiguration.ReadingPicker -> {
                 var questionMode by configuration.questionMode
                 var answerMode by configuration.answerMode
+                var shareModes by configuration.shareModes
 
                 PracticeConfigurationItemsSelector(
                     state = configuration.selectorState
@@ -421,6 +473,22 @@ private fun ConfiguringState(
                     onChange = { configuration.useRomajiForKanaWords.value = it }
                 )
 
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "letter_picker_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.Writing.srsPracticeType.value.toString() to writingLabel,
+                            ua.syt0r.kanji.core.srs.LetterPracticeType.Reading.srsPracticeType.value.toString() to readingLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "letter_picker_share_mode"
+                    )
+                }
+
             }
         }
 
@@ -439,20 +507,17 @@ fun LetterPromptModeSelector(
     testTagPrefix: String = "letter_prompt_mode",
     modifier: Modifier = Modifier
 ) {
-    Column(
+    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+        title = title,
+        subtitle = subtitle,
+        summaryText = resolveString(selected.titleResolver),
+        testTag = "${testTagPrefix}_accordion",
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text = title)
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
             maxItemsInEachRow = if (options.size <= 3) options.size else 2,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -494,36 +559,7 @@ fun LetterPromptBadgeRow(
     answerMode: LetterPromptMode,
     modifier: Modifier = Modifier
 ) {
-    val questionTitle = resolveString(questionMode.titleResolver)
-    val answerTitle = resolveString(answerMode.titleResolver)
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        androidx.compose.material3.Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-        ) {
-            Text(
-                text = resolveString { commonPractice.questionPromptBadge(questionTitle) },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-        androidx.compose.material3.Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        ) {
-            Text(
-                text = resolveString { commonPractice.answerPromptBadge(answerTitle) },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-    }
+    // Question / Answer labels intentionally removed for cleaner practice focus
 }
 
 @Composable

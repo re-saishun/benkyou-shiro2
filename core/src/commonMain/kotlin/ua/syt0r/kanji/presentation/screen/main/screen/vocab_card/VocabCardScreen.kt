@@ -15,17 +15,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -40,7 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.user_data.database.VocabCardData
@@ -49,9 +61,12 @@ import ua.syt0r.kanji.presentation.common.AppDropdownMenu
 import ua.syt0r.kanji.presentation.common.AppDropdownMenuItem
 import ua.syt0r.kanji.presentation.common.AppListItem
 import ua.syt0r.kanji.presentation.common.AppTextField
+import ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+import ua.syt0r.kanji.presentation.common.resources.string.LocalStrings
 import ua.syt0r.kanji.presentation.common.theme.Dimens
 import ua.syt0r.kanji.presentation.common.theme.neutralButtonColors
 import ua.syt0r.kanji.presentation.common.ui.FancyLoading
+import ua.syt0r.kanji.presentation.dialog.JishoSearchDialog
 import ua.syt0r.kanji.presentation.dialog.SaveWordDialog
 import ua.syt0r.kanji.presentation.getMultiplatformViewModel
 import ua.syt0r.kanji.presentation.screen.main.MainNavigationState
@@ -223,6 +238,121 @@ private fun ScreenUI(
                 )
             }
 
+            val isIndonesian = LocalStrings.current === IndonesianStrings
+            var showJishoDialog by remember { mutableStateOf(false) }
+
+            if (showJishoDialog) {
+                val initialQuery = screenState.kanji.value
+                    .takeIf { screenState.kanjiEnabled.value && it.isNotBlank() }
+                    ?: screenState.kana.value
+                JishoSearchDialog(
+                    initialQuery = initialQuery,
+                    onDismiss = { showJishoDialog = false },
+                    onSelectEntry = { entry ->
+                        if (entry.kanji != null) {
+                            screenState.kanjiEnabled.value = true
+                            screenState.kanji.value = entry.kanji
+                        } else {
+                            screenState.kanjiEnabled.value = false
+                            screenState.kanji.value = ""
+                        }
+                        screenState.kana.value = entry.kana
+                        screenState.meaningData.useDictionaryMeaning.value = false
+                        screenState.meaningData.selectedMeaning.value =
+                            entry.meanings.take(3).joinToString(", ")
+                        screenState.selectedJmDictId.value = null
+                    },
+                    allowSaveToDeck = false
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showJishoDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.ContentPaddingSmall + Dimens.SpacingBig, vertical = Dimens.SpacingMid)
+                    .heightIn(min = 48.dp)
+                    .testTag("vocab_card_search_jisho_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(Dimens.SpacingMid))
+                Text(if (isIndonesian) "Cari di Jisho" else "Search Jisho")
+            }
+
+            val detectedMatches = screenState.detectedDictionaryMatches.value
+            if (detectedMatches.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Dimens.ContentPaddingSmall + Dimens.SpacingBig),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isIndonesian) {
+                            "Ditemukan di kamus aplikasi (ketuk untuk isi otomatis):"
+                        } else {
+                            "Found in app dictionary (tap to auto-fill):"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    detectedMatches.forEach { word ->
+                        val wKanji = word.reading.kanjiReading
+                        val wKana = word.reading.kanaReading
+                        val wMeaning = word.combinedGlossary()
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (wKanji != null) {
+                                        screenState.kanjiEnabled.value = true
+                                        screenState.kanji.value = wKanji
+                                    } else {
+                                        screenState.kanjiEnabled.value = false
+                                        screenState.kanji.value = ""
+                                    }
+                                    screenState.kana.value = wKana
+                                    screenState.meaningData.useDictionaryMeaning.value = false
+                                    screenState.meaningData.selectedMeaning.value = wMeaning
+                                    screenState.selectedJmDictId.value = word.id
+                                }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (wKanji != null) "$wKanji ($wKana)" else wKana,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = wMeaning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(Modifier.weight(1f))
 

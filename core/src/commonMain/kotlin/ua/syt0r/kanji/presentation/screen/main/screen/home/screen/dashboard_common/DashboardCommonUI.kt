@@ -387,6 +387,8 @@ fun LazyListScope.deckDashboardListModeButtons(
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
     deleteDecks: (List<Long>) -> Unit = {},
+    existingGroups: List<Pair<String, String>> = emptyList(),
+    onAddToExistingGroup: ((String, List<Long>) -> Unit)? = null,
     showArchived: Boolean = false,
     onToggleArchivedView: (() -> Unit)? = null,
     onSettingsClick: (() -> Unit)? = null,
@@ -396,6 +398,8 @@ fun LazyListScope.deckDashboardListModeButtons(
         mergeDecks = mergeDecks,
         sortDecks = sortDecks,
         deleteDecks = deleteDecks,
+        existingGroups = existingGroups,
+        onAddToExistingGroup = onAddToExistingGroup,
         showArchived = showArchived,
         onToggleArchivedView = onToggleArchivedView,
         onSettingsClick = onSettingsClick
@@ -408,6 +412,8 @@ fun DashboardSubheaderBar(
     mergeDecks: (DecksMergeRequestData) -> Unit,
     sortDecks: (DecksSortRequestData) -> Unit,
     deleteDecks: (List<Long>) -> Unit = {},
+    existingGroups: List<Pair<String, String>> = emptyList(),
+    onAddToExistingGroup: ((String, List<Long>) -> Unit)? = null,
     showArchived: Boolean = false,
     onToggleArchivedView: (() -> Unit)? = null,
     onSettingsClick: (() -> Unit)? = null,
@@ -581,6 +587,7 @@ fun DashboardSubheaderBar(
 
                     is DeckDashboardListMode.SelectMode -> {
                         var showDeleteDialog by remember { mutableStateOf(false) }
+                        var showAssignGroupDialog by remember { mutableStateOf(false) }
                         val selectedIds = mode.selected.value
                         if (showDeleteDialog) {
                             MultiplatformDialog(
@@ -608,23 +615,46 @@ fun DashboardSubheaderBar(
                                 }
                             )
                         }
+                        if (showAssignGroupDialog && onAddToExistingGroup != null) {
+                            AssignToGroupDialog(
+                                selectedCount = selectedIds.size,
+                                existingGroups = existingGroups,
+                                onDismiss = { showAssignGroupDialog = false },
+                                onAddToGroup = { groupId ->
+                                    onAddToExistingGroup(groupId, selectedIds.toList())
+                                    listState.mode.value = DeckDashboardListMode.Browsing
+                                },
+                                onCreateNewGroup = {
+                                    listState.mode.value = DeckDashboardListMode.MergeMode(
+                                        selected = mutableStateOf(selectedIds),
+                                        title = mutableStateOf("")
+                                    )
+                                }
+                            )
+                        }
                         OptionButton(
                             title = strings.mergeCancelButton,
                             icon = Icons.Default.Clear,
                             onClick = { listState.mode.value = DeckDashboardListMode.Browsing },
                             alignment = Alignment.Start
                         )
+                        val canGroupSelection = selectedIds.size > 1 ||
+                            (selectedIds.isNotEmpty() && existingGroups.isNotEmpty() && onAddToExistingGroup != null)
                         OptionButton(
                             title = "Group",
                             icon = Icons.Default.Mediation,
                             onClick = {
-                                listState.mode.value = DeckDashboardListMode.MergeMode(
-                                    selected = mutableStateOf(selectedIds),
-                                    title = mutableStateOf("")
-                                )
+                                if (existingGroups.isNotEmpty() && onAddToExistingGroup != null) {
+                                    showAssignGroupDialog = true
+                                } else {
+                                    listState.mode.value = DeckDashboardListMode.MergeMode(
+                                        selected = mutableStateOf(selectedIds),
+                                        title = mutableStateOf("")
+                                    )
+                                }
                             },
                             alignment = Alignment.CenterHorizontally,
-                            enabled = selectedIds.size > 1
+                            enabled = canGroupSelection
                         )
                         OptionButton(
                             title = "Delete",

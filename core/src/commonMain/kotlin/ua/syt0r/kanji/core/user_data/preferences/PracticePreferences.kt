@@ -5,6 +5,7 @@ import ua.syt0r.kanji.core.suspended_property.BooleanSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.EnumSuspendedPropertyType.Companion.enumSuspendedPropertyType
 import ua.syt0r.kanji.core.suspended_property.SuspendedProperty
 import ua.syt0r.kanji.core.suspended_property.SuspendedPropertyCreatorScope
+import ua.syt0r.kanji.core.suspended_property.jsonPojoSuspendedPropertyType
 
 class PracticePreferences(
     suspendedPropertyCreatorScope: SuspendedPropertyCreatorScope,
@@ -172,6 +173,60 @@ class PracticePreferences(
         type = enumSuspendedPropertyType<PreferencesWritingHintMode>(),
         key = "vocab_writing_hint_mode",
         initialValue = { PreferencesWritingHintMode.OnlyNew }
+    )
+
+    override val vocabFlashcardCleanMode: SuspendedProperty<Boolean> = createProperty(
+        type = BooleanSuspendedPropertyType,
+        key = "vocab_flashcard_clean_mode",
+        initialValue = { false }
+    )
+
+    override val vocabReadingPickerCleanMode: SuspendedProperty<Boolean> = createProperty(
+        type = BooleanSuspendedPropertyType,
+        key = "vocab_reading_picker_clean_mode",
+        initialValue = { false }
+    )
+
+    override val vocabWritingCleanMode: SuspendedProperty<Boolean> = createProperty(
+        type = BooleanSuspendedPropertyType,
+        key = "vocab_writing_clean_mode",
+        initialValue = { false }
+    )
+
+    override val vocabFlashcardShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "vocab_flashcard_share_modes",
+        initialValue = { emptySet() }
+    )
+
+    override val vocabReadingPickerShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "vocab_reading_picker_share_modes",
+        initialValue = { emptySet() }
+    )
+
+    override val vocabWritingShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "vocab_writing_share_modes",
+        initialValue = { emptySet() }
+    )
+
+    override val letterWritingShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "letter_writing_share_modes",
+        initialValue = { emptySet() }
+    )
+
+    override val letterReadingShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "letter_reading_share_modes",
+        initialValue = { emptySet() }
+    )
+
+    override val letterReadingPickerShareModes: SuspendedProperty<Set<String>> = createProperty(
+        type = jsonPojoSuspendedPropertyType(),
+        key = "letter_reading_picker_share_modes",
+        initialValue = { emptySet() }
     )
 
 }

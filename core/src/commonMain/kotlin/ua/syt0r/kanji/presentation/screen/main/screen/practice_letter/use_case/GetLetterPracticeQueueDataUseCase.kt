@@ -86,7 +86,8 @@ class DefaultGetLetterPracticeQueueDataUseCase(
                             layoutConfiguration = layout,
                             inputMode = configuration.inputMode.value,
                             evaluator = evaluator,
-                            shouldStudy = shouldStudy
+                            shouldStudy = shouldStudy,
+                            shareTargetModes = configuration.shareModes.value
                         )
                     }
             }
@@ -106,7 +107,8 @@ class DefaultGetLetterPracticeQueueDataUseCase(
                             character = character,
                             deckId = deckId,
                             romajiReading = configuration.useRomajiForKanaWords.value,
-                            layoutConfiguration = layout
+                            layoutConfiguration = layout,
+                            shareTargetModes = configuration.shareModes.value
                         )
                     }
 
@@ -130,7 +132,8 @@ class DefaultGetLetterPracticeQueueDataUseCase(
                             romajiReading = configuration.useRomajiForKanaWords.value,
                             showMeaning = configuration.showMeaning.value,
                             poolCharacters = poolCharacters,
-                            layoutConfiguration = layout
+                            layoutConfiguration = layout,
+                            shareTargetModes = configuration.shareModes.value
                         )
                     }
 

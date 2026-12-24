@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -141,31 +143,42 @@ fun LetterPracticeWritingUI(
                         .fillMaxSize()
                         .onGloballyPositioned(onBottomSheetScaffoldCoordinatesUpdate)
                 ) {
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        val canvasSize = minOf(
+                            maxWidth - 40.dp,
+                            maxHeight * 0.50f
+                        ).coerceIn(180.dp, 380.dp)
 
-                    val infoSectionBottomPadding = remember { mutableStateOf(0.dp) }
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            LetterPracticeWritingInfoSection(
+                                state = infoSectionState,
+                                onExpressionsClick = openBottomSheet,
+                                onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
+                                speakKana = speakKana,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            )
 
-                    LetterPracticeWritingInfoSection(
-                        state = infoSectionState,
-                        onExpressionsClick = openBottomSheet,
-                        onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
-                        speakKana = speakKana,
-                        extraBottomPaddingState = infoSectionBottomPadding,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    LetterPracticeWritingInputSection(
-                        state = reviewState,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .trackItemPosition {
-                                infoSectionBottomPadding.value = it.heightFromScreenBottom
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .padding(top = 6.dp, bottom = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LetterPracticeWritingInputSection(
+                                    state = reviewState,
+                                    modifier = Modifier.size(canvasSize)
+                                )
                             }
-                            .sizeIn(maxWidth = 400.dp)
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 16.dp)
-                            .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                    )
-
+                        }
+                    }
                 }
 
             } else {

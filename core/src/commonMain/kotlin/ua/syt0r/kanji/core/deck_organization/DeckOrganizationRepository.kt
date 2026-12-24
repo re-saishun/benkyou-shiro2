@@ -24,6 +24,8 @@ interface DeckOrganizationRepository {
 
     suspend fun ungroup(groupId: String)
     suspend fun renameGroup(groupId: String, newTitle: String)
+    suspend fun updateGroupDecks(groupId: String, newTitle: String, deckIds: List<Long>)
+    suspend fun addDecksToGroup(groupId: String, deckIds: List<Long>)
     suspend fun setGroupArchived(groupId: String, archived: Boolean)
     suspend fun setDeckArchived(scope: String, deckId: Long, archived: Boolean)
     suspend fun setDeckMetadata(scope: String, deckId: Long, metadata: DeckExtraMetadata)
@@ -126,6 +128,54 @@ class DefaultDeckOrganizationRepository(
                         if (it.id == groupId) it.copy(title = clean) else it
                     }
                 )
+            }
+        }
+    }
+
+    override suspend fun updateGroupDecks(groupId: String, newTitle: String, deckIds: List<Long>) {
+        val cleanTitle = newTitle.trim()
+        val distinctIds = deckIds.distinct()
+        mutex.withLock {
+            updateLocked { snap ->
+                val updatedGroups = snap.groups.mapNotNull { grp ->
+                    if (grp.id != groupId) {
+                        grp
+                    } else if (distinctIds.isEmpty()) {
+                        null
+                    } else {
+                        grp.copy(
+                            title = cleanTitle.ifBlank { grp.title },
+                            deckIds = distinctIds
+                        )
+                    }
+                }
+                snap.copy(groups = updatedGroups)
+            }
+        }
+    }
+
+    override suspend fun addDecksToGroup(groupId: String, deckIds: List<Long>) {
+        val distinctIds = deckIds.distinct()
+        if (distinctIds.isEmpty()) return
+        mutex.withLock {
+            updateLocked { snap ->
+                val target = snap.groups.firstOrNull { it.id == groupId } ?: return@updateLocked snap
+                val targetScope = target.scope
+                val updatedGroups = snap.groups.mapNotNull { grp ->
+                    when {
+                        grp.id == groupId -> {
+                            grp.copy(deckIds = (grp.deckIds + distinctIds).distinct())
+                        }
+
+                        grp.scope == targetScope -> {
+                            val remaining = grp.deckIds.filterNot { it in distinctIds }
+                            if (remaining.isEmpty()) null else grp.copy(deckIds = remaining)
+                        }
+
+                        else -> grp
+                    }
+                }
+                snap.copy(groups = updatedGroups)
             }
         }
     }

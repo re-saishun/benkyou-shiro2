@@ -52,13 +52,13 @@ import ua.syt0r.kanji.core.grammar.GrammarPackStatus
 import ua.syt0r.kanji.core.grammar.RemoteGrammarPack
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.PackSourceTab
-import ua.syt0r.kanji.core.learn.learnLevelSortRank
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
 import ua.syt0r.kanji.presentation.common.ui.LocalOrientation
 import ua.syt0r.kanji.presentation.common.ui.Orientation
+import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.PackSourceTabs
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.GrammarDashboardScreenContract.CatalogState
 
@@ -185,32 +185,14 @@ internal fun LearnCatalogDialog(
     val state = catalogState.value
 
     var localTitle by rememberSaveable { mutableStateOf("") }
-    val expandedLevels = remember(contentType, selectedSource) {
-        mutableStateMapOf<String, Boolean>()
-    }
 
-    val groupedPacks = remember(state, contentType, strings.catalogOtherLevel) {
+    val sortedPacks = remember(state) {
         if (state !is CatalogState.Loaded) {
             emptyList()
         } else {
-            val grouped = state.packs.groupBy { pack ->
-                val raw = pack.entry.level.trim()
-                if (raw.isEmpty()) strings.catalogOtherLevel else raw
+            state.packs.sortedBy { pack ->
+                pack.entry.title.stripFuriganaAnnotations().trim().lowercase()
             }
-            grouped.entries
-                .sortedWith(
-                    compareBy<Map.Entry<String, List<RemoteGrammarPack>>> {
-                        if (it.key == strings.catalogOtherLevel) Int.MAX_VALUE
-                        else learnLevelSortRank(it.key, contentType)
-                    }.thenBy { it.key.lowercase() }
-                )
-                .map { it.key to it.value }
-        }
-    }
-
-    LaunchedEffect(groupedPacks) {
-        if (groupedPacks.isNotEmpty() && expandedLevels.isEmpty()) {
-            expandedLevels[groupedPacks.first().first] = true
         }
     }
 
@@ -291,7 +273,7 @@ internal fun LearnCatalogDialog(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
-                        if (groupedPacks.isEmpty()) {
+                        if (sortedPacks.isEmpty()) {
                             Text(
                                 text = if (selectedSource == PackSourceTab.Sharing) {
                                     "No shared decks yet. Be the first to share one from a deck menu!"
@@ -302,67 +284,28 @@ internal fun LearnCatalogDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp)
                             )
-                        }
-                        groupedPacks.forEach { (level, packs) ->
-                            val isExpanded = expandedLevels[level] == true
+                        } else {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = appColors.card,
                                 border = appCardBorder(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clickable { expandedLevels[level] = !isExpanded }
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                            .testTag("grammar_catalog_level_$level")
-                                    ) {
-                                        Text(
-                                            text = level,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = appColors.accent,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = packs.size.toString(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = appColors.textMuted
-                                        )
-                                        Icon(
-                                            imageVector = if (isExpanded) {
-                                                Icons.Default.KeyboardArrowUp
-                                            } else {
-                                                Icons.Default.KeyboardArrowDown
-                                            },
-                                            contentDescription = null,
-                                            tint = appColors.textMuted
-                                        )
-                                    }
-
-                                    AnimatedVisibility(visible = isExpanded) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            packs.forEachIndexed { index, pack ->
-                                                if (index > 0) {
-                                                    HorizontalDivider()
-                                                }
-                                                LearnPackRow(
-                                                    pack = pack,
-                                                    isDownloading = pack.entry.id in state.downloadingIds,
-                                                    onDownload = { onDownloadPack(pack) }
-                                                )
-                                            }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    sortedPacks.forEachIndexed { index, pack ->
+                                        if (index > 0) {
+                                            HorizontalDivider()
                                         }
+                                        LearnPackRow(
+                                            pack = pack,
+                                            isDownloading = pack.entry.id in state.downloadingIds,
+                                            onDownload = { onDownloadPack(pack) }
+                                        )
                                     }
                                 }
                             }
@@ -470,6 +413,7 @@ private fun LearnPackRow(
             GrammarPackStatus.UpdateAvailable -> strings.catalogStatusUpdateAvailable
         }
         val extraLabel = buildList {
+            if (entry.level.isNotBlank()) add(entry.level.trim())
             if (entry.isGroup) add("Group")
             add(strings.catalogPointCount(entry.pointCount))
             add(statusText)

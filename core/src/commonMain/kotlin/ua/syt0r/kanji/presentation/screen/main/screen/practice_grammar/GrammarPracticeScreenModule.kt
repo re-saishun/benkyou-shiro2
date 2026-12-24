@@ -13,7 +13,9 @@ val grammarPracticeScreenModule = module {
             srsCardRepository = get(),
             srsScheduler = get(),
             reviewHistoryRepository = get(),
-            timeUtils = get()
+            timeUtils = get(),
+            appPreferences = get(),
+            vocabPracticeRepository = get()
         )
     }
 

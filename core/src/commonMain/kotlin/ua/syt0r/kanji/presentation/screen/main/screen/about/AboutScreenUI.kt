@@ -69,7 +69,7 @@ fun AboutScreenUI(
     onFeedbackClick: () -> Unit = {},
     onDonateClick: () -> Unit = {},
     onDownloadsClick: () -> Unit = {},
-    appGithubUrl: String = "https://github.com/re-saishun/benkyou"
+    appGithubUrl: String = "https://github.com/re-saishun/benkyou-shiro2"
 ) {
     MultiplatformBackHandler(onBack = onUpButtonClick)
 

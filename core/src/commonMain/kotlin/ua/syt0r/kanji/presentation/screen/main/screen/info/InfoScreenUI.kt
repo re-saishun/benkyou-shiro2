@@ -42,12 +42,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.ktor.http.URLProtocol
@@ -74,6 +76,7 @@ import ua.syt0r.kanji.presentation.common.theme.Dimens
 import ua.syt0r.kanji.presentation.common.theme.neutralButtonColors
 import ua.syt0r.kanji.presentation.common.trackOverlay
 import ua.syt0r.kanji.presentation.common.ui.ClickableFuriganaText
+import ua.syt0r.kanji.presentation.dialog.JishoSearchDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenContract.ScreenState
 import ua.syt0r.kanji.presentation.screen.main.screen.info.ui.LetterInfoUI
 import ua.syt0r.kanji.presentation.screen.main.screen.info.ui.VocabInfoUI
@@ -156,11 +159,16 @@ fun InfoScreenUI(
                     Text(text = stringResource(Res.string.info_no_data_copy))
                 }
 
-                val uriHandler = LocalUriHandler.current
+                var showJishoDialog by remember(searchTerm) { mutableStateOf(false) }
+                if (showJishoDialog) {
+                    JishoSearchDialog(
+                        initialQuery = searchTerm,
+                        onDismiss = { showJishoDialog = false },
+                        allowSaveToDeck = true
+                    )
+                }
                 Button(
-                    onClick = {
-                        uriHandler.openUri(InfoScreenContract.getJishoSearchUrl(searchTerm))
-                    },
+                    onClick = { showJishoDialog = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.neutralButtonColors()
                 ) {

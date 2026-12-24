@@ -36,6 +36,8 @@ interface GrammarDashboardScreenContract {
         fun deleteDecks(deckIds: List<Long>)
         fun createAccordionGroup(title: String, deckIds: List<Long>)
         fun ungroupAccordion(groupId: String)
+        fun updateAccordionGroup(groupId: String, newTitle: String, deckIds: List<Long>)
+        fun addDecksToGroup(groupId: String, deckIds: List<Long>)
         fun setDeckArchived(deckId: Long, archived: Boolean)
         fun setGroupArchived(groupId: String, archived: Boolean)
         fun sortDecks(reorderedDeckIds: List<Long>, sortByReviewTime: Boolean)

@@ -31,6 +31,7 @@ fun KanjiDojoApp(
         useDarkTheme = themeManager.isDarkTheme,
         useAmoledTheme = themeManager.isAmoledTheme,
         palette = themeManager.currentPalette.value,
+        uiLanguage = themeManager.currentUiLanguage.value,
         orientation = orientation
     ) {
         Surface(color = MaterialTheme.colorScheme.background) {

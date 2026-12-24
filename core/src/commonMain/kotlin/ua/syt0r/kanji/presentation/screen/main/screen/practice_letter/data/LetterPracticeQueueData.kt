@@ -39,6 +39,7 @@ sealed interface LetterPracticeQueueItemDescriptor {
     val deckId: Long
     val romajiReading: Boolean
     val layoutConfiguration: LetterPracticeLayoutConfiguration
+    val shareTargetModes: Set<String>
 
     data class Writing(
         override val character: String,
@@ -47,7 +48,8 @@ sealed interface LetterPracticeQueueItemDescriptor {
         override val layoutConfiguration: LetterPracticeLayoutConfiguration.WritingLayoutConfiguration,
         val inputMode: WritingPracticeInputMode,
         val evaluator: KanjiStrokeEvaluator,
-        val shouldStudy: Boolean
+        val shouldStudy: Boolean,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : LetterPracticeQueueItemDescriptor {
         override val practiceType = LetterPracticeType.Writing
     }
@@ -56,7 +58,8 @@ sealed interface LetterPracticeQueueItemDescriptor {
         override val character: String,
         override val deckId: Long,
         override val romajiReading: Boolean,
-        override val layoutConfiguration: LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration
+        override val layoutConfiguration: LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : LetterPracticeQueueItemDescriptor {
         override val practiceType: LetterPracticeType = LetterPracticeType.Reading
     }
@@ -67,7 +70,8 @@ sealed interface LetterPracticeQueueItemDescriptor {
         override val romajiReading: Boolean,
         val showMeaning: Boolean,
         val poolCharacters: List<String> = emptyList(),
-        override val layoutConfiguration: LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration
+        override val layoutConfiguration: LetterPracticeLayoutConfiguration.ReadingLayoutConfiguration,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : LetterPracticeQueueItemDescriptor {
         override val practiceType: LetterPracticeType = LetterPracticeType.ReadingPicker
     }

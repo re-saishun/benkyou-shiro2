@@ -42,6 +42,7 @@ fun VocabPracticeScreen(
 
     VocabPracticeScreenUI(
         state = viewModel.state.collectAsState(),
+        onSaveConfiguration = { viewModel.saveConfiguration() },
         onConfigured = {
             if (configuration.isShared && configuration.creatorName.isNotBlank()) {
                 showCreatorSplash = true

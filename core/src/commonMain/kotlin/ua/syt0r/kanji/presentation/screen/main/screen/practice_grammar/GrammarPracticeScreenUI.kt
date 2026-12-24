@@ -47,19 +47,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.ui.unit.sp
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
-import ua.syt0r.kanji.core.japanese.containsJapaneseText
+import ua.syt0r.kanji.core.grammar.ReferenceTranslatePhase
+import ua.syt0r.kanji.core.grammar.ReferenceTranslationEntry
+import ua.syt0r.kanji.core.grammar.ReferenceWordItem
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.LearnPointExtras
 import ua.syt0r.kanji.core.user_data.database.GrammarExample
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
+import ua.syt0r.kanji.core.user_data.database.VocabDeck
 import ua.syt0r.kanji.presentation.common.AppListItem
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
-import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.CreatorCreditOverlay
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswerButtonsContainer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeEarlyFinishDialog
@@ -80,6 +82,8 @@ fun GrammarPracticeScreenUI(
     onTestOptionSelected: (Int) -> Unit,
     onRetryTestGeneration: () -> Unit,
     onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit,
     onNext: () -> Unit,
     onFinishPractice: () -> Unit,
     navigateBack: () -> Unit
@@ -159,6 +163,8 @@ fun GrammarPracticeScreenUI(
                     onQuizOptionSelected = onQuizOptionSelected,
                     onTestOptionSelected = onTestOptionSelected,
                     onTranslateReference = onTranslateReference,
+                    onAddWordToVocabDeck = onAddWordToVocabDeck,
+                    onClearVocabSaveMessage = onClearVocabSaveMessage,
                     onNext = onNext
                 )
 
@@ -279,6 +285,8 @@ private fun ReviewContent(
     onQuizOptionSelected: (Int) -> Unit,
     onTestOptionSelected: (Int) -> Unit,
     onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit,
     onNext: () -> Unit
 ) {
 
@@ -323,41 +331,32 @@ private fun ReviewContent(
 
             when (val step = state.step) {
                 is ReviewStep.Read -> ReadBody(
-                    point = state.point,
-                    contentType = state.contentType,
-                    showFurigana = state.furiganaEnabled,
-                    translatedReference = state.translatedReference,
-                    isTranslatingReference = state.isTranslatingReference,
-                    referenceTranslationError = state.referenceTranslationError,
-                    onTranslateReference = onTranslateReference
+                    state = state,
+                    onTranslateReference = onTranslateReference,
+                    onAddWordToVocabDeck = onAddWordToVocabDeck,
+                    onClearVocabSaveMessage = onClearVocabSaveMessage
                 )
 
                 ReviewStep.QuizQuestion -> state.activeQuiz?.let { quiz ->
                     QuizBody(
-                        point = state.point,
-                        contentType = state.contentType,
+                        state = state,
                         quiz = quiz,
                         selectedIndex = null,
-                        showFurigana = state.furiganaEnabled,
-                        translatedReference = state.translatedReference,
-                        isTranslatingReference = state.isTranslatingReference,
-                        referenceTranslationError = state.referenceTranslationError,
                         onTranslateReference = onTranslateReference,
+                        onAddWordToVocabDeck = onAddWordToVocabDeck,
+                        onClearVocabSaveMessage = onClearVocabSaveMessage,
                         onOptionSelected = onQuizOptionSelected
                     )
                 }
 
                 is ReviewStep.QuizResult -> state.activeQuiz?.let { quiz ->
                     QuizBody(
-                        point = state.point,
-                        contentType = state.contentType,
+                        state = state,
                         quiz = quiz,
                         selectedIndex = step.selectedIndex,
-                        showFurigana = state.furiganaEnabled,
-                        translatedReference = state.translatedReference,
-                        isTranslatingReference = state.isTranslatingReference,
-                        referenceTranslationError = state.referenceTranslationError,
                         onTranslateReference = onTranslateReference,
+                        onAddWordToVocabDeck = onAddWordToVocabDeck,
+                        onClearVocabSaveMessage = onClearVocabSaveMessage,
                         onOptionSelected = {}
                     )
                 }
@@ -365,14 +364,11 @@ private fun ReviewContent(
                 ReviewStep.TestQuestion -> state.activeTestQuestion?.let { testQ ->
                     TestMcqBody(
                         question = testQ,
-                        point = state.point,
-                        contentType = state.contentType,
+                        state = state,
                         selectedIndex = null,
-                        showFurigana = state.furiganaEnabled,
-                        translatedReference = state.translatedReference,
-                        isTranslatingReference = state.isTranslatingReference,
-                        referenceTranslationError = state.referenceTranslationError,
                         onTranslateReference = onTranslateReference,
+                        onAddWordToVocabDeck = onAddWordToVocabDeck,
+                        onClearVocabSaveMessage = onClearVocabSaveMessage,
                         onOptionSelected = onTestOptionSelected
                     )
                 }
@@ -380,14 +376,11 @@ private fun ReviewContent(
                 is ReviewStep.TestResult -> state.activeTestQuestion?.let { testQ ->
                     TestMcqBody(
                         question = testQ,
-                        point = state.point,
-                        contentType = state.contentType,
+                        state = state,
                         selectedIndex = step.selectedIndex,
-                        showFurigana = state.furiganaEnabled,
-                        translatedReference = state.translatedReference,
-                        isTranslatingReference = state.isTranslatingReference,
-                        referenceTranslationError = state.referenceTranslationError,
                         onTranslateReference = onTranslateReference,
+                        onAddWordToVocabDeck = onAddWordToVocabDeck,
+                        onClearVocabSaveMessage = onClearVocabSaveMessage,
                         onOptionSelected = {}
                     )
                 }
@@ -495,14 +488,14 @@ private fun NextButton(onClick: () -> Unit) {
 
 @Composable
 private fun ColumnScope.ReadBody(
-    point: GrammarPointData,
-    contentType: LearnContentType,
-    showFurigana: Boolean,
-    translatedReference: String?,
-    isTranslatingReference: Boolean,
-    referenceTranslationError: String?,
-    onTranslateReference: (String) -> Unit
+    state: ScreenState.Review,
+    onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit
 ) {
+    val point = state.point
+    val contentType = state.contentType
+    val showFurigana = state.furiganaEnabled
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
     val referenceText = extras?.reference.orEmpty().trim()
@@ -703,109 +696,22 @@ private fun ColumnScope.ReadBody(
     }
 
     if (referenceText.isNotBlank()) {
-        ReferenceCard(
+        LearnReferenceCard(
             referenceText = referenceText,
             showFurigana = showFurigana,
-            translatedText = translatedReference,
-            isTranslating = isTranslatingReference,
-            errorMessage = referenceTranslationError,
-            onTranslateClick = { onTranslateReference(referenceText) }
+            translationEntry = state.referenceTranslation,
+            isTranslating = state.isTranslatingReference,
+            translatePhase = state.referenceTranslatePhase,
+            translateProgress = state.referenceTranslateProgress,
+            errorMessage = state.referenceTranslationError,
+            vocabDecks = state.vocabDecks,
+            vocabSaveMessage = state.vocabSaveMessage,
+            onTranslateClick = { onTranslateReference(referenceText) },
+            onAddWordToVocabDeck = onAddWordToVocabDeck,
+            onClearVocabSaveMessage = onClearVocabSaveMessage
         )
     }
 
-}
-
-@Composable
-private fun ReferenceCard(
-    referenceText: String,
-    showFurigana: Boolean,
-    translatedText: String?,
-    isTranslating: Boolean,
-    errorMessage: String?,
-    onTranslateClick: () -> Unit
-) {
-    val isJapanese = remember(referenceText) {
-        referenceText.stripFuriganaAnnotations().containsJapaneseText()
-    }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("learn_reference_card"),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Reference",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (isJapanese) {
-                    TextButton(
-                        onClick = onTranslateClick,
-                        enabled = !isTranslating,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("learn_reference_translate_button")
-                    ) {
-                        if (isTranslating) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Translate,
-                                contentDescription = "AI Translate",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Text(
-                            text = if (isTranslating) "Translating..." else "AI Translate",
-                            modifier = Modifier.padding(start = 6.dp)
-                        )
-                    }
-                }
-            }
-            FuriganaLearnText(
-                text = referenceText,
-                showFurigana = showFurigana,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            if (!translatedText.isNullOrBlank()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                Text(
-                    text = "Translation",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = translatedText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            if (!errorMessage.isNullOrBlank()) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -815,16 +721,17 @@ private fun LabeledSection(
     showFurigana: Boolean = true
 ) {
     if (value.isBlank()) return
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
         )
         FuriganaLearnText(
             text = value,
             showFurigana = showFurigana,
-            style = MaterialTheme.typography.bodyLarge
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
         )
     }
 }
@@ -841,18 +748,20 @@ private fun ExampleCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FuriganaLearnText(
                 text = example.japanese,
                 showFurigana = showFurigana,
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleMedium.copy(lineHeight = 26.sp)
             )
             if (showFurigana && example.reading.isNotBlank()) {
                 Text(
                     text = example.reading,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = MaterialTheme.colorScheme.outline
                 )
             }
@@ -860,7 +769,7 @@ private fun ExampleCard(
                 FuriganaLearnText(
                     text = example.translation,
                     showFurigana = showFurigana,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
                 )
             }
         }
@@ -873,32 +782,26 @@ private fun ExampleCard(
 
 @Composable
 private fun ColumnScope.QuizBody(
-    point: GrammarPointData,
-    contentType: LearnContentType,
+    state: ScreenState.Review,
     quiz: GrammarQuiz,
     selectedIndex: Int?,
-    showFurigana: Boolean,
-    translatedReference: String?,
-    isTranslatingReference: Boolean,
-    referenceTranslationError: String?,
     onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     McqOptionsSection(
-        headerTag = point.title,
+        headerTag = state.point.title,
         questionText = LearnPointExtras.stripMeta(quiz.question),
         options = quiz.options,
         correctIndex = quiz.correctIndex,
         selectedIndex = selectedIndex,
         explanation = quiz.explanation,
-        point = point,
-        contentType = contentType,
+        state = state,
         showRawExplanation = false,
-        showFurigana = showFurigana,
-        translatedReference = translatedReference,
-        isTranslatingReference = isTranslatingReference,
-        referenceTranslationError = referenceTranslationError,
         onTranslateReference = onTranslateReference,
+        onAddWordToVocabDeck = onAddWordToVocabDeck,
+        onClearVocabSaveMessage = onClearVocabSaveMessage,
         onOptionSelected = onOptionSelected
     )
 }
@@ -906,21 +809,18 @@ private fun ColumnScope.QuizBody(
 @Composable
 private fun ColumnScope.TestMcqBody(
     question: GrammarTestQuestion,
-    point: GrammarPointData,
-    contentType: LearnContentType,
+    state: ScreenState.Review,
     selectedIndex: Int?,
-    showFurigana: Boolean,
-    translatedReference: String?,
-    isTranslatingReference: Boolean,
-    referenceTranslationError: String?,
     onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     val tag = buildString {
         append(question.focusArea.ifBlank { "AI Test" })
-        if (selectedIndex != null && point.title.isNotBlank()) {
+        if (selectedIndex != null && state.point.title.isNotBlank()) {
             append(" · ")
-            append(point.title)
+            append(state.point.title)
         }
     }
     McqOptionsSection(
@@ -930,14 +830,11 @@ private fun ColumnScope.TestMcqBody(
         correctIndex = question.correctIndex,
         selectedIndex = selectedIndex,
         explanation = question.explanation,
-        point = point,
-        contentType = contentType,
+        state = state,
         showRawExplanation = true,
-        showFurigana = showFurigana,
-        translatedReference = translatedReference,
-        isTranslatingReference = isTranslatingReference,
-        referenceTranslationError = referenceTranslationError,
         onTranslateReference = onTranslateReference,
+        onAddWordToVocabDeck = onAddWordToVocabDeck,
+        onClearVocabSaveMessage = onClearVocabSaveMessage,
         onOptionSelected = onOptionSelected
     )
 }
@@ -950,18 +847,16 @@ private fun ColumnScope.McqOptionsSection(
     correctIndex: Int,
     selectedIndex: Int?,
     explanation: String,
-    point: GrammarPointData,
-    contentType: LearnContentType,
+    state: ScreenState.Review,
     showRawExplanation: Boolean,
-    showFurigana: Boolean,
-    translatedReference: String?,
-    isTranslatingReference: Boolean,
-    referenceTranslationError: String?,
     onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit,
     onOptionSelected: (Int) -> Unit
 ) {
     val success = MaterialTheme.extraColorScheme.success
     val error = MaterialTheme.colorScheme.error
+    val showFurigana = state.furiganaEnabled
 
     if (headerTag.isNotBlank()) {
         Surface(
@@ -973,7 +868,7 @@ private fun ColumnScope.McqOptionsSection(
                 showFurigana = showFurigana,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
     }
@@ -981,7 +876,7 @@ private fun ColumnScope.McqOptionsSection(
     FuriganaLearnText(
         text = questionText,
         showFurigana = showFurigana,
-        style = MaterialTheme.typography.headlineSmall
+        style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp)
     )
 
     options.forEachIndexed { index, option ->
@@ -1008,7 +903,7 @@ private fun ColumnScope.McqOptionsSection(
             FuriganaLearnText(
                 text = LearnPointExtras.stripMeta(option),
                 showFurigana = showFurigana,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                 modifier = Modifier.padding(16.dp)
             )
         }
@@ -1018,31 +913,28 @@ private fun ColumnScope.McqOptionsSection(
         val isCorrect = selectedIndex == correctIndex
         ResultLabel(isCorrect)
         StructuredExplanationSection(
-            point = point,
-            contentType = contentType,
+            state = state,
             rawExplanation = explanation,
             showRawExplanation = showRawExplanation,
-            showFurigana = showFurigana,
-            translatedReference = translatedReference,
-            isTranslatingReference = isTranslatingReference,
-            referenceTranslationError = referenceTranslationError,
-            onTranslateReference = onTranslateReference
+            onTranslateReference = onTranslateReference,
+            onAddWordToVocabDeck = onAddWordToVocabDeck,
+            onClearVocabSaveMessage = onClearVocabSaveMessage
         )
     }
 }
 
 @Composable
 private fun StructuredExplanationSection(
-    point: GrammarPointData,
-    contentType: LearnContentType,
+    state: ScreenState.Review,
     rawExplanation: String,
     showRawExplanation: Boolean,
-    showFurigana: Boolean,
-    translatedReference: String?,
-    isTranslatingReference: Boolean,
-    referenceTranslationError: String?,
-    onTranslateReference: (String) -> Unit
+    onTranslateReference: (String) -> Unit,
+    onAddWordToVocabDeck: (ReferenceWordItem, Long?, String?) -> Unit,
+    onClearVocabSaveMessage: () -> Unit
 ) {
+    val point = state.point
+    val contentType = state.contentType
+    val showFurigana = state.furiganaEnabled
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
     val cleanExplanation = remember(rawExplanation) { LearnPointExtras.stripMeta(rawExplanation) }
@@ -1207,13 +1099,19 @@ private fun StructuredExplanationSection(
     }
 
     if (referenceText.isNotBlank()) {
-        ReferenceCard(
+        LearnReferenceCard(
             referenceText = referenceText,
             showFurigana = showFurigana,
-            translatedText = translatedReference,
-            isTranslating = isTranslatingReference,
-            errorMessage = referenceTranslationError,
-            onTranslateClick = { onTranslateReference(referenceText) }
+            translationEntry = state.referenceTranslation,
+            isTranslating = state.isTranslatingReference,
+            translatePhase = state.referenceTranslatePhase,
+            translateProgress = state.referenceTranslateProgress,
+            errorMessage = state.referenceTranslationError,
+            vocabDecks = state.vocabDecks,
+            vocabSaveMessage = state.vocabSaveMessage,
+            onTranslateClick = { onTranslateReference(referenceText) },
+            onAddWordToVocabDeck = onAddWordToVocabDeck,
+            onClearVocabSaveMessage = onClearVocabSaveMessage
         )
     }
 }

@@ -16,7 +16,6 @@ import org.koin.dsl.module
 import ua.syt0r.kanji.core.speak.SpeakVoiceCallBridge
 import ua.syt0r.kanji.di.appModules
 import ua.syt0r.kanji.presentation.KanjiDojoApp
-import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.multiplatformViewModel
 import ua.syt0r.kanji.presentation.screen.main.features.DeepLinkHandler
 import ua.syt0r.kanji.presentation.screen.main.screen.account.AccountScreenContract
@@ -26,6 +25,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import javax.swing.JOptionPane
 
 val desktopAppModule = module {
     factory<GetCreditLibrariesUseCase> { JvmGetCreditLibrariesUseCase }
@@ -45,14 +45,16 @@ val desktopAppModule = module {
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 fun main(args: Array<String>) {
-    val deepLinkArg = args.firstOrNull { it.startsWith("kanji-dojo://", ignoreCase = true) }
-    if (deepLinkArg != null && SingleInstanceDeepLinkBridge.tryForwardToRunningInstance(deepLinkArg)) {
-        return
-    }
+    try {
+        val deepLinkArg = args.firstOrNull { it.startsWith("kanji-dojo://", ignoreCase = true) }
+        if (deepLinkArg != null && SingleInstanceDeepLinkBridge.tryForwardToRunningInstance(deepLinkArg)) {
+            return
+        }
 
-    application {
-        val koinModuleList = appModules.plus(desktopAppModule)
-        startKoin { loadKoinModules(koinModuleList) }
+        if (GlobalContext.getOrNull() == null) {
+            val koinModuleList = appModules.plus(desktopAppModule)
+            startKoin { loadKoinModules(koinModuleList) }
+        }
         registerOAuthProtocolHandler()
         val deepLinkHandler = GlobalContext.get().get<DeepLinkHandler>()
 
@@ -62,29 +64,48 @@ fun main(args: Array<String>) {
 
         deepLinkArg?.let(deepLinkHandler::notifyDeepLink)
 
-        val windowState = rememberWindowState(
-            size = DpSize(1100.dp, 720.dp)
-        )
+        application {
+            val windowState = rememberWindowState(
+                size = DpSize(1100.dp, 720.dp)
+            )
 
-        Window(
-            onCloseRequest = {
-                runCatching {
-                    runBlocking {
-                        GlobalContext.get().get<SpeakVoiceCallBridge>().stopCall()
+            Window(
+                onCloseRequest = {
+                    runCatching {
+                        runBlocking {
+                            GlobalContext.get().get<SpeakVoiceCallBridge>().stopCall()
+                        }
                     }
-                }
-                SingleInstanceDeepLinkBridge.stopServer()
-                exitApplication()
-            },
-            state = windowState,
-            title = resolveString { appName },
-            icon = painterResource(Res.drawable.windowIcon)
-        ) {
-            KanjiDojoApp(
-                windowSizeClass = calculateWindowSizeClass(),
-                deepLinkHandler = deepLinkHandler
+                    SingleInstanceDeepLinkBridge.stopServer()
+                    exitApplication()
+                },
+                state = windowState,
+                title = "勉強 Shiro!",
+                icon = painterResource(Res.drawable.windowIcon)
+            ) {
+                KanjiDojoApp(
+                    windowSizeClass = calculateWindowSizeClass(),
+                    deepLinkHandler = deepLinkHandler
+                )
+            }
+        }
+    } catch (t: Throwable) {
+        val logFile = runCatching {
+            File(System.getProperty("user.home"), ".kanji-dojo/startup-error.log").apply {
+                parentFile?.mkdirs()
+                writeText(t.stackTraceToString())
+            }
+        }.getOrNull()
+        runCatching {
+            JOptionPane.showMessageDialog(
+                null,
+                "Failed to launch 勉強 Shiro!:\n${t.message ?: t::class.simpleName}" +
+                    (logFile?.let { "\n\nLog saved to:\n${it.absolutePath}" } ?: ""),
+                "勉強 Shiro! Startup Error",
+                JOptionPane.ERROR_MESSAGE
             )
         }
+        t.printStackTrace()
     }
 }
 
@@ -160,7 +181,7 @@ private fun registerOAuthProtocolHandler() {
 
     val registryPath = "HKCU\\Software\\Classes\\kanji-dojo"
     val commands = listOf(
-        listOf("reg.exe", "add", registryPath, "/ve", "/d", "URL:Kanji Dojo OAuth callback", "/f"),
+        listOf("reg.exe", "add", registryPath, "/ve", "/d", "URL:Benkyou Shiro OAuth callback", "/f"),
         listOf("reg.exe", "add", registryPath, "/v", "URL Protocol", "/d", "", "/f"),
         listOf(
             "reg.exe", "add", "$registryPath\\shell\\open\\command", "/ve",

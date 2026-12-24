@@ -242,6 +242,7 @@ fun AppTheme(
     useDarkTheme: Boolean = isSystemInDarkTheme(),
     useAmoledTheme: Boolean = false,
     palette: PreferencesThemePalette = PreferencesThemePalette.Shu,
+    uiLanguage: ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage = ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage.System,
     orientation: Orientation = Orientation.Portrait,
     content: @Composable () -> Unit
 ) {
@@ -268,7 +269,7 @@ fun AppTheme(
                 LocalAppThemeTokens provides appTokens,
                 LocalExtraColors provides extraColors,
                 LocalOrientation provides orientation,
-                LocalStrings provides getStrings(),
+                LocalStrings provides getStrings(uiLanguage),
                 LocalTextSelectionColors provides neutralTextSelectionColors()
             ) {
                 content()

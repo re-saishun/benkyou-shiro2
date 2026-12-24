@@ -462,7 +462,7 @@ private fun DesktopAccountScreenUI(
                             }
                             else -> {
                                 Text(
-                                    text = "Sign in to Legacy Account (Kanji Dojo)",
+                                    text = "Sign in to Legacy Account",
                                     style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
                                     color = appColors.textMuted,
                                     modifier = Modifier

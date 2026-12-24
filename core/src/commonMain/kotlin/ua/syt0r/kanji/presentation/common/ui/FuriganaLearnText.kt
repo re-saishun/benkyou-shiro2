@@ -132,18 +132,49 @@ fun parseLearnRubySegments(rawText: String): List<LearnRubySegment> {
     return result
 }
 
+private fun Char.isCjkOrKanaWrapChar(): Boolean {
+    val c = code
+    return c in 0x3040..0x30FF || // Hiragana & Katakana
+        c in 0x4E00..0x9FFF || // CJK Unified Ideographs
+        c in 0x3400..0x4DBF || // CJK Extension A
+        c in 0xFF00..0xFFEF || // Fullwidth forms
+        this == '々' || this == 'ー' || this == '・' || this == '、' || this == '。'
+}
+
 private fun splitPlainForFlowWrap(text: String): List<String> {
     if (text.isEmpty()) return emptyList()
     val tokens = mutableListOf<String>()
     val buf = StringBuilder()
-    for (ch in text) {
-        buf.append(ch)
-        if (ch == ' ' || ch == '\t' || ch == '、' || ch == '。' || ch == ',' || ch == '.') {
+
+    fun flush() {
+        if (buf.isNotEmpty()) {
             tokens.add(buf.toString())
             buf.setLength(0)
         }
     }
-    if (buf.isNotEmpty()) tokens.add(buf.toString())
+
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isCjkOrKanaWrapChar()) {
+            flush()
+            // Keep closing Japanese punctuation attached to the previous character so it never orphans at line start
+            if ((ch == '、' || ch == '。' || ch == '！' || ch == '？' || ch == '」' || ch == '』' || ch == '）') &&
+                tokens.isNotEmpty()
+            ) {
+                tokens[tokens.lastIndex] = tokens.last() + ch
+            } else {
+                tokens.add(ch.toString())
+            }
+        } else {
+            buf.append(ch)
+            if (ch == ' ' || ch == '\t' || ch == ',' || ch == '.' || ch == '/' || ch == '-') {
+                flush()
+            }
+        }
+        i++
+    }
+    flush()
     return tokens
 }
 
@@ -164,7 +195,18 @@ fun FuriganaLearnText(
     textAlign: TextAlign? = null,
     readingColor: Color? = null
 ) {
+    val baseFontSize = if (style.fontSize.value > 0f && !style.fontSize.value.isNaN()) {
+        style.fontSize
+    } else {
+        15.sp
+    }
+    val balancedLineHeight = if (style.lineHeight.value > 0f && !style.lineHeight.value.isNaN()) {
+        maxOf(style.lineHeight.value, baseFontSize.value * 1.42f).sp
+    } else {
+        (baseFontSize.value * 1.42f).sp
+    }
     val hasRuby = remember(text) { text.hasFuriganaAnnotations() }
+
     if (!hasRuby || !showFurigana) {
         val cleanText = remember(text, hasRuby) {
             if (hasRuby) text.stripFuriganaAnnotations() else text
@@ -172,7 +214,7 @@ fun FuriganaLearnText(
         Text(
             text = cleanText,
             modifier = modifier,
-            style = style,
+            style = style.copy(lineHeight = balancedLineHeight),
             color = color,
             fontWeight = fontWeight,
             textAlign = textAlign
@@ -181,17 +223,18 @@ fun FuriganaLearnText(
     }
 
     val effectiveReadingColor = readingColor
-        ?: if (color != Color.Unspecified) color.copy(alpha = 0.72f)
+        ?: if (color != Color.Unspecified) color.copy(alpha = 0.70f)
         else MaterialTheme.colorScheme.onSurfaceVariant
-    val baseFontSize = if (style.fontSize.value > 0f && !style.fontSize.value.isNaN()) {
-        style.fontSize
-    } else {
-        16.sp
-    }
-    val rubyFontSize = (baseFontSize.value * 0.54f).coerceIn(8.5f, 13f).sp
+    val rubyFontSize = (baseFontSize.value * 0.50f).coerceIn(8.5f, 12f).sp
+    val baseInlineStyle = style.copy(
+        fontSize = baseFontSize,
+        lineHeight = (baseFontSize.value * 1.26f).sp,
+        fontWeight = fontWeight ?: style.fontWeight
+    )
     val rubyStyle = style.copy(
         fontSize = rubyFontSize,
-        lineHeight = (rubyFontSize.value * 1.15f).sp,
+        lineHeight = (rubyFontSize.value * 1.08f).sp,
+        letterSpacing = 0.sp,
         fontWeight = FontWeight.Normal,
         color = effectiveReadingColor
     )
@@ -200,18 +243,18 @@ fun FuriganaLearnText(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         paragraphs.forEach { paragraph ->
-            if (paragraph.isEmpty()) {
-                Text(text = "", style = style)
+            if (paragraph.isBlank()) {
+                Text(text = "", style = baseInlineStyle)
             } else {
                 val segments = remember(paragraph) { parseLearnRubySegments(paragraph) }
                 val paragraphHasRuby = segments.any { it is LearnRubySegment.Ruby }
                 if (!paragraphHasRuby) {
                     Text(
                         text = paragraph,
-                        style = style,
+                        style = style.copy(lineHeight = balancedLineHeight),
                         color = color,
                         fontWeight = fontWeight,
                         textAlign = textAlign
@@ -224,7 +267,7 @@ fun FuriganaLearnText(
                             TextAlign.End -> Arrangement.End
                             else -> Arrangement.Start
                         },
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         segments.forEach { segment ->
                             when (segment) {
@@ -232,9 +275,11 @@ fun FuriganaLearnText(
                                     splitPlainForFlowWrap(segment.text).forEach { token ->
                                         Text(
                                             text = token,
-                                            style = style,
+                                            style = baseInlineStyle,
                                             color = color,
                                             fontWeight = fontWeight,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.align(Alignment.Bottom)
                                         )
                                     }
@@ -254,7 +299,7 @@ fun FuriganaLearnText(
                                         )
                                         Text(
                                             text = segment.base,
-                                            style = style,
+                                            style = baseInlineStyle,
                                             color = color,
                                             fontWeight = fontWeight,
                                             maxLines = 1,

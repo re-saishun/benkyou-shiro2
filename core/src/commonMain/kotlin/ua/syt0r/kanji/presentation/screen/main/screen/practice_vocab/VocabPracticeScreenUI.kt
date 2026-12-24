@@ -75,6 +75,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.ui.VocabQue
 fun VocabPracticeScreenUI(
     state: State<ScreenState>,
     onConfigured: () -> Unit,
+    onSaveConfiguration: () -> Unit = {},
     onFlashcardAnswerRevealClick: () -> Unit,
     onReadingPickerAnswerSelected: (String) -> Unit,
     onNext: (PracticeAnswer) -> Unit,
@@ -132,7 +133,8 @@ fun VocabPracticeScreenUI(
                 is ScreenState.Configuration -> {
                     ScreenConfiguration(
                         screenState = it,
-                        onConfigured = onConfigured
+                        onConfigured = onConfigured,
+                        onSaveConfiguration = onSaveConfiguration
                     )
                 }
 
@@ -184,24 +186,48 @@ private fun State<ScreenState>.toPracticeToolbarState(): State<PracticeToolbarSt
 @Composable
 private fun ScreenConfiguration(
     screenState: ScreenState.Configuration,
-    onConfigured: () -> Unit
+    onConfigured: () -> Unit,
+    onSaveConfiguration: () -> Unit
 ) {
 
     val practiceTypeTitle = resolveString(screenState.practiceType.titleResolver)
+    val isIndonesian = ua.syt0r.kanji.presentation.common.resources.string.LocalStrings.current ===
+        ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+
+    val flashcardLabel = resolveString { vocabPracticeTypeFlashcard }
+    val readingPickerLabel = resolveString { vocabPracticeTypeReadingPicker }
+    val writingLabel = resolveString { vocabPracticeTypeWriting }
+
+    val cleanModeTitle = if (isIndonesian) "Clean Mode" else "Clean Mode"
+    val cleanModeSubtitle = if (isIndonesian) {
+        "Sembunyikan catatan di dalam [ ... ] saat latihan"
+    } else {
+        "Hide bracketed notes [ ... ] during practice"
+    }
+    val optionalTitle = if (isIndonesian) "Opsional" else "Optional"
+    val optionalSubtitle = if (isIndonesian) {
+        "Share mode, clean mode, dan pengaturan tambahan"
+    } else {
+        "Share mode, clean mode, and extra options"
+    }
 
     PracticeConfigurationContainer(
         onClick = onConfigured,
+        onSaveClick = onSaveConfiguration,
         practiceTypeMessage = resolveString { vocabPractice.configurationTitle(practiceTypeTitle) }
     ) {
-
-        PracticeConfigurationItemsSelector(
-            state = screenState.cardsSelectorState
-        )
 
         when (screenState.practiceType) {
             ScreenVocabPracticeType.Flashcard -> {
                 var questionMode by screenState.flashcard.questionMode
                 var answerMode by screenState.flashcard.answerMode
+                var cleanMode by screenState.flashcard.cleanMode
+                var shareModes by screenState.flashcard.shareModes
+
+                PracticeConfigurationItemsSelector(
+                    state = screenState.cardsSelectorState
+                )
+
                 VocabQuestionModeSelector(
                     title = resolveString { vocabPractice.questionModeConfigurationTitle },
                     subtitle = resolveString { vocabPractice.flashcardQuestionModeConfigurationMessage },
@@ -222,12 +248,40 @@ private fun ScreenConfiguration(
                     },
                     testTagPrefix = "vocab_flashcard_answer_mode"
                 )
+
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "vocab_flashcard_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ScreenVocabPracticeType.ReadingPicker.dataType.srsPracticeType.value.toString() to readingPickerLabel,
+                            ScreenVocabPracticeType.Writing.dataType.srsPracticeType.value.toString() to writingLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "vocab_flashcard_share_mode"
+                    )
+                    PracticeConfigurationOption(
+                        title = cleanModeTitle,
+                        subtitle = cleanModeSubtitle,
+                        checked = cleanMode,
+                        onChange = { cleanMode = it }
+                    )
+                }
             }
 
             ScreenVocabPracticeType.ReadingPicker -> {
                 var questionMode by screenState.readingPicker.questionMode
                 var answerMode by screenState.readingPicker.answerMode
                 var showMeaning by screenState.readingPicker.showMeaning
+                var cleanMode by screenState.readingPicker.cleanMode
+                var shareModes by screenState.readingPicker.shareModes
+
+                PracticeConfigurationItemsSelector(
+                    state = screenState.cardsSelectorState
+                )
 
                 VocabQuestionModeSelector(
                     title = resolveString { vocabPractice.questionModeConfigurationTitle },
@@ -259,6 +313,28 @@ private fun ScreenConfiguration(
                         onChange = { showMeaning = it }
                     )
                 }
+
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "vocab_picker_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ScreenVocabPracticeType.Flashcard.dataType.srsPracticeType.value.toString() to flashcardLabel,
+                            ScreenVocabPracticeType.Writing.dataType.srsPracticeType.value.toString() to writingLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "vocab_picker_share_mode"
+                    )
+                    PracticeConfigurationOption(
+                        title = cleanModeTitle,
+                        subtitle = cleanModeSubtitle,
+                        checked = cleanMode,
+                        onChange = { cleanMode = it }
+                    )
+                }
             }
 
             ScreenVocabPracticeType.Writing -> {
@@ -273,12 +349,20 @@ private fun ScreenConfiguration(
                 var noTranslationLayout by screenState.writing.noTranslationsLayout
                 var leftHandedMode by screenState.writing.leftHandedMode
                 var altStrokeEvaluatorEnabled by screenState.writing.altStrokeEvaluatorEnabled
+                var cleanMode by screenState.writing.cleanMode
+                var shareModes by screenState.writing.shareModes
+
+                // Main: Selected & bar -> Preview -> Shuffle -> New cards order
+                PracticeConfigurationItemsSelector(
+                    state = screenState.cardsSelectorState
+                )
 
                 WordsPreview(
                     words = screenState.writing.unfilteredWordsPreview.value,
                     selectedCount = screenState.cardsSelectorState.selectedCountIntState
                 )
 
+                // Question & Answer Prompts as accordions showing selected option
                 VocabQuestionModeSelector(
                     title = vocabStrings.questionModeConfigurationTitle,
                     subtitle = vocabStrings.writingQuestionModeConfigurationMessage,
@@ -301,6 +385,7 @@ private fun ScreenConfiguration(
                     testTagPrefix = "vocab_writing_answer_mode"
                 )
 
+                // Hint stroke & Input mode
                 PracticeConfigurationEnumSelector(
                     title = letterStrings.hintStrokesTitle,
                     subtitle = vocabStrings.writingHintStrokesMessage,
@@ -317,33 +402,57 @@ private fun ScreenConfiguration(
                     onSelected = { selectedInputMode = it }
                 )
 
-                PracticeConfigurationOption(
-                    title = vocabStrings.writingKanaReadingConfigurationTitle,
-                    subtitle = vocabStrings.writingKanaReadingConfigurationMessage,
-                    checked = showKanaReading,
-                    onChange = { showKanaReading = it }
-                )
+                // Optional collapsed accordion at bottom
+                ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+                    title = optionalTitle,
+                    subtitle = optionalSubtitle,
+                    testTag = "vocab_writing_optional_accordion"
+                ) {
+                    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.ShareModeAccordion(
+                        availableModes = listOf(
+                            ScreenVocabPracticeType.Flashcard.dataType.srsPracticeType.value.toString() to flashcardLabel,
+                            ScreenVocabPracticeType.ReadingPicker.dataType.srsPracticeType.value.toString() to readingPickerLabel
+                        ),
+                        selectedModes = shareModes,
+                        onSelectedModesChange = { shareModes = it },
+                        testTagPrefix = "vocab_writing_share_mode"
+                    )
 
-                PracticeConfigurationOption(
-                    title = letterStrings.noTranslationLayoutTitle,
-                    subtitle = vocabStrings.writingNoTranslationLayoutMessage,
-                    checked = noTranslationLayout,
-                    onChange = { noTranslationLayout = it }
-                )
+                    PracticeConfigurationOption(
+                        title = cleanModeTitle,
+                        subtitle = cleanModeSubtitle,
+                        checked = cleanMode,
+                        onChange = { cleanMode = it }
+                    )
 
-                PracticeConfigurationOption(
-                    title = letterStrings.leftHandedModeTitle,
-                    subtitle = letterStrings.leftHandedModeMessage,
-                    checked = leftHandedMode,
-                    onChange = { leftHandedMode = it }
-                )
+                    PracticeConfigurationOption(
+                        title = vocabStrings.writingKanaReadingConfigurationTitle,
+                        subtitle = vocabStrings.writingKanaReadingConfigurationMessage,
+                        checked = showKanaReading,
+                        onChange = { showKanaReading = it }
+                    )
 
-                PracticeConfigurationOption(
-                    title = letterStrings.altStrokeEvaluatorTitle,
-                    subtitle = letterStrings.altStrokeEvaluatorMessage,
-                    checked = altStrokeEvaluatorEnabled,
-                    onChange = { altStrokeEvaluatorEnabled = it }
-                )
+                    PracticeConfigurationOption(
+                        title = letterStrings.noTranslationLayoutTitle,
+                        subtitle = vocabStrings.writingNoTranslationLayoutMessage,
+                        checked = noTranslationLayout,
+                        onChange = { noTranslationLayout = it }
+                    )
+
+                    PracticeConfigurationOption(
+                        title = letterStrings.leftHandedModeTitle,
+                        subtitle = letterStrings.leftHandedModeMessage,
+                        checked = leftHandedMode,
+                        onChange = { leftHandedMode = it }
+                    )
+
+                    PracticeConfigurationOption(
+                        title = letterStrings.altStrokeEvaluatorTitle,
+                        subtitle = letterStrings.altStrokeEvaluatorMessage,
+                        checked = altStrokeEvaluatorEnabled,
+                        onChange = { altStrokeEvaluatorEnabled = it }
+                    )
+                }
             }
         }
 

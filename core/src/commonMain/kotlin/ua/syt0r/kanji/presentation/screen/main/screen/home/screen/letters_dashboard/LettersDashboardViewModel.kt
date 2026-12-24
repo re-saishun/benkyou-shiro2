@@ -226,6 +226,18 @@ class LettersDashboardViewModel(
         }
     }
 
+    override fun updateAccordionGroup(groupId: String, newTitle: String, deckIds: List<Long>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckOrganizationRepository.updateGroupDecks(groupId, newTitle, deckIds)
+        }
+    }
+
+    override fun addDecksToGroup(groupId: String, deckIds: List<Long>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckOrganizationRepository.addDecksToGroup(groupId, deckIds)
+        }
+    }
+
     override fun setDeckArchived(deckId: Long, archived: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             deckOrganizationRepository.setDeckArchived(DeckScope.LETTERS, deckId, archived)

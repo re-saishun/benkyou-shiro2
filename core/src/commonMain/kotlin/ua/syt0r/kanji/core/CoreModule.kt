@@ -187,7 +187,8 @@ val coreModule = module {
         DefaultGrammarTestGenerator(
             networkClients = get(),
             appPreferences = get(),
-            supabaseService = get()
+            supabaseService = get(),
+            appDataRepository = get()
         )
     }
 

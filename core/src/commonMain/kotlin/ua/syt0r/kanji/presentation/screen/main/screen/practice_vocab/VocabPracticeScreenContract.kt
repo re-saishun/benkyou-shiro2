@@ -17,6 +17,7 @@ interface VocabPracticeScreenContract {
         val state: StateFlow<ScreenState>
 
         fun initialize(configuration: VocabPracticeScreenConfiguration)
+        fun saveConfiguration()
         fun configure()
 
         fun revealFlashcard()

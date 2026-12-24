@@ -95,7 +95,8 @@ class DefaultGetLetterPracticeConfigurationUseCase(
                         practicePreferences.writingInputMethod.get().toScreenType()
                     ),
                     hintMode = mutableStateOf(WritingPracticeHintMode.OnlyNew),
-                    altStrokeEvaluatorEnabled = mutableStateOf(practicePreferences.altStrokeEvaluator.get())
+                    altStrokeEvaluatorEnabled = mutableStateOf(practicePreferences.altStrokeEvaluator.get()),
+                    shareModes = mutableStateOf(practicePreferences.letterWritingShareModes.get())
                 )
             }
 
@@ -112,7 +113,8 @@ class DefaultGetLetterPracticeConfigurationUseCase(
                     unfilteredResultCardsList = unfilteredResultCardsList,
                     questionMode = mutableStateOf(readingQuestionMode),
                     answerMode = mutableStateOf(readingAnswerMode),
-                    useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get())
+                    useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get()),
+                    shareModes = mutableStateOf(practicePreferences.letterReadingShareModes.get())
                 )
             }
 
@@ -130,7 +132,8 @@ class DefaultGetLetterPracticeConfigurationUseCase(
                     questionMode = mutableStateOf(pickerQuestionMode),
                     answerMode = mutableStateOf(pickerAnswerMode),
                     showMeaning = mutableStateOf(practicePreferences.letterReadingPickerShowMeaning.get()),
-                    useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get())
+                    useRomajiForKanaWords = mutableStateOf(practicePreferences.readingRomajiFuriganaForKanaWords.get()),
+                    shareModes = mutableStateOf(practicePreferences.letterReadingPickerShareModes.get())
                 )
             }
         }

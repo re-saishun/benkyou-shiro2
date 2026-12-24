@@ -73,14 +73,6 @@ fun VocabPracticeReadingPickerUI(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
-            VocabPromptBadgeRow(
-                questionMode = reviewState.questionMode,
-                answerMode = reviewState.answerMode
-            )
-
-            val questionTitle = resolveString(reviewState.questionMode.titleResolver)
-            val badgeLabel = resolveString { commonPractice.questionPromptBadge(questionTitle) }
-
             if (!isAnswered && reviewState.questionMode == VocabQuestionMode.Meaning) {
                 VocabMeaningCard(
                     meaning = reviewState.questionCharacter,
@@ -89,7 +81,6 @@ fun VocabPracticeReadingPickerUI(
                 )
             } else {
                 VocabPromptCard(
-                    badge = if (isAnswered) resolveString { vocabPractice.readingLabel } else badgeLabel,
                     subtitle = if (isAnswered) reviewState.romaji else null
                 ) {
                     if (!isAnswered && reviewState.questionMode == VocabQuestionMode.Romaji) {

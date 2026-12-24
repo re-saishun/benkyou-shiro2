@@ -23,6 +23,7 @@ kotlin {
 
         jvmMain {
             dependencies {
+                implementation(compose.desktop.currentOs)
                 implementation(compose.components.resources)
                 implementation(project(":core"))
             }
@@ -40,9 +41,9 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
 
-            packageName = "Kanji Dojo"
+            packageName = "Benkyou Shiro"
             packageVersion = AppVersion.desktopAppVersion
-            vendor = "syt0r"
+            vendor = "Benkyou Shiro"
 
             modules(
                 "jdk.unsupported",
@@ -52,7 +53,11 @@ compose.desktop {
                 "java.naming",
                 "java.net.http",
                 "java.logging",
-                "java.management"
+                "java.management",
+                "java.xml",
+                "jdk.charsets",
+                "jdk.localedata",
+                "java.instrument"
             )
 
             windows {
@@ -60,6 +65,8 @@ compose.desktop {
                 iconFile.set(File("windows_icon.ico"))
                 menu = true
                 shortcut = true
+                dirChooser = true
+                perUserInstall = true
             }
 
             macOS {

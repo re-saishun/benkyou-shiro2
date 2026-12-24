@@ -6,19 +6,27 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.app_data.AppDataRepository
+import ua.syt0r.kanji.core.app_data.data.JapaneseWord
 import ua.syt0r.kanji.core.user_data.database.VocabCardData
 import ua.syt0r.kanji.presentation.screen.main.screen.vocab_card.VocabCardScreenContract.ScreenState
 import ua.syt0r.kanji.vocab_card_invalid_kana
 import ua.syt0r.kanji.vocab_card_invalid_kanji
 import ua.syt0r.kanji.vocab_card_invalid_meaning
 
+@OptIn(FlowPreview::class)
 class VocabCardViewModel(
     viewModelScope: CoroutineScope,
     screenMode: VocabCardScreenMode,
@@ -97,6 +105,33 @@ class VocabCardViewModel(
                 .onEach { if (it) meaningData.selectedMeaning.value = dictionaryMeaning!! }
                 .launchIn(viewModelScope)
 
+            val selectedJmDictId = mutableStateOf(suggestedVocabCardData.jmDictId)
+            val detectedDictionaryMatches = mutableStateOf<List<JapaneseWord>>(emptyList())
+
+            snapshotFlow {
+                val queryText = if (kanjiEnabled.value && kanji.value.isNotBlank()) {
+                    kanji.value.trim()
+                } else {
+                    kana.value.trim()
+                }
+                queryText to selectedJmDictId.value
+            }
+                .distinctUntilChanged()
+                .debounce(350)
+                .onEach { (queryText, linkedId) ->
+                    if (linkedId != null || queryText.isBlank()) {
+                        detectedDictionaryMatches.value = emptyList()
+                    } else {
+                        val matches = withContext(Dispatchers.IO) {
+                            runCatching {
+                                appDataRepository.getWordsWithText(text = queryText, limit = 5)
+                            }.getOrDefault(emptyList())
+                        }
+                        detectedDictionaryMatches.value = matches
+                    }
+                }
+                .launchIn(viewModelScope)
+
             val cardState: State<VocabCardEditState> = derivedStateOf {
                 val currentKanjiValue = kanji.value
                 val kanji = when {
@@ -124,7 +159,7 @@ class VocabCardViewModel(
                     kanjiReading = kanji,
                     kanaReading = currentKanaValue,
                     meaning = currentMeaningValue,
-                    dictionaryId = suggestedVocabCardData.jmDictId
+                    dictionaryId = selectedJmDictId.value
                 )
                 VocabCardEditState.Valid(
                     cardData = cardData,
@@ -141,6 +176,8 @@ class VocabCardViewModel(
                 kanaOptions = kanaOptions,
                 meaningData = meaningData,
                 jmDictId = suggestedVocabCardData.jmDictId,
+                selectedJmDictId = selectedJmDictId,
+                detectedDictionaryMatches = detectedDictionaryMatches,
                 cardState = cardState,
             )
         }

@@ -28,6 +28,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabP
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabPracticeScreenConfiguration
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.resolveDifferentVocabPrompt
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.stripBracketedNotes
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.use_case.GetVocabPracticeQueueDataUseCase
 import kotlin.math.roundToInt
 
@@ -80,14 +81,20 @@ class VocabPracticeViewModel(
             val nonNewWords = orderedPreviewCards.filterNot { it.first }.map { it.second }
             val allWords = orderedPreviewCards.map { it.second }
 
+            val writingCleanModeState = mutableStateOf(practicePreferences.vocabWritingCleanMode.get())
+
             val unfilteredWordsPreview = derivedStateOf {
                 val shuffle = selectorState.shuffle.value
-                fun List<String>.withShuffleApplied(): List<String> = if (shuffle) shuffled() else this
+                val clean = writingCleanModeState.value
+                fun List<String>.transform(): List<String> {
+                    val mapped = if (clean) map { it.stripBracketedNotes() } else this
+                    return if (shuffle) mapped.shuffled() else mapped
+                }
 
                 when (selectorState.newCardsOrder.value) {
-                    PreferencesNewCardsOrder.First -> newWords.withShuffleApplied() + nonNewWords.withShuffleApplied()
-                    PreferencesNewCardsOrder.Last -> nonNewWords.withShuffleApplied() + newWords.withShuffleApplied()
-                    PreferencesNewCardsOrder.Mixed -> allWords.withShuffleApplied()
+                    PreferencesNewCardsOrder.First -> newWords.transform() + nonNewWords.transform()
+                    PreferencesNewCardsOrder.Last -> nonNewWords.transform() + newWords.transform()
+                    PreferencesNewCardsOrder.Mixed -> allWords.transform()
                 }
             }
 
@@ -128,14 +135,18 @@ class VocabPracticeViewModel(
                 cardsSelectorState = selectorState,
                 flashcard = VocabPracticeConfiguration.Flashcard(
                     questionMode = mutableStateOf(flashcardQuestionMode),
-                    answerMode = mutableStateOf(flashcardAnswerMode)
+                    answerMode = mutableStateOf(flashcardAnswerMode),
+                    cleanMode = mutableStateOf(practicePreferences.vocabFlashcardCleanMode.get()),
+                    shareModes = mutableStateOf(practicePreferences.vocabFlashcardShareModes.get())
                 ),
                 readingPicker = VocabPracticeConfiguration.ReadingPicker(
                     questionMode = mutableStateOf(readingPickerQuestionMode),
                     answerMode = mutableStateOf(readingPickerAnswerMode),
                     showMeaning = mutableStateOf(
                         practicePreferences.vocabReadingPickerShowMeaning.get()
-                    )
+                    ),
+                    cleanMode = mutableStateOf(practicePreferences.vocabReadingPickerCleanMode.get()),
+                    shareModes = mutableStateOf(practicePreferences.vocabReadingPickerShareModes.get())
                 ),
                 writing = VocabPracticeConfiguration.Writing(
                     unfilteredWordsPreview = unfilteredWordsPreview,
@@ -158,10 +169,46 @@ class VocabPracticeViewModel(
                     ),
                     altStrokeEvaluatorEnabled = mutableStateOf(
                         practicePreferences.altStrokeEvaluator.get()
-                    )
+                    ),
+                    cleanMode = writingCleanModeState,
+                    shareModes = mutableStateOf(practicePreferences.vocabWritingShareModes.get())
                 )
             )
         }
+    }
+
+    private suspend fun persistConfiguration(configurationState: ScreenState.Configuration) {
+        practicePreferences.apply {
+            shuffle.set(configurationState.cardsSelectorState.shuffle.value)
+            newCardsOrder.set(configurationState.cardsSelectorState.newCardsOrder.value)
+            vocabReadingPickerShowMeaning.set(configurationState.readingPicker.showMeaning.value)
+            vocabReadingPickerQuestionMode.set(configurationState.readingPicker.questionMode.value.prefType)
+            vocabReadingPickerAnswerMode.set(configurationState.readingPicker.answerMode.value.prefType)
+            vocabReadingPickerCleanMode.set(configurationState.readingPicker.cleanMode.value)
+            vocabReadingPickerShareModes.set(configurationState.readingPicker.shareModes.value)
+            vocabFlashcardQuestionMode.set(configurationState.flashcard.questionMode.value.prefType)
+            vocabFlashcardAnswerMode.set(configurationState.flashcard.answerMode.value.prefType)
+            vocabFlashcardCleanMode.set(configurationState.flashcard.cleanMode.value)
+            vocabFlashcardShareModes.set(configurationState.flashcard.shareModes.value)
+            vocabFlashcardMeaningInFront.set(
+                configurationState.flashcard.questionMode.value == VocabQuestionMode.Meaning
+            )
+            vocabWritingQuestionMode.set(configurationState.writing.questionMode.value.prefType)
+            vocabWritingAnswerMode.set(configurationState.writing.answerMode.value.prefType)
+            vocabWritingShowKanaReading.set(configurationState.writing.showKanaReading.value)
+            vocabWritingHintMode.set(configurationState.writing.hintMode.value.toPrefType())
+            vocabWritingCleanMode.set(configurationState.writing.cleanMode.value)
+            vocabWritingShareModes.set(configurationState.writing.shareModes.value)
+            writingInputMethod.set(configurationState.writing.inputMode.value.repoType)
+            noTranslationLayout.set(configurationState.writing.noTranslationsLayout.value)
+            leftHandMode.set(configurationState.writing.leftHandedMode.value)
+            altStrokeEvaluator.set(configurationState.writing.altStrokeEvaluatorEnabled.value)
+        }
+    }
+
+    override fun saveConfiguration() {
+        val configurationState = _state.value as? ScreenState.Configuration ?: return
+        viewModelScope.launch { persistConfiguration(configurationState) }
     }
 
     override fun configure() {
@@ -169,26 +216,7 @@ class VocabPracticeViewModel(
         _state.value = ScreenState.Loading
 
         viewModelScope.launch {
-            practicePreferences.apply {
-                shuffle.set(configurationState.cardsSelectorState.shuffle.value)
-                newCardsOrder.set(configurationState.cardsSelectorState.newCardsOrder.value)
-                vocabReadingPickerShowMeaning.set(configurationState.readingPicker.showMeaning.value)
-                vocabReadingPickerQuestionMode.set(configurationState.readingPicker.questionMode.value.prefType)
-                vocabReadingPickerAnswerMode.set(configurationState.readingPicker.answerMode.value.prefType)
-                vocabFlashcardQuestionMode.set(configurationState.flashcard.questionMode.value.prefType)
-                vocabFlashcardAnswerMode.set(configurationState.flashcard.answerMode.value.prefType)
-                vocabFlashcardMeaningInFront.set(
-                    configurationState.flashcard.questionMode.value == VocabQuestionMode.Meaning
-                )
-                vocabWritingQuestionMode.set(configurationState.writing.questionMode.value.prefType)
-                vocabWritingAnswerMode.set(configurationState.writing.answerMode.value.prefType)
-                vocabWritingShowKanaReading.set(configurationState.writing.showKanaReading.value)
-                vocabWritingHintMode.set(configurationState.writing.hintMode.value.toPrefType())
-                writingInputMethod.set(configurationState.writing.inputMode.value.repoType)
-                noTranslationLayout.set(configurationState.writing.noTranslationsLayout.value)
-                leftHandMode.set(configurationState.writing.leftHandedMode.value)
-                altStrokeEvaluator.set(configurationState.writing.altStrokeEvaluatorEnabled.value)
-            }
+            persistConfiguration(configurationState)
 
             practiceQueue.initialize(
                 items = getQueueDataUseCase(configuration, configurationState)

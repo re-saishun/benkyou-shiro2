@@ -44,18 +44,9 @@ fun VocabPracticeFlashcardUI(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            VocabPromptBadgeRow(
-                questionMode = reviewState.questionMode,
-                answerMode = reviewState.answerMode
-            )
-
-            val questionTitle = resolveString(reviewState.questionMode.titleResolver)
-            val questionBadge = resolveString { commonPractice.questionPromptBadge(questionTitle) }
-
             when (reviewState.questionMode) {
                 VocabQuestionMode.Word -> {
                     VocabPromptCard(
-                        badge = questionBadge,
                         subtitle = if (isAnswerShown) reviewState.romaji else null
                     ) {
                         VocabAdaptiveFuriganaText(
@@ -66,7 +57,6 @@ fun VocabPracticeFlashcardUI(
 
                 VocabQuestionMode.Kana -> {
                     VocabPromptCard(
-                        badge = questionBadge,
                         subtitle = if (isAnswerShown) reviewState.romaji else null
                     ) {
                         VocabAdaptiveFuriganaText(
@@ -76,9 +66,7 @@ fun VocabPracticeFlashcardUI(
                 }
 
                 VocabQuestionMode.Romaji -> {
-                    VocabPromptCard(
-                        badge = questionBadge
-                    ) {
+                    VocabPromptCard {
                         VocabAdaptiveRomajiText(romaji = reviewState.romaji)
                     }
                 }
@@ -125,8 +113,6 @@ fun VocabPracticeFlashcardUI(
                             reviewState.questionMode == VocabQuestionMode.Kana
                     val hasMeaningCardAbove = reviewState.questionMode == VocabQuestionMode.Meaning
                     val hasRomajiCardAbove = reviewState.questionMode == VocabQuestionMode.Romaji
-                    val answerTitle = resolveString(reviewState.answerMode.titleResolver)
-                    val answerBadge = resolveString { commonPractice.answerPromptBadge(answerTitle) }
 
                     val showMeaningBlock: @Composable () -> Unit = {
                         VocabMeaningCard(
@@ -137,9 +123,8 @@ fun VocabPracticeFlashcardUI(
                         )
                     }
 
-                    val showFullReadingBlock: @Composable (String) -> Unit = { badge ->
+                    val showFullReadingBlock: @Composable () -> Unit = {
                         VocabPromptCard(
-                            badge = badge,
                             subtitle = if (hasRomajiCardAbove) null else reviewState.romaji
                         ) {
                             VocabAdaptiveFuriganaText(furiganaString = reviewState.reading)
@@ -148,13 +133,12 @@ fun VocabPracticeFlashcardUI(
 
                     when (reviewState.answerMode) {
                         VocabQuestionMode.Word -> {
-                            showFullReadingBlock(answerBadge)
+                            showFullReadingBlock()
                             if (!hasMeaningCardAbove) showMeaningBlock()
                         }
 
                         VocabQuestionMode.Kana -> {
                             VocabPromptCard(
-                                badge = answerBadge,
                                 subtitle = if (hasRomajiCardAbove) null else reviewState.romaji
                             ) {
                                 VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaOnlyReading)
@@ -163,13 +147,11 @@ fun VocabPracticeFlashcardUI(
                         }
 
                         VocabQuestionMode.Romaji -> {
-                            VocabPromptCard(
-                                badge = answerBadge
-                            ) {
+                            VocabPromptCard {
                                 VocabAdaptiveRomajiText(romaji = reviewState.romaji)
                             }
                             if (!hasReadingCardAbove) {
-                                showFullReadingBlock(resolveString { vocabPractice.readingLabel })
+                                showFullReadingBlock()
                             }
                             if (!hasMeaningCardAbove) showMeaningBlock()
                         }
@@ -177,7 +159,7 @@ fun VocabPracticeFlashcardUI(
                         VocabQuestionMode.Meaning -> {
                             if (!hasMeaningCardAbove) showMeaningBlock()
                             if (!hasReadingCardAbove) {
-                                showFullReadingBlock(resolveString { vocabPractice.readingLabel })
+                                showFullReadingBlock()
                             }
                         }
                     }

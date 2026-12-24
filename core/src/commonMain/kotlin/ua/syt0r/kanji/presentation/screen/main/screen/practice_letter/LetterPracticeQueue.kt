@@ -122,4 +122,8 @@ class DefaultLetterPracticeQueue(
         )
     }
 
+    override fun getShareTargetPracticeTypes(item: LetterPracticeQueueItem): Set<String> {
+        return item.descriptor.shareTargetModes
+    }
+
 }

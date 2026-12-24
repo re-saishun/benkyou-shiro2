@@ -26,6 +26,8 @@ fun LettersDashboardScreen(
         deleteDecks = { viewModel.deleteDecks(it) },
         onToggleArchivedView = { viewModel.toggleArchivedView() },
         onUngroupAccordion = { viewModel.ungroupAccordion(it) },
+        onUpdateAccordionGroup = { id, title, deckIds -> viewModel.updateAccordionGroup(id, title, deckIds) },
+        onAddDecksToGroup = { groupId, deckIds -> viewModel.addDecksToGroup(groupId, deckIds) },
         onSetDeckArchived = { id, archived -> viewModel.setDeckArchived(id, archived) },
         onSetGroupArchived = { id, archived -> viewModel.setGroupArchived(id, archived) },
         onExportDeckJson = { viewModel.exportDeckJson(it) },

@@ -58,9 +58,11 @@ interface PreferencesContract {
         val grammarDashboardSortByTime: SuspendedProperty<Boolean>
         val grammarGeminiApiKey: SuspendedProperty<String>
         val learnFuriganaEnabled: SuspendedProperty<Boolean>
+        val referenceTranslationHistoryJson: SuspendedProperty<String>
 
         val dailyResetTime: SuspendedProperty<LocalTime>
         val contentLanguage: SuspendedProperty<PreferencesContentLanguage>
+        val uiLanguage: SuspendedProperty<PreferencesUiLanguage>
         val dailyStreak: SuspendedProperty<DailyStreakData>
 
         val textAnalysisProvider: SuspendedProperty<PreferencesTextAnalysisProvider>
@@ -119,6 +121,17 @@ interface PreferencesContract {
         val vocabWritingShowKanaReading: SuspendedProperty<Boolean>
         val vocabWritingHintMode: SuspendedProperty<PreferencesWritingHintMode>
 
+        val vocabFlashcardCleanMode: SuspendedProperty<Boolean>
+        val vocabReadingPickerCleanMode: SuspendedProperty<Boolean>
+        val vocabWritingCleanMode: SuspendedProperty<Boolean>
+
+        val vocabFlashcardShareModes: SuspendedProperty<Set<String>>
+        val vocabReadingPickerShareModes: SuspendedProperty<Set<String>>
+        val vocabWritingShareModes: SuspendedProperty<Set<String>>
+        val letterWritingShareModes: SuspendedProperty<Set<String>>
+        val letterReadingShareModes: SuspendedProperty<Set<String>>
+        val letterReadingPickerShareModes: SuspendedProperty<Set<String>>
+
     }
 
 }
@@ -136,6 +149,7 @@ enum class PreferencesVocabQuestionMode { Kana, Romaji, Meaning, Word }
 enum class PreferencesLetterPromptMode { Character, Reading, Romaji, Meaning }
 enum class PreferencesDefaultHomeTab { GeneralDashboard, Grammar, Memorize, Speak }
 enum class PreferencesContentLanguage { English, Indonesian }
+enum class PreferencesUiLanguage { System, English, Indonesian }
 enum class PreferencesTextAnalysisProvider { Automatic, Gemini }
 
 @Serializable

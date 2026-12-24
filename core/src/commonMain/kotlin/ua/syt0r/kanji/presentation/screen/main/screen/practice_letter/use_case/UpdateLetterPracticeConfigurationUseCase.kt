@@ -26,12 +26,14 @@ class DefaultUpdateLetterPracticeConfigurationUseCase(
                 writingRomajiInsteadOfKanaWords.set(configuration.useRomajiForKanaWords.value)
                 writingInputMethod.set(configuration.inputMode.value.repoType)
                 altStrokeEvaluator.set(configuration.altStrokeEvaluatorEnabled.value)
+                letterWritingShareModes.set(configuration.shareModes.value)
             }
 
             is LetterPracticeConfiguration.Reading -> {
                 letterReadingQuestionMode.set(configuration.questionMode.value.prefType)
                 letterReadingAnswerMode.set(configuration.answerMode.value.prefType)
                 readingRomajiFuriganaForKanaWords.set(configuration.useRomajiForKanaWords.value)
+                letterReadingShareModes.set(configuration.shareModes.value)
             }
 
             is LetterPracticeConfiguration.ReadingPicker -> {
@@ -39,6 +41,7 @@ class DefaultUpdateLetterPracticeConfigurationUseCase(
                 letterReadingPickerAnswerMode.set(configuration.answerMode.value.prefType)
                 letterReadingPickerShowMeaning.set(configuration.showMeaning.value)
                 readingRomajiFuriganaForKanaWords.set(configuration.useRomajiForKanaWords.value)
+                letterReadingPickerShareModes.set(configuration.shareModes.value)
             }
         }
     }

@@ -29,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.ktor.http.URLProtocol
@@ -52,6 +51,7 @@ import ua.syt0r.kanji.presentation.common.ui.FuriganaText
 import ua.syt0r.kanji.presentation.common.ui.LocalOrientation
 import ua.syt0r.kanji.presentation.common.ui.Orientation
 import ua.syt0r.kanji.presentation.common.ui.kanji.HighlightedLetter
+import ua.syt0r.kanji.presentation.dialog.JishoSearchDialog
 import ua.syt0r.kanji.presentation.dialog.SaveWordDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenContract
 import ua.syt0r.kanji.presentation.screen.main.screen.info.InfoScreenPaddedListIndex
@@ -168,6 +168,7 @@ fun VocabInfoUI(
 private fun VocabReadingSection(word: JapaneseWord) {
 
     var showAddToDeckDialog by rememberSaveable { mutableStateOf(false) }
+    var showJishoDialog by rememberSaveable { mutableStateOf(false) }
     if (showAddToDeckDialog) {
         SaveWordDialog(
             word = word,
@@ -175,9 +176,14 @@ private fun VocabReadingSection(word: JapaneseWord) {
         )
     }
 
-    val uriHandler = LocalUriHandler.current
-
     val reading = word.reading
+    if (showJishoDialog) {
+        JishoSearchDialog(
+            initialQuery = reading.kanjiReading ?: reading.kanaReading,
+            onDismiss = { showJishoDialog = false },
+            allowSaveToDeck = true
+        )
+    }
     val readingStyle = MaterialTheme.typography.headlineLarge.copy(textAlign = TextAlign.Center)
 
     Column(
@@ -234,10 +240,7 @@ private fun VocabReadingSection(word: JapaneseWord) {
             }
 
             TextButton(
-                onClick = {
-                    val searchTerm = reading.kanjiReading ?: reading.kanaReading
-                    uriHandler.openUri(InfoScreenContract.getJishoSearchUrl(searchTerm))
-                },
+                onClick = { showJishoDialog = true },
                 colors = ButtonDefaults.neutralTextButtonColors()
             ) {
                 Text("Jisho", Modifier.padding(end = 8.dp))

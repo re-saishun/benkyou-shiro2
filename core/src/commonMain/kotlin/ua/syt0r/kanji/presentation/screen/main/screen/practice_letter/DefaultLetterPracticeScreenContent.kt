@@ -50,6 +50,7 @@ object DefaultLetterPracticeScreenContent : LetterPracticeScreenContract.Content
                 val destination = MainDestination.Feedback(feedbackTopic)
                 mainNavigationState.navigate(destination)
             },
+            onSaveConfiguration = { viewModel.saveConfiguration() },
             onConfigured = {
                 if (configuration.isShared && configuration.creatorName.isNotBlank()) {
                     showCreatorSplash = true

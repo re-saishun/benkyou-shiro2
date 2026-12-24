@@ -73,6 +73,7 @@ abstract class BasePracticeQueue<State, Descriptor, QueueItem, SummaryItem>(
 
     protected open lateinit var queue: MutableList<QueueItem>
     protected val summaryItems = mutableMapOf<SrsCardKey, SummaryItem>()
+    private val sharedHistoryRecorded = mutableSetOf<SrsCardKey>()
 
     protected lateinit var practiceStartInstant: Instant
     private lateinit var currentReviewStartInstant: Instant
@@ -100,6 +101,7 @@ abstract class BasePracticeQueue<State, Descriptor, QueueItem, SummaryItem>(
     protected abstract fun getLoadingState(): State
     protected abstract suspend fun getReviewState(item: QueueItem, answers: PracticeAnswers): State
     protected abstract fun getSummaryState(): State
+    protected open fun getShareTargetPracticeTypes(item: QueueItem): Set<String> = emptySet()
 
     override suspend fun initialize(items: List<Descriptor>) {
         practiceStartInstant = timeUtils.now()
@@ -156,6 +158,25 @@ abstract class BasePracticeQueue<State, Descriptor, QueueItem, SummaryItem>(
 
         srsCardRepository.update(item.srsCardKey, answer.srsAnswer.card)
         saveReviewHistory(item, answer, instant, reviewDuration)
+
+        val shareTargets = getShareTargetPracticeTypes(item)
+            .mapNotNull { it.toLongOrNull() }
+            .filter { it != item.srsCardKey.practiceType }
+            .distinct()
+        for (targetType in shareTargets) {
+            val sharedKey = SrsCardKey(itemKey = item.srsCardKey.itemKey, practiceType = targetType)
+            srsCardRepository.update(sharedKey, answer.srsAnswer.card)
+            if (sharedHistoryRecorded.add(sharedKey)) {
+                saveSharedReviewHistory(
+                    item = item,
+                    targetPracticeType = targetType,
+                    answer = answer,
+                    reviewStart = instant,
+                    reviewDuration = reviewDuration
+                )
+            }
+        }
+
         reviewReporter.reportReview(updatedItem, answer, reviewDuration)
     }
 
@@ -232,6 +253,26 @@ abstract class BasePracticeQueue<State, Descriptor, QueueItem, SummaryItem>(
             deckId = queueItem.deckId
         )
         reviewHistoryRepository.addReview(item)
+    }
+
+    private suspend fun saveSharedReviewHistory(
+        item: QueueItem,
+        targetPracticeType: Long,
+        answer: PracticeAnswer,
+        reviewStart: Instant,
+        reviewDuration: Duration
+    ) {
+        reviewHistoryRepository.addReview(
+            ReviewHistoryItem(
+                key = item.srsCardKey.itemKey,
+                practiceType = targetPracticeType,
+                timestamp = reviewStart,
+                duration = reviewDuration,
+                grade = answer.srsAnswer.grade,
+                mistakes = answer.mistakes,
+                deckId = item.deckId
+            )
+        )
     }
 
 

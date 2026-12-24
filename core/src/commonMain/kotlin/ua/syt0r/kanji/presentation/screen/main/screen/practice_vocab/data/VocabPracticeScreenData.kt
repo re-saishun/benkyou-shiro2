@@ -77,13 +77,17 @@ sealed interface VocabPracticeConfiguration {
 
     data class Flashcard(
         val questionMode: MutableState<VocabQuestionMode>,
-        val answerMode: MutableState<VocabQuestionMode>
+        val answerMode: MutableState<VocabQuestionMode>,
+        val cleanMode: MutableState<Boolean>,
+        val shareModes: MutableState<Set<String>>
     ) : VocabPracticeConfiguration
 
     data class ReadingPicker(
         val questionMode: MutableState<VocabQuestionMode>,
         val answerMode: MutableState<VocabQuestionMode>,
-        val showMeaning: MutableState<Boolean>
+        val showMeaning: MutableState<Boolean>,
+        val cleanMode: MutableState<Boolean>,
+        val shareModes: MutableState<Set<String>>
     ) : VocabPracticeConfiguration
 
     data class Writing(
@@ -95,7 +99,9 @@ sealed interface VocabPracticeConfiguration {
         val showKanaReading: MutableState<Boolean>,
         val noTranslationsLayout: MutableState<Boolean>,
         val leftHandedMode: MutableState<Boolean>,
-        val altStrokeEvaluatorEnabled: MutableState<Boolean>
+        val altStrokeEvaluatorEnabled: MutableState<Boolean>,
+        val cleanMode: MutableState<Boolean>,
+        val shareModes: MutableState<Set<String>>
     ) : VocabPracticeConfiguration
 
 }

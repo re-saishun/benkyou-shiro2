@@ -53,20 +53,17 @@ fun VocabQuestionModeSelector(
     testTagPrefix: String = "vocab_question_mode",
     modifier: Modifier = Modifier
 ) {
-    Column(
+    ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeConfigurationAccordion(
+        title = title,
+        subtitle = subtitle,
+        summaryText = resolveString(selected.titleResolver),
+        testTag = "${testTagPrefix}_accordion",
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text = title)
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
             maxItemsInEachRow = if (options.size <= 3) options.size else 2,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -108,36 +105,7 @@ fun VocabPromptBadgeRow(
     answerMode: VocabQuestionMode,
     modifier: Modifier = Modifier
 ) {
-    val questionTitle = resolveString(questionMode.titleResolver)
-    val answerTitle = resolveString(answerMode.titleResolver)
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-        ) {
-            Text(
-                text = resolveString { commonPractice.questionPromptBadge(questionTitle) },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        ) {
-            Text(
-                text = resolveString { commonPractice.answerPromptBadge(answerTitle) },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-    }
+    // Question / Answer labels intentionally removed for cleaner practice focus
 }
 
 @Composable
@@ -162,20 +130,6 @@ fun VocabPromptCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (!badge.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                ) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
             content()
 
             if (!subtitle.isNullOrBlank()) {
@@ -311,12 +265,10 @@ fun VocabMeaningCard(
                         IconButton(
                             enabled = infoEnabled,
                             onClick = onInfoClick,
-                            modifier = Modifier
-                                .size(if (compact) 36.dp else 44.dp)
-                                .then(
-                                    if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
-                                    else Modifier
-                                )
+                            modifier = Modifier.then(
+                                if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
+                                else Modifier
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ArrowOutward,

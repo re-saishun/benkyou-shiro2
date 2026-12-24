@@ -349,13 +349,17 @@ object EnglishSettingsStrings : SettingsStrings {
     override val contentLanguageTitle: String = "Content Language"
     override val contentLanguageEnglish: String = "English"
     override val contentLanguageIndonesian: String = "Indonesian (Bahasa Indonesia)"
+    override val uiLanguageTitle: String = "System / UI Language"
+    override val uiLanguageSystem: String = "Follow System"
+    override val uiLanguageEnglish: String = "English"
+    override val uiLanguageIndonesian: String = "Indonesian (Bahasa Indonesia)"
     override val feedbackTitle: String = "Feedback"
     override val account: String = "Account"
     override val sync: String = "Sync (Preview)"
     override val backupTitle: String = "Backup & Restore"
     override val donateTitle: String = "Donate"
     override val aboutTitle: String = "About"
-    override val accountSectionDescription: String = "Account, backup & restore, cloud sync"
+    override val accountSectionDescription: String = "Account, backup & restore"
     override val tutorialDescription: String = "Quick guide on study modes and SRS"
     override val systemTitle: String = "System"
     override val systemDescription: String = "Theme, reminders, language, default tab, daily reset"
@@ -438,11 +442,11 @@ object EnglishFeedbackStrings : FeedbackStrings {
 
 object EnglishSponsorStrings : SponsorStrings {
     override val message: String = """
-        Development of 勉強 Shiro! started in 2021 by a single person and it remains free for all users who want to learn Japanese
+        Development of Kanji Dojo (the original open-source project behind this app) started in 2021 by syt0r and it remains free for all users who want to learn Japanese.
         
-        If you find the app useful please consider supporting this project financially, every contribution counts
+        If you find the app useful please consider supporting Kanji Dojo financially, every contribution counts.
         
-        Financial support will allow me to focus more on development, bring extra features, add more voiced content and translations
+        Financial support helps the original author focus on development, bring extra features, add more voiced content and translations.
     """.trimIndent()
 
 }

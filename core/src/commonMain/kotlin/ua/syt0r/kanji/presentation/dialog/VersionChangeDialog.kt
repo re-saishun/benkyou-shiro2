@@ -49,6 +49,20 @@ fun VersionChangeDialog(
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
+                version("2.3.0", LocalDate(2026, 12, 24)) {
+                    append(
+                        """
+                        - Added Clean Mode to hide bracketed notes [...] during vocab practice
+                        - Added Share Mode in practice configuration to sync review progress across selected modes
+                        - Restructured Practice Configuration into Main and Optional accordions with a Save button
+                        - Fixed practice writing screen overlap, simplified labels, and added Letters Info popup
+                        - Added group/accordion editing (partial ungroup & ungroup all) and assigning decks to existing groups
+                        - Added dictionary auto-detection and in-app Jisho API search when adding or inspecting vocab cards
+                        - Added UI / System Language setting (English & Indonesian)
+                        - Updated About GitHub link, Donate attribution to Kanji Dojo, and removed Sync from Account settings
+                        """.trimIndent()
+                    )
+                }
                 version("2.2.1", LocalDate(2026, 2, 25)) {
                     append(
                         """

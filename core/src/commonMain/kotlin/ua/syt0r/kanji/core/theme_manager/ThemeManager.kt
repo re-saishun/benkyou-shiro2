@@ -31,12 +31,22 @@ open class ThemeManager(
     private val _currentPalette = mutableStateOf(value = runBlocking { appPreferences.themePalette.get() })
     val currentPalette: State<PreferencesThemePalette> = _currentPalette
 
+    private val _currentUiLanguage = mutableStateOf(
+        value = runBlocking { appPreferences.uiLanguage.get() }
+    )
+    val currentUiLanguage: State<ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage> =
+        _currentUiLanguage
+
     init {
         appPreferences.theme
             .onModified
             .onEach { invalidate() }
             .launchIn(coroutineScope)
         appPreferences.themePalette
+            .onModified
+            .onEach { invalidate() }
+            .launchIn(coroutineScope)
+        appPreferences.uiLanguage
             .onModified
             .onEach { invalidate() }
             .launchIn(coroutineScope)
@@ -50,13 +60,19 @@ open class ThemeManager(
         coroutineScope.launch { appPreferences.themePalette.set(palette) }
     }
 
+    fun changeUiLanguage(language: ua.syt0r.kanji.core.user_data.preferences.PreferencesUiLanguage) {
+        coroutineScope.launch { appPreferences.uiLanguage.set(language) }
+    }
+
     fun invalidate() {
         Logger.logMethod()
         coroutineScope.launch {
             val currentTheme = appPreferences.theme.get()
             val currentPalette = appPreferences.themePalette.get()
+            val currentUiLanguage = appPreferences.uiLanguage.get()
             _currentTheme.value = currentTheme
             _currentPalette.value = currentPalette
+            _currentUiLanguage.value = currentUiLanguage
             platformInvalidate(currentTheme)
         }
     }

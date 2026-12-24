@@ -45,6 +45,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_comm
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DeckDashboardLoadedStateContainer
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DecksMergeRequestData
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.DecksSortRequestData
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.EditGroupDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.ShareDeckDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.VocabDeckDashboardItem
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.addMergeItems
@@ -77,6 +78,8 @@ fun VocabDashboardScreenUI(
     deleteDecks: (List<Long>) -> Unit,
     onToggleArchivedView: () -> Unit = {},
     onUngroupAccordion: (String) -> Unit = {},
+    onUpdateAccordionGroup: (String, String, List<Long>) -> Unit = { _, _, _ -> },
+    onAddDecksToGroup: (String, List<Long>) -> Unit = { _, _ -> },
     onSetDeckArchived: (Long, Boolean) -> Unit = { _, _ -> },
     onSetGroupArchived: (String, Boolean) -> Unit = { _, _ -> },
     onExportDeckJson: suspend (Long) -> String? = { null },
@@ -95,12 +98,27 @@ fun VocabDashboardScreenUI(
     val sharer = rememberPracticeSharer(snackbarHostState)
     val coroutineScope = rememberCoroutineScope()
     var shareTarget by remember { mutableStateOf<VocabShareTarget?>(null) }
+    var editingGroup by remember { mutableStateOf<VocabAccordionGroupItem?>(null) }
 
     LaunchedEffect(shareMessage.value) {
         val msg = shareMessage.value ?: return@LaunchedEffect
         shareTarget = null
         snackbarHostState.showSnackbar(msg)
         onClearShareMessage()
+    }
+
+    editingGroup?.let { group ->
+        EditGroupDialog(
+            initialTitle = group.title,
+            memberDecks = group.decks.map { it.deckId to it.title },
+            onDismiss = { editingGroup = null },
+            onSave = { newTitle, keptIds ->
+                onUpdateAccordionGroup(group.id, newTitle, keptIds)
+            },
+            onUngroupAll = {
+                onUngroupAccordion(group.id)
+            }
+        )
     }
 
     shareTarget?.let { target ->
@@ -156,6 +174,8 @@ fun VocabDashboardScreenUI(
                                 mergeDecks = mergeDecks,
                                 sortDecks = sortDecks,
                                 deleteDecks = deleteDecks,
+                                existingGroups = state.accordionGroups.map { it.id to it.title },
+                                onAddToExistingGroup = onAddDecksToGroup,
                                 showArchived = showArchived.value,
                                 onToggleArchivedView = onToggleArchivedView
                             )
@@ -183,6 +203,7 @@ fun VocabDashboardScreenUI(
                                             practiceType = practiceType,
                                             showNewIndicator = state.listState.showDailyNewIndicator,
                                             onPlayGroup = { startGroupPractice(it, practiceType.value) },
+                                            onEditGroup = { editingGroup = it },
                                             onUngroup = { onUngroupAccordion(it.id) },
                                             onToggleArchiveGroup = { onSetGroupArchived(it.id, !it.isArchived) },
                                             onShareGroup = { shareTarget = VocabShareTarget.Group(it) },
@@ -259,6 +280,7 @@ private fun addVocabAccordionGroups(
     practiceType: State<ScreenVocabPracticeType>,
     showNewIndicator: Boolean,
     onPlayGroup: (VocabAccordionGroupItem) -> Unit,
+    onEditGroup: (VocabAccordionGroupItem) -> Unit,
     onUngroup: (VocabAccordionGroupItem) -> Unit,
     onToggleArchiveGroup: (VocabAccordionGroupItem) -> Unit,
     onShareGroup: (VocabAccordionGroupItem) -> Unit,
@@ -280,6 +302,7 @@ private fun addVocabAccordionGroups(
             isArchived = group.isArchived,
             onPlayGroup = { onPlayGroup(group) },
             playLabel = "Play All",
+            onEdit = { onEditGroup(group) },
             onUngroup = { onUngroup(group) },
             onToggleArchive = { onToggleArchiveGroup(group) },
             onShare = { onShareGroup(group) }

@@ -36,6 +36,8 @@ interface LettersDashboardScreenContract {
         fun deleteDecks(deckIds: List<Long>)
         fun toggleArchivedView()
         fun ungroupAccordion(groupId: String)
+        fun updateAccordionGroup(groupId: String, newTitle: String, deckIds: List<Long>)
+        fun addDecksToGroup(groupId: String, deckIds: List<Long>)
         fun setDeckArchived(deckId: Long, archived: Boolean)
         fun setGroupArchived(groupId: String, archived: Boolean)
         suspend fun exportDeckJson(deckId: Long): String?

@@ -99,6 +99,8 @@ import ua.syt0r.kanji.presentation.common.ui.FancyLoading
 import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.rememberPracticeSharer
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.AccordionDeckGroupCard
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.AssignToGroupDialog
+import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.EditGroupDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.ShareDeckDialog
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.dashboard_common.withSwappedItems
 import ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard.GrammarDashboardScreenContract.CatalogState
@@ -152,6 +154,8 @@ fun GrammarDashboardScreenUI(
     onDeleteDecks: (List<Long>) -> Unit,
     onCreateAccordionGroup: (String, List<Long>) -> Unit,
     onUngroupAccordion: (String) -> Unit,
+    onUpdateAccordionGroup: (String, String, List<Long>) -> Unit = { _, _, _ -> },
+    onAddDecksToGroup: (String, List<Long>) -> Unit = { _, _ -> },
     onSetDeckArchived: (Long, Boolean) -> Unit,
     onSetGroupArchived: (String, Boolean) -> Unit,
     onSortDecks: (List<Long>, Boolean) -> Unit,
@@ -171,6 +175,7 @@ fun GrammarDashboardScreenUI(
     var lockedTestDeckTitle by remember { mutableStateOf<String?>(null) }
     var listMode by remember { mutableStateOf<GrammarListMode>(GrammarListMode.Browsing) }
     var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
+    var editingGroup by remember { mutableStateOf<GrammarAccordionGroupItem?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val sharer = rememberPracticeSharer(snackbarHostState)
@@ -222,6 +227,20 @@ fun GrammarDashboardScreenUI(
             onSave = { key, furigana ->
                 onSaveLearnSettings(key, furigana)
                 showSettingsDialog = false
+            }
+        )
+    }
+
+    editingGroup?.let { group ->
+        EditGroupDialog(
+            initialTitle = group.title,
+            memberDecks = group.decks.map { it.deckId to it.title },
+            onDismiss = { editingGroup = null },
+            onSave = { newTitle, keptIds ->
+                onUpdateAccordionGroup(group.id, newTitle, keptIds)
+            },
+            onUngroupAll = {
+                onUngroupAccordion(group.id)
             }
         )
     }
@@ -384,6 +403,7 @@ fun GrammarDashboardScreenUI(
                                 canGroup = allSelectableDecks.size > 1,
                                 selectedIds = selectedIds,
                                 groupTitle = groupTitle,
+                                existingGroups = state.accordionGroups.map { it.id to it.title },
                                 onModeChange = { listMode = it },
                                 onToggleArchived = {
                                     listMode = GrammarListMode.Browsing
@@ -395,6 +415,10 @@ fun GrammarDashboardScreenUI(
                                 },
                                 onApplyGroup = {
                                     onCreateAccordionGroup(groupTitle, selectedIds.toList())
+                                    listMode = GrammarListMode.Browsing
+                                },
+                                onAddToExistingGroup = { groupId ->
+                                    onAddDecksToGroup(groupId, selectedIds.toList())
                                     listMode = GrammarListMode.Browsing
                                 },
                                 onDeleteSelected = {
@@ -426,6 +450,7 @@ fun GrammarDashboardScreenUI(
                                         onToggleArchiveGroup = { group ->
                                             onSetGroupArchived(group.id, !group.isArchived)
                                         },
+                                        onEditGroup = { editingGroup = it },
                                         onUngroupAccordion = { onUngroupAccordion(it.id) },
                                         onPlayGroup = onStartGroupRead,
                                         onPracticeClick = { deck, practiceItem ->
@@ -493,15 +518,18 @@ private fun GrammarSubheaderBar(
     canGroup: Boolean,
     selectedIds: Set<Long>,
     groupTitle: String,
+    existingGroups: List<Pair<String, String>> = emptyList(),
     onModeChange: (GrammarListMode) -> Unit,
     onToggleArchived: () -> Unit,
     onApplySort: () -> Unit,
     onApplyGroup: () -> Unit,
+    onAddToExistingGroup: (String) -> Unit = {},
     onDeleteSelected: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val corner = 12.dp
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showAssignGroupDialog by remember { mutableStateOf(false) }
 
     if (showDeleteConfirm) {
         MultiplatformDialog(
@@ -521,6 +549,16 @@ private fun GrammarSubheaderBar(
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             }
+        )
+    }
+
+    if (showAssignGroupDialog) {
+        AssignToGroupDialog(
+            selectedCount = selectedIds.size,
+            existingGroups = existingGroups,
+            onDismiss = { showAssignGroupDialog = false },
+            onAddToGroup = { groupId -> onAddToExistingGroup(groupId) },
+            onCreateNewGroup = { onModeChange(GrammarListMode.Group(selectedIds)) }
         )
     }
 
@@ -640,12 +678,20 @@ private fun GrammarSubheaderBar(
                     onClick = { onModeChange(GrammarListMode.Browsing) },
                     modifier = Modifier.weight(1f)
                 )
+                val canGroupSelection = selectedIds.size > 1 ||
+                    (selectedIds.isNotEmpty() && existingGroups.isNotEmpty())
                 SubheaderActionButton(
                     label = "Group",
                     icon = Icons.Default.Mediation,
                     shape = RoundedCornerShape(2.dp),
-                    enabled = selectedIds.size > 1,
-                    onClick = { onModeChange(GrammarListMode.Group(selectedIds)) },
+                    enabled = canGroupSelection,
+                    onClick = {
+                        if (existingGroups.isNotEmpty()) {
+                            showAssignGroupDialog = true
+                        } else {
+                            onModeChange(GrammarListMode.Group(selectedIds))
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 SubheaderActionButton(
@@ -1000,6 +1046,7 @@ private fun DeckList(
     onShareGroup: (GrammarAccordionGroupItem) -> Unit,
     onToggleArchiveDeck: (GrammarDeckItem) -> Unit,
     onToggleArchiveGroup: (GrammarAccordionGroupItem) -> Unit,
+    onEditGroup: (GrammarAccordionGroupItem) -> Unit = {},
     onUngroupAccordion: (GrammarAccordionGroupItem) -> Unit,
     onPlayGroup: (GrammarAccordionGroupItem) -> Unit,
     onPracticeClick: (GrammarDeckItem, GrammarDeckPracticeItem) -> Unit
@@ -1020,6 +1067,7 @@ private fun DeckList(
                 isArchived = group.isArchived,
                 onPlayGroup = { onPlayGroup(group) },
                 playLabel = "Read All",
+                onEdit = { onEditGroup(group) },
                 onUngroup = { onUngroupAccordion(group) },
                 onToggleArchive = { onToggleArchiveGroup(group) },
                 onShare = { onShareGroup(group) }

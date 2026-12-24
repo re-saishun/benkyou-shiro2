@@ -122,4 +122,8 @@ class DefaultVocabPracticeQueue(
         )
     }
 
+    override fun getShareTargetPracticeTypes(item: VocabPracticeQueueItem): Set<String> {
+        return item.descriptor.shareTargetModes
+    }
+
 }

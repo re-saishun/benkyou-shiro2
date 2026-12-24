@@ -2,9 +2,13 @@ package ua.syt0r.kanji.presentation.screen.main.screen.practice_grammar
 
 import kotlinx.coroutines.flow.StateFlow
 import ua.syt0r.kanji.core.grammar.GrammarTestQuestion
+import ua.syt0r.kanji.core.grammar.ReferenceTranslatePhase
+import ua.syt0r.kanji.core.grammar.ReferenceTranslationEntry
+import ua.syt0r.kanji.core.grammar.ReferenceWordItem
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.user_data.database.GrammarPointData
 import ua.syt0r.kanji.core.user_data.database.GrammarQuiz
+import ua.syt0r.kanji.core.user_data.database.VocabDeck
 import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswer
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.PracticeAnswers
@@ -44,8 +48,17 @@ interface GrammarPracticeScreenContract {
         /** Test mode: retry AI question generation after an error */
         fun retryTestGeneration()
 
-        /** Translate Japanese reference text using user Gemini API key */
+        /** Translate Japanese reference text using user Gemini API key (full + sentences + words) */
         fun translateReference(rawReference: String)
+
+        /** Add a kotoba from the reference word explanation popup to an existing or new Vocab deck */
+        fun addWordToVocabDeck(
+            word: ReferenceWordItem,
+            existingDeckId: Long?,
+            newDeckTitle: String?
+        )
+
+        fun clearVocabSaveMessage()
 
         /** Quiz / Test mode: continue after the result was shown */
         fun next()
@@ -89,9 +102,13 @@ interface GrammarPracticeScreenContract {
             val canGoPrevious: Boolean = false,
             val isLastReadItem: Boolean = false,
             val furiganaEnabled: Boolean = true,
-            val translatedReference: String? = null,
+            val referenceTranslation: ReferenceTranslationEntry? = null,
             val isTranslatingReference: Boolean = false,
-            val referenceTranslationError: String? = null
+            val referenceTranslatePhase: ReferenceTranslatePhase = ReferenceTranslatePhase.Idle,
+            val referenceTranslateProgress: Float = 0f,
+            val referenceTranslationError: String? = null,
+            val vocabDecks: List<VocabDeck> = emptyList(),
+            val vocabSaveMessage: String? = null
         ) : ScreenState
 
         data class Summary(

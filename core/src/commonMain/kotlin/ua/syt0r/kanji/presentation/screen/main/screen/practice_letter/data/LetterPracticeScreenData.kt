@@ -69,6 +69,7 @@ sealed interface LetterPracticeConfiguration {
     val practiceType: ScreenLetterPracticeType
     val selectorState: PracticeConfigurationCardsSelectorState
     val unfilteredResultCardsList: State<List<LetterPracticeCardConfigurationData>>
+    val shareModes: MutableState<Set<String>>
 
     data class Writing(
         override val selectorState: PracticeConfigurationCardsSelectorState,
@@ -81,6 +82,7 @@ sealed interface LetterPracticeConfiguration {
         val noTranslationsLayout: MutableState<Boolean>,
         val leftHandedMode: MutableState<Boolean>,
         val altStrokeEvaluatorEnabled: MutableState<Boolean>,
+        override val shareModes: MutableState<Set<String>>
     ) : LetterPracticeConfiguration {
         override val practiceType: ScreenLetterPracticeType = ScreenLetterPracticeType.Writing
     }
@@ -90,7 +92,8 @@ sealed interface LetterPracticeConfiguration {
         override val unfilteredResultCardsList: State<List<LetterPracticeCardConfigurationData>>,
         val questionMode: MutableState<LetterPromptMode>,
         val answerMode: MutableState<LetterPromptMode>,
-        val useRomajiForKanaWords: MutableState<Boolean>
+        val useRomajiForKanaWords: MutableState<Boolean>,
+        override val shareModes: MutableState<Set<String>>
     ) : LetterPracticeConfiguration {
         override val practiceType: ScreenLetterPracticeType = ScreenLetterPracticeType.Reading
     }
@@ -101,7 +104,8 @@ sealed interface LetterPracticeConfiguration {
         val questionMode: MutableState<LetterPromptMode>,
         val answerMode: MutableState<LetterPromptMode>,
         val showMeaning: MutableState<Boolean>,
-        val useRomajiForKanaWords: MutableState<Boolean>
+        val useRomajiForKanaWords: MutableState<Boolean>,
+        override val shareModes: MutableState<Set<String>>
     ) : LetterPracticeConfiguration {
         override val practiceType: ScreenLetterPracticeType = ScreenLetterPracticeType.ReadingPicker
     }

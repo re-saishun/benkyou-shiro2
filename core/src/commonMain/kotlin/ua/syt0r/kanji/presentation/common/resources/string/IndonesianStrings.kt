@@ -349,13 +349,17 @@ object IndonesianSettingsStrings : SettingsStrings {
     override val contentLanguageTitle: String = "Bahasa Konten"
     override val contentLanguageEnglish: String = "Bahasa Inggris"
     override val contentLanguageIndonesian: String = "Bahasa Indonesia"
+    override val uiLanguageTitle: String = "Bahasa Sistem / UI"
+    override val uiLanguageSystem: String = "Ikuti Sistem"
+    override val uiLanguageEnglish: String = "English"
+    override val uiLanguageIndonesian: String = "Bahasa Indonesia"
     override val feedbackTitle: String = "Masukan & Saran"
     override val account: String = "Akun"
     override val sync: String = "Sinkronisasi (Pratinjau)"
     override val backupTitle: String = "Cadangkan & Pulihkan"
     override val donateTitle: String = "Donasi"
     override val aboutTitle: String = "Tentang"
-    override val accountSectionDescription: String = "Akun, cadangkan & pulihkan, sinkronisasi cloud"
+    override val accountSectionDescription: String = "Akun, cadangkan & pulihkan"
     override val tutorialDescription: String = "Panduan singkat mode belajar dan SRS"
     override val systemTitle: String = "Sistem"
     override val systemDescription: String = "Tema, pengingat, bahasa, tab default, reset harian"
@@ -438,9 +442,9 @@ object IndonesianFeedbackStrings : FeedbackStrings {
 
 object IndonesianSponsorStrings : SponsorStrings {
     override val message: String = """
-        Pengembangan 勉強 Shiro! dimulai pada tahun 2021 oleh satu pengembang independen dan tetap gratis bagi semua yang ingin belajar bahasa Jepang.
+        Pengembangan Kanji Dojo (proyek sumber terbuka asli di balik aplikasi ini) dimulai pada tahun 2021 oleh syt0r dan tetap gratis bagi semua yang ingin belajar bahasa Jepang.
         
-        Jika aplikasi ini bermanfaat bagi Anda, dukung proyek ini secara finansial. Setiap kontribusi sangat berarti.
+        Jika aplikasi ini bermanfaat bagi Anda, pertimbangkan untuk mendukung pengembang asli Kanji Dojo secara finansial. Setiap kontribusi sangat berarti.
         
         Dukungan finansial membantu pengembangan fitur baru, penambahan rekaman suara, dan lokalisasi terjemahan yang lebih lengkap.
     """.trimIndent()

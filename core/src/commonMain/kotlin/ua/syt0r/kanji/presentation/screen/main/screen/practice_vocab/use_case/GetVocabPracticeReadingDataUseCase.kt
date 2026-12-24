@@ -15,6 +15,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effect
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.extractShortChoiceMeaning
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.sanitizePickerMeaningPrompt
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.stripBracketedNotes
 
 interface GetVocabPracticeReadingDataUseCase {
     suspend operator fun invoke(
@@ -31,23 +32,29 @@ class DefaultGetVocabPracticeReadingDataUseCase(
         descriptor: VocabPracticeQueueItemDescriptor.ReadingPicker
     ): VocabPracticeItemData.Reading {
         val card = vocabCardResolver.resolveUserCard(descriptor.cardId)
-        val kana = card.effectiveKanaReading()
-        val romaji = card.effectiveRomaji()
-        val word = card.kanjiReading ?: kana
-        val revealedReading = formattedVocabReading(card.kanaReading, card.kanjiReading, card.furigana)
+        val clean = descriptor.cleanMode
+        val rawKana = card.kanaReading.let { if (clean) it.stripBracketedNotes() else it }
+        val rawKanji = card.kanjiReading?.let { if (clean) it.stripBracketedNotes() else it }
+        val kana = card.effectiveKanaReading().let { if (clean) it.stripBracketedNotes() else it }
+        val romaji = if (clean) kana.kanaToRomaji().trim() else card.effectiveRomaji()
+        val word = rawKanji ?: kana
+        val displayMeaning = if (clean) card.meaning.stripBracketedNotes() else card.meaning
+        val revealedReading = formattedVocabReading(rawKana, rawKanji, card.furigana).let {
+            if (clean) it.stripBracketedNotes() else it
+        }
 
         val (question, hiddenReading) = when (descriptor.questionMode) {
             VocabQuestionMode.Word -> {
-                val hiddenWordReading = card.furigana?.withEmptyFurigana()
-                    ?: card.kanjiReading?.toFurigana()
-                    ?: kana.toFurigana()
+                val hiddenWordReading = (card.furigana?.withEmptyFurigana()
+                    ?: rawKanji?.toFurigana()
+                    ?: kana.toFurigana()).let { if (clean) it.stripBracketedNotes() else it }
                 word to hiddenWordReading
             }
 
             VocabQuestionMode.Kana -> kana to kana.toFurigana()
             VocabQuestionMode.Romaji -> romaji to romaji.toFurigana()
             VocabQuestionMode.Meaning -> {
-                val sanitizedPrompt = sanitizePickerMeaningPrompt(card.meaning, romaji)
+                val sanitizedPrompt = sanitizePickerMeaningPrompt(displayMeaning, romaji)
                 sanitizedPrompt to sanitizedPrompt.toFurigana()
             }
         }
@@ -59,7 +66,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
                     getWordDistractors(
                         deckId = descriptor.deckId,
                         excludeCardId = descriptor.cardId,
-                        correctAnswer = word
+                        correctAnswer = word,
+                        cleanMode = clean
                     ),
                     false
                 )
@@ -71,7 +79,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
                     getKanaDistractors(
                         deckId = descriptor.deckId,
                         excludeCardId = descriptor.cardId,
-                        correctAnswer = kana
+                        correctAnswer = kana,
+                        cleanMode = clean
                     ),
                     false
                 )
@@ -83,20 +92,22 @@ class DefaultGetVocabPracticeReadingDataUseCase(
                     getRomajiDistractors(
                         deckId = descriptor.deckId,
                         excludeCardId = descriptor.cardId,
-                        correctAnswer = romaji
+                        correctAnswer = romaji,
+                        cleanMode = clean
                     ),
                     false
                 )
             }
 
             VocabQuestionMode.Meaning -> {
-                val shortMeaning = extractShortChoiceMeaning(card.meaning, romaji)
+                val shortMeaning = extractShortChoiceMeaning(displayMeaning, romaji)
                 Triple(
                     shortMeaning,
                     getMeaningDistractors(
                         deckId = descriptor.deckId,
                         excludeCardId = descriptor.cardId,
-                        correctAnswer = shortMeaning
+                        correctAnswer = shortMeaning,
+                        cleanMode = clean
                     ),
                     true
                 )
@@ -121,7 +132,7 @@ class DefaultGetVocabPracticeReadingDataUseCase(
             isMeaningOptions = isMeaningOptions,
             revealedReading = revealedReading,
             hiddenReading = hiddenReading,
-            meaning = card.meaning,
+            meaning = displayMeaning,
             answers = answers,
             correctAnswer = correctAnswer,
             showMeaning = effectiveShowMeaning,
@@ -132,7 +143,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
     private suspend fun getWordDistractors(
         deckId: Long,
         excludeCardId: Long,
-        correctAnswer: String
+        correctAnswer: String,
+        cleanMode: Boolean
     ): List<String> {
         val result = linkedSetOf<String>()
         val allCards = vocabCardResolver.cardsCache.await().values
@@ -141,7 +153,9 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         for (candidate in (sameDeck + otherDecks).take(32)) {
             val resolved = vocabCardResolver.resolveUserCard(candidate.cardId)
-            val candidateWord = resolved.kanjiReading ?: resolved.effectiveKanaReading()
+            val candidateWord = (resolved.kanjiReading ?: resolved.effectiveKanaReading()).let {
+                if (cleanMode) it.stripBracketedNotes() else it
+            }
             if (candidateWord.isNotBlank() && candidateWord != correctAnswer) {
                 result.add(candidateWord)
                 if (result.size >= ANSWERS_COUNT - 1) return result.toList()
@@ -150,7 +164,9 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         val fallbackWords = appDataRepository.getImportDeckWords("n5").shuffled()
         for (word in fallbackWords) {
-            val candidateWord = word.kanji?.takeIf { it.isNotBlank() } ?: word.kana
+            val candidateWord = (word.kanji?.takeIf { it.isNotBlank() } ?: word.kana).let {
+                if (cleanMode) it.stripBracketedNotes() else it
+            }
             if (candidateWord.isNotBlank() && candidateWord != correctAnswer) {
                 result.add(candidateWord)
                 if (result.size >= ANSWERS_COUNT - 1) break
@@ -162,7 +178,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
     private suspend fun getKanaDistractors(
         deckId: Long,
         excludeCardId: Long,
-        correctAnswer: String
+        correctAnswer: String,
+        cleanMode: Boolean
     ): List<String> {
         val result = linkedSetOf<String>()
         val allCards = vocabCardResolver.cardsCache.await().values
@@ -172,7 +189,9 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         for (candidate in candidates) {
             val resolved = vocabCardResolver.resolveUserCard(candidate.cardId)
-            val candidateKana = resolved.effectiveKanaReading()
+            val candidateKana = resolved.effectiveKanaReading().let {
+                if (cleanMode) it.stripBracketedNotes() else it
+            }
             if (candidateKana.isNotBlank() && candidateKana != correctAnswer) {
                 result.add(candidateKana)
                 if (result.size >= ANSWERS_COUNT - 1) return result.toList()
@@ -192,7 +211,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
     private suspend fun getRomajiDistractors(
         deckId: Long,
         excludeCardId: Long,
-        correctAnswer: String
+        correctAnswer: String,
+        cleanMode: Boolean
     ): List<String> {
         val result = linkedSetOf<String>()
         val allCards = vocabCardResolver.cardsCache.await().values
@@ -201,7 +221,11 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         for (candidate in (sameDeck + otherDecks).take(32)) {
             val resolved = vocabCardResolver.resolveUserCard(candidate.cardId)
-            val candidateRomaji = resolved.effectiveRomaji()
+            val candidateRomaji = if (cleanMode) {
+                resolved.effectiveKanaReading().stripBracketedNotes().kanaToRomaji().trim()
+            } else {
+                resolved.effectiveRomaji()
+            }
             if (candidateRomaji.isNotBlank() && !candidateRomaji.equals(correctAnswer, ignoreCase = true)) {
                 result.add(candidateRomaji)
                 if (result.size >= ANSWERS_COUNT - 1) return result.toList()
@@ -222,7 +246,8 @@ class DefaultGetVocabPracticeReadingDataUseCase(
     private suspend fun getMeaningDistractors(
         deckId: Long,
         excludeCardId: Long,
-        correctAnswer: String
+        correctAnswer: String,
+        cleanMode: Boolean
     ): List<String> {
         val result = linkedSetOf<String>()
         val allCards = vocabCardResolver.cardsCache.await().values
@@ -231,7 +256,9 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         for (candidate in (sameDeck + otherDecks).take(32)) {
             val resolved = vocabCardResolver.resolveUserCard(candidate.cardId)
-            val shortMeaning = extractShortChoiceMeaning(resolved.meaning, resolved.effectiveRomaji())
+            val meaningText = if (cleanMode) resolved.meaning.stripBracketedNotes() else resolved.meaning
+            val romajiText = if (cleanMode) resolved.effectiveKanaReading().stripBracketedNotes().kanaToRomaji().trim() else resolved.effectiveRomaji()
+            val shortMeaning = extractShortChoiceMeaning(meaningText, romajiText)
             if (shortMeaning.isNotBlank() && !shortMeaning.equals(correctAnswer, ignoreCase = true)) {
                 result.add(shortMeaning)
                 if (result.size >= ANSWERS_COUNT - 1) return result.toList()
@@ -240,7 +267,7 @@ class DefaultGetVocabPracticeReadingDataUseCase(
 
         val fallbackWords = appDataRepository.getImportDeckWords("n5").shuffled()
         for (word in fallbackWords) {
-            val rawMeaning = word.meaning ?: continue
+            val rawMeaning = word.meaning?.let { if (cleanMode) it.stripBracketedNotes() else it } ?: continue
             val shortMeaning = extractShortChoiceMeaning(rawMeaning)
             if (shortMeaning.isNotBlank() && !shortMeaning.equals(correctAnswer, ignoreCase = true)) {
                 result.add(shortMeaning)

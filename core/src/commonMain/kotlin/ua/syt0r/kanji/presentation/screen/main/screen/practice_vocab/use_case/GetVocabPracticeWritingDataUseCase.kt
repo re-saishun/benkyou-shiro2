@@ -10,6 +10,7 @@ import ua.syt0r.kanji.core.app_data.data.withoutAnnotations
 import ua.syt0r.kanji.core.japanese.getKanaInfo
 import ua.syt0r.kanji.core.japanese.isKana
 import ua.syt0r.kanji.core.japanese.isKanji
+import ua.syt0r.kanji.core.japanese.kanaToRomaji
 import ua.syt0r.kanji.core.toInfoScreenData
 import ua.syt0r.kanji.presentation.common.ui.kanji.parseKanjiStrokes
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_common.CharacterWriterConfiguration
@@ -21,6 +22,7 @@ import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabP
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.VocabQuestionMode
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveKanaReading
 import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.effectiveRomaji
+import ua.syt0r.kanji.presentation.screen.main.screen.practice_vocab.data.stripBracketedNotes
 
 interface GetVocabPracticeWritingDataUseCase {
     suspend operator fun invoke(
@@ -38,31 +40,38 @@ class DefaultGetVocabPracticeWritingDataUseCase(
     ): VocabPracticeItemData.Writing {
         val card = vocabCardResolver.resolveUserCard(descriptor.cardId)
         val strokeEvaluator = descriptor.evaluator
+        val clean = descriptor.cleanMode
+        val rawKana = card.kanaReading.let { if (clean) it.stripBracketedNotes() else it }
+        val rawKanji = card.kanjiReading?.let { if (clean) it.stripBracketedNotes() else it }
+        val effectiveKana = card.effectiveKanaReading().let { if (clean) it.stripBracketedNotes() else it }
+        val effectiveRomaji = if (clean) effectiveKana.kanaToRomaji().trim() else card.effectiveRomaji()
+        val displayMeaning = if (clean) card.meaning.stripBracketedNotes() else card.meaning
 
         val letters: String
         val summaryReading: FuriganaString
 
         if (descriptor.answerMode == VocabQuestionMode.Kana) {
-            letters = card.effectiveKanaReading()
+            letters = effectiveKana
             summaryReading = letters.toFurigana()
         } else {
             when {
                 card.furigana != null -> {
-                    letters = card.furigana.withoutAnnotations()
-                    summaryReading = card.furigana
+                    val cleanedFurigana = if (clean) card.furigana.stripBracketedNotes() else card.furigana
+                    letters = cleanedFurigana.withoutAnnotations()
+                    summaryReading = cleanedFurigana
                 }
 
-                card.kanjiReading != null -> {
-                    letters = card.kanjiReading
+                rawKanji != null -> {
+                    letters = rawKanji
                     summaryReading = formattedVocabReading(
-                        kanaReading = card.kanaReading,
-                        kanjiReading = card.kanjiReading
+                        kanaReading = rawKana,
+                        kanjiReading = rawKanji
                     )
                 }
 
                 else -> {
-                    letters = card.kanaReading
-                    summaryReading = card.kanaReading.toFurigana()
+                    letters = rawKana
+                    summaryReading = rawKana.toFurigana()
                 }
             }
         }
@@ -131,13 +140,13 @@ class DefaultGetVocabPracticeWritingDataUseCase(
             }
 
         return VocabPracticeItemData.Writing(
-            meaning = card.meaning,
+            meaning = displayMeaning,
             summaryReading = summaryReading,
             writerData = writerData,
             vocabReference = card.toInfoScreenData(),
             showKanaReading = descriptor.showKanaReading,
-            kanaReading = card.effectiveKanaReading(),
-            romaji = card.effectiveRomaji(),
+            kanaReading = effectiveKana,
+            romaji = effectiveRomaji,
             questionMode = descriptor.questionMode,
             answerMode = descriptor.answerMode,
             shouldStudy = descriptor.shouldStudy,

@@ -271,6 +271,20 @@ class GrammarDashboardViewModel(
         }
     }
 
+    override fun updateAccordionGroup(groupId: String, newTitle: String, deckIds: List<Long>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckOrganizationRepository.updateGroupDecks(groupId, newTitle, deckIds)
+            _screenState.value = produceState()
+        }
+    }
+
+    override fun addDecksToGroup(groupId: String, deckIds: List<Long>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckOrganizationRepository.addDecksToGroup(groupId, deckIds)
+            _screenState.value = produceState()
+        }
+    }
+
     override fun setDeckArchived(deckId: Long, archived: Boolean) {
         val type = _selectedContentType.value ?: LearnContentType.Grammar
         viewModelScope.launch(Dispatchers.IO) {

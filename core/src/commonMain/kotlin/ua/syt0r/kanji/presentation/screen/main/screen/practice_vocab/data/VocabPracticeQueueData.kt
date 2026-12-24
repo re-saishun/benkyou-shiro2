@@ -62,12 +62,16 @@ sealed interface VocabPracticeQueueItemDescriptor {
     val cardId: Long
     val practiceType: ScreenVocabPracticeType
     val deckId: Long
+    val cleanMode: Boolean
+    val shareTargetModes: Set<String>
 
     data class Flashcard(
         override val cardId: Long,
         override val deckId: Long,
         val questionMode: VocabQuestionMode,
-        val answerMode: VocabQuestionMode
+        val answerMode: VocabQuestionMode,
+        override val cleanMode: Boolean = false,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : VocabPracticeQueueItemDescriptor {
         override val practiceType: ScreenVocabPracticeType = ScreenVocabPracticeType.Flashcard
     }
@@ -77,7 +81,9 @@ sealed interface VocabPracticeQueueItemDescriptor {
         override val deckId: Long,
         val questionMode: VocabQuestionMode,
         val answerMode: VocabQuestionMode,
-        val showMeaning: Boolean
+        val showMeaning: Boolean,
+        override val cleanMode: Boolean = false,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : VocabPracticeQueueItemDescriptor {
         override val practiceType: ScreenVocabPracticeType = ScreenVocabPracticeType.ReadingPicker
     }
@@ -92,7 +98,9 @@ sealed interface VocabPracticeQueueItemDescriptor {
         val inputMode: WritingPracticeInputMode,
         val evaluator: KanjiStrokeEvaluator,
         val noTranslationsLayout: Boolean,
-        val leftHandedMode: Boolean
+        val leftHandedMode: Boolean,
+        override val cleanMode: Boolean = false,
+        override val shareTargetModes: Set<String> = emptySet()
     ) : VocabPracticeQueueItemDescriptor {
         override val practiceType: ScreenVocabPracticeType = ScreenVocabPracticeType.Writing
     }
