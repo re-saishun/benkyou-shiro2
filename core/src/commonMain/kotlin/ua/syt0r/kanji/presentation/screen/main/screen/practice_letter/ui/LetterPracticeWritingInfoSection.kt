@@ -8,9 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -149,7 +152,7 @@ fun LetterPracticeWritingInfoSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
-                .padding(20.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val questionMode = currentSectionData.layoutConfiguration.questionMode
@@ -161,35 +164,50 @@ fun LetterPracticeWritingInfoSection(
                 answerMode = answerMode
             )
 
-            when (currentSectionData.characterData) {
-                is LetterPracticeItemData.KanaWritingData -> {
-                    val autoPlay = currentSectionData.layoutConfiguration.kanaAutoPlay
-                    KanaDetails(
-                        details = currentSectionData.characterData,
-                        isStudyMode = currentSectionData.isStudyMode,
-                        reveal = revealInfo,
-                        questionMode = questionMode,
-                        answerMode = answerMode,
-                        autoPlay = autoPlay,
-                        toggleAutoPlay = { autoPlay.value = autoPlay.value.not() },
-                        speakKana = speakKana
-                    )
-                }
-
-                is LetterPracticeItemData.KanjiWritingData -> {
-                    val highlightRadicals = currentSectionData.layoutConfiguration.radicalsHighlight
-                    KanjiDetails(
-                        details = currentSectionData.characterData,
-                        isStudyMode = currentSectionData.isStudyMode,
-                        reveal = revealInfo,
-                        questionMode = questionMode,
-                        answerMode = answerMode,
-                        noTranslationsLayout = currentSectionData.layoutConfiguration.noTranslationsLayout,
-                        shouldHighlightRadicals = highlightRadicals,
-                        toggleRadicalsHighlight = {
-                            highlightRadicals.value = highlightRadicals.value.not()
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    when (currentSectionData.characterData) {
+                        is LetterPracticeItemData.KanaWritingData -> {
+                            val autoPlay = currentSectionData.layoutConfiguration.kanaAutoPlay
+                            KanaDetails(
+                                details = currentSectionData.characterData,
+                                isStudyMode = currentSectionData.isStudyMode,
+                                reveal = revealInfo,
+                                questionMode = questionMode,
+                                answerMode = answerMode,
+                                autoPlay = autoPlay,
+                                toggleAutoPlay = { autoPlay.value = autoPlay.value.not() },
+                                speakKana = speakKana
+                            )
                         }
-                    )
+
+                        is LetterPracticeItemData.KanjiWritingData -> {
+                            val highlightRadicals = currentSectionData.layoutConfiguration.radicalsHighlight
+                            KanjiDetails(
+                                details = currentSectionData.characterData,
+                                isStudyMode = currentSectionData.isStudyMode,
+                                reveal = revealInfo,
+                                questionMode = questionMode,
+                                answerMode = answerMode,
+                                noTranslationsLayout = currentSectionData.layoutConfiguration.noTranslationsLayout,
+                                shouldHighlightRadicals = highlightRadicals,
+                                toggleRadicalsHighlight = {
+                                    highlightRadicals.value = highlightRadicals.value.not()
+                                }
+                            )
+                        }
+                    }
                 }
             }
 

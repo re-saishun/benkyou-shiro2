@@ -57,6 +57,7 @@ interface PreferencesContract {
 
         val grammarDashboardSortByTime: SuspendedProperty<Boolean>
         val grammarGeminiApiKey: SuspendedProperty<String>
+        val geminiApiUsageJson: SuspendedProperty<String>
         val learnFuriganaEnabled: SuspendedProperty<Boolean>
         val referenceTranslationHistoryJson: SuspendedProperty<String>
 

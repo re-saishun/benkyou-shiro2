@@ -17,26 +17,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,11 +54,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ua.syt0r.kanji.core.grammar.ReferenceSentenceTranslation
 import ua.syt0r.kanji.core.grammar.ReferenceTranslatePhase
 import ua.syt0r.kanji.core.grammar.ReferenceTranslationEntry
 import ua.syt0r.kanji.core.grammar.ReferenceTranslationHelper
@@ -71,9 +74,14 @@ import ua.syt0r.kanji.core.user_data.database.VocabDeck
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
+import ua.syt0r.kanji.presentation.common.ui.LearnRubySegment
+import ua.syt0r.kanji.presentation.common.ui.parseLearnRubySegments
 import ua.syt0r.kanji.presentation.common.ui.stripFuriganaAnnotations
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+private val FixedActionWidth = 116.dp
+private val FixedActionHeight = 48.dp
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LearnReferenceCard(
     referenceText: String,
@@ -99,23 +107,27 @@ internal fun LearnReferenceCard(
     val expandedSentences = remember(referenceText) { mutableStateMapOf<Int, Boolean>() }
     var selectedWordForPopup by remember { mutableStateOf<ReferenceWordItem?>(null) }
 
+    val uniqueWords = remember(translationEntry) {
+        val raw = translationEntry?.words.orEmpty()
+        val deduped = linkedMapOf<String, ReferenceWordItem>()
+        for (word in raw) {
+            val surface = word.surface.stripFuriganaAnnotations().trim()
+            if (surface.isEmpty()) continue
+            val normalizedKey = surface.lowercase()
+            val alreadyByBase = word.baseForm.length >= 2 && deduped.values.any {
+                it.surface.equals(surface, ignoreCase = true) ||
+                    (it.baseForm.equals(word.baseForm, ignoreCase = true) && it.reading == word.reading)
+            }
+            if (!deduped.containsKey(normalizedKey) && !alreadyByBase) {
+                deduped[normalizedKey] = word.copy(surface = surface)
+            }
+        }
+        deduped.values.toList()
+    }
+
     val animatedProgress by animateFloatAsState(
         targetValue = if (hasTranslation && !isTranslating) 1f else translateProgress.coerceIn(0f, 1f),
         label = "reference_translate_progress"
-    )
-    val translateBtnContainer by animateColorAsState(
-        targetValue = when {
-            hasTranslation -> successColor.copy(alpha = 0.16f)
-            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        },
-        label = "reference_translate_btn_bg"
-    )
-    val translateBtnContent by animateColorAsState(
-        targetValue = when {
-            hasTranslation -> successColor
-            else -> MaterialTheme.colorScheme.onPrimaryContainer
-        },
-        label = "reference_translate_btn_fg"
     )
 
     selectedWordForPopup?.let { word ->
@@ -139,172 +151,90 @@ internal fun LearnReferenceCard(
         ),
         border = BorderStroke(
             width = 1.dp,
-            color = if (hasTranslation) successColor.copy(alpha = 0.45f)
+            color = if (hasTranslation) successColor.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header Row: Label + Translate button + Real/Trans toggle
+            // Header Row: "Reference" + inline status/error text + single fixed-size Translate / Real|Trans slot
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "Reference",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f, fill = false)
+                    color = MaterialTheme.colorScheme.primary
                 )
 
-                if (isJapanese) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // Translate button (turns green once translated & saved)
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = translateBtnContainer,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (hasTranslation) successColor.copy(alpha = 0.5f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = !isTranslating) { onTranslateClick() }
-                                .testTag("learn_reference_translate_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (hasTranslation) Icons.Rounded.CheckCircle
-                                    else Icons.Rounded.Translate,
-                                    contentDescription = if (hasTranslation) "Translated" else "AI Translate",
-                                    tint = translateBtnContent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = when {
-                                        isTranslating -> "AI..."
-                                        hasTranslation -> "Saved"
-                                        else -> "Translate"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = translateBtnContent,
-                                    maxLines = 1
-                                )
-                            }
+                // Compact live progress / error status right next to the toggle (no extra row below)
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    when {
+                        isTranslating -> {
+                            val pct = (animatedProgress * 100).toInt()
+                            Text(
+                                text = "${translatePhase.label.ifBlank { "Processing..." }} $pct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End
+                            )
                         }
 
-                        // Real | Trans Toggle (appears during translation with progress OR after translation completes)
-                        AnimatedVisibility(visible = isTranslating || hasTranslation) {
-                            RealTransToggle(
-                                showTrans = showFullTranslation,
-                                isTranslating = isTranslating,
-                                progress = animatedProgress,
-                                enabled = hasTranslation && !isTranslating,
-                                onSelect = { showFullTranslation = it }
+                        !errorMessage.isNullOrBlank() -> {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End
                             )
                         }
                     }
                 }
-            }
 
-            // Live step label during AI translation
-            AnimatedVisibility(visible = isTranslating) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = translatePhase.label.ifBlank { "Processing..." },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "${(animatedProgress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                if (isJapanese) {
+                    ReferenceActionSlot(
+                        hasTranslation = hasTranslation,
+                        isTranslating = isTranslating,
+                        progress = animatedProgress,
+                        showTrans = showFullTranslation,
+                        onTranslateClick = onTranslateClick,
+                        onSelectTrans = { showFullTranslation = it }
                     )
                 }
             }
 
-            // Hint bar in Real mode when rich translation is ready
-            if (hasTranslation && !showFullTranslation && !isTranslating) {
-                Text(
-                    text = "Tap kalimat untuk terjemahan · Tahan kata untuk arti & tambah ke Vocab",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Body: Full Trans mode vs Interactive Real mode
+            // Body: Full Trans mode vs Interactive Real mode (no separate green Kotoba boxes)
             AnimatedContent(
                 targetState = showFullTranslation && hasTranslation,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "reference_mode_content"
             ) { isTransMode ->
                 if (isTransMode && translationEntry != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = translationEntry.fullTranslation,
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (translationEntry.words.isNotEmpty()) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                text = "Kotoba (${translationEntry.words.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                translationEntry.words.forEach { word ->
-                                    KotobaChip(
-                                        word = word,
-                                        onClick = { selectedWordForPopup = word },
-                                        onLongClick = { selectedWordForPopup = word }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = translationEntry.fullTranslation,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 } else {
-                    // Real Mode: sentence-by-sentence interactive layer + long-press word popup
                     val sentences = remember(referenceText, translationEntry) {
                         translationEntry?.sentences?.takeIf { it.isNotEmpty() }
                             ?: ReferenceTranslationHelper.splitSentences(referenceText)
-                                .map { ua.syt0r.kanji.core.grammar.ReferenceSentenceTranslation(it, "") }
+                                .map { ReferenceSentenceTranslation(it, "") }
                     }
-                    val allWords = translationEntry?.words.orEmpty()
 
                     if (!hasTranslation || sentences.isEmpty()) {
                         FuriganaLearnText(
@@ -316,14 +246,6 @@ internal fun LearnReferenceCard(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             sentences.forEachIndexed { idx, sentence ->
                                 val isExpanded = expandedSentences[idx] == true
-                                val cleanSentence = remember(sentence.original) {
-                                    sentence.original.stripFuriganaAnnotations()
-                                }
-                                val matchedWords = remember(cleanSentence, allWords) {
-                                    allWords.filter { w ->
-                                        w.surface.isNotBlank() && cleanSentence.contains(w.surface)
-                                    }
-                                }
 
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
@@ -343,26 +265,20 @@ internal fun LearnReferenceCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .combinedClickable(
-                                            onClick = {
-                                                expandedSentences[idx] = !isExpanded
-                                            },
-                                            onLongClick = {
-                                                matchedWords.firstOrNull()?.let {
-                                                    selectedWordForPopup = it
-                                                }
-                                            }
-                                        )
+                                        .clickable { expandedSentences[idx] = !isExpanded }
                                         .testTag("reference_sentence_$idx")
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        FuriganaLearnText(
+                                        InteractiveUnderlinedSentenceText(
                                             text = sentence.original,
                                             showFurigana = showFurigana,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            words = uniqueWords,
+                                            underlineColor = successColor,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            onWordSelected = { selectedWordForPopup = it }
                                         )
 
                                         AnimatedVisibility(visible = isExpanded && sentence.translation.isNotBlank()) {
@@ -394,47 +310,6 @@ internal fun LearnReferenceCard(
                                                 )
                                             }
                                         }
-
-                                        // Per-word interactive chips inside this sentence (tap or long-press for popup)
-                                        if (matchedWords.isNotEmpty() && isExpanded) {
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.padding(top = 2.dp)
-                                            ) {
-                                                matchedWords.forEach { word ->
-                                                    KotobaChip(
-                                                        word = word,
-                                                        onClick = { selectedWordForPopup = word },
-                                                        onLongClick = { selectedWordForPopup = word }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Quick-access long-press kotoba row below sentences
-                            if (allWords.isNotEmpty()) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                )
-                                Text(
-                                    text = "Tahan / ketuk kata (${allWords.size})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    allWords.forEach { word ->
-                                        KotobaChip(
-                                            word = word,
-                                            onClick = { selectedWordForPopup = word },
-                                            onLongClick = { selectedWordForPopup = word }
-                                        )
                                     }
                                 }
                             }
@@ -454,7 +329,7 @@ internal fun LearnReferenceCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -473,72 +348,147 @@ internal fun LearnReferenceCard(
                     }
                 }
             }
-
-            if (!errorMessage.isNullOrBlank()) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
         }
     }
 }
 
+/**
+ * Single fixed-size action slot shared identically by:
+ * 1) Initial "Translate" button
+ * 2) Translating state (progress bar inside the toggle bounds, zero height jump)
+ * 3) Completed "Real | Trans" toggle (green border signals saved translation)
+ */
 @Composable
-private fun RealTransToggle(
-    showTrans: Boolean,
+private fun ReferenceActionSlot(
+    hasTranslation: Boolean,
     isTranslating: Boolean,
     progress: Float,
-    enabled: Boolean,
-    onSelect: (Boolean) -> Unit
+    showTrans: Boolean,
+    onTranslateClick: () -> Unit,
+    onSelectTrans: (Boolean) -> Unit
 ) {
     val successColor = MaterialTheme.extraColorScheme.success
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isTranslating -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            hasTranslation -> successColor.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        },
+        label = "reference_action_border"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            hasTranslation || isTranslating -> MaterialTheme.colorScheme.surface
+            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        },
+        label = "reference_action_bg"
+    )
+
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isTranslating) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-            else successColor.copy(alpha = 0.4f)
-        ),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
-            .heightIn(min = 48.dp)
-            .testTag("learn_reference_real_trans_toggle")
+            .width(FixedActionWidth)
+            .height(FixedActionHeight)
+            .testTag(
+                when {
+                    hasTranslation || isTranslating -> "learn_reference_real_trans_toggle"
+                    else -> "learn_reference_translate_button"
+                }
+            )
     ) {
-        Column(
-            modifier = Modifier.width(IntrinsicSize.Max),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(2.dp)
-            ) {
-                TogglePill(
-                    label = "Real",
-                    selected = !showTrans && !isTranslating,
-                    enabled = enabled,
-                    onClick = { onSelect(false) }
-                )
-                TogglePill(
-                    label = "Trans",
-                    selected = showTrans && !isTranslating,
-                    enabled = enabled,
-                    onClick = { onSelect(true) }
-                )
+        when {
+            isTranslating -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Subtle faded Real | Trans behind an internal progress bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Real",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Trans",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    )
+                }
             }
-            if (isTranslating) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
+
+            hasTranslation -> {
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .padding(horizontal = 4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                )
-                Spacer(Modifier.height(2.dp))
+                        .fillMaxSize()
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TogglePill(
+                        label = "Real",
+                        selected = !showTrans,
+                        onClick = { onSelectTrans(false) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    TogglePill(
+                        label = "Trans",
+                        selected = showTrans,
+                        onClick = { onSelectTrans(true) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            }
+
+            else -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onTranslateClick() }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Translate,
+                        contentDescription = "AI Translate",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Translate",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -548,12 +498,12 @@ private fun RealTransToggle(
 private fun TogglePill(
     label: String,
     selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val bgColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.surface,
+        else Color.Transparent,
         label = "real_trans_pill_bg"
     )
     val fgColor by animateColorAsState(
@@ -563,12 +513,10 @@ private fun TogglePill(
     )
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
             .background(bgColor)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clickable(onClick = onClick)
     ) {
         Text(
             text = label,
@@ -580,46 +528,252 @@ private fun TogglePill(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun KotobaChip(
-    word: ReferenceWordItem,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+private sealed interface InteractiveToken {
+    data class Plain(val text: String, val word: ReferenceWordItem?) : InteractiveToken
+    data class Ruby(val base: String, val reading: String, val word: ReferenceWordItem?) : InteractiveToken
+}
+
+private fun buildInteractiveSentenceTokens(
+    rawSentence: String,
+    words: List<ReferenceWordItem>
+): List<InteractiveToken> {
+    val segments = parseLearnRubySegments(rawSentence)
+    if (segments.isEmpty()) return emptyList()
+
+    // Reconstruct plain sentence string while keeping ruby segments aligned
+    val plainBuilder = StringBuilder()
+    val segRanges = segments.map { seg ->
+        val start = plainBuilder.length
+        when (seg) {
+            is LearnRubySegment.Plain -> plainBuilder.append(seg.text)
+            is LearnRubySegment.Ruby -> plainBuilder.append(seg.base)
+        }
+        start until plainBuilder.length
+    }
+    val plain = plainBuilder.toString()
+    val charWords = arrayOfNulls<ReferenceWordItem>(plain.length)
+
+    if (words.isNotEmpty() && plain.isNotEmpty()) {
+        val sorted = words
+            .filter { it.surface.isNotBlank() }
+            .sortedByDescending { it.surface.length }
+        for (word in sorted) {
+            val surface = word.surface
+            var searchFrom = 0
+            while (searchFrom <= plain.length - surface.length) {
+                val idx = plain.indexOf(surface, startIndex = searchFrom)
+                if (idx < 0) break
+                val end = idx + surface.length
+                var occupied = false
+                for (pos in idx until end) {
+                    if (charWords[pos] != null) {
+                        occupied = true
+                        break
+                    }
+                }
+                if (!occupied) {
+                    for (pos in idx until end) {
+                        charWords[pos] = word
+                    }
+                }
+                searchFrom = end
+            }
+        }
+    }
+
+    val tokens = mutableListOf<InteractiveToken>()
+    segments.forEachIndexed { segIndex, seg ->
+        val range = segRanges[segIndex]
+        when (seg) {
+            is LearnRubySegment.Ruby -> {
+                val word = range.firstNotNullOfOrNull { pos -> charWords.getOrNull(pos) }
+                tokens.add(InteractiveToken.Ruby(seg.base, seg.reading, word))
+            }
+
+            is LearnRubySegment.Plain -> {
+                val text = seg.text
+                if (text.isEmpty()) return@forEachIndexed
+                var runStart = 0
+                var currentWord = charWords.getOrNull(range.first)
+                for (i in 1 until text.length) {
+                    val w = charWords.getOrNull(range.first + i)
+                    if (w !== currentWord) {
+                        val sub = text.substring(runStart, i)
+                        appendPlainTokens(sub, currentWord, tokens)
+                        runStart = i
+                        currentWord = w
+                    }
+                }
+                appendPlainTokens(text.substring(runStart), currentWord, tokens)
+            }
+        }
+    }
+    return tokens
+}
+
+private fun appendPlainTokens(
+    text: String,
+    word: ReferenceWordItem?,
+    out: MutableList<InteractiveToken>
 ) {
-    val successColor = MaterialTheme.extraColorScheme.success
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (word.fromAppDb) successColor.copy(alpha = 0.10f)
-        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (word.fromAppDb) successColor.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        ),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .testTag("kotoba_chip_${word.surface}")
+    if (text.isEmpty()) return
+    if (word != null) {
+        // Keep translated plain word intact with single underline span
+        out.add(InteractiveToken.Plain(text, word))
+        return
+    }
+    var buf = StringBuilder()
+    fun flush() {
+        if (buf.isNotEmpty()) {
+            out.add(InteractiveToken.Plain(buf.toString(), null))
+            buf = StringBuilder()
+        }
+    }
+    for (ch in text) {
+        val c = ch.code
+        val isCjk = c in 0x3040..0x30FF || c in 0x4E00..0x9FFF ||
+            c in 0x3400..0x4DBF || c in 0xFF00..0xFFEF ||
+            ch == '々' || ch == 'ー' || ch == '・' || ch == '、' || ch == '。'
+        if (isCjk) {
+            flush()
+            if ((ch == '、' || ch == '。' || ch == '！' || ch == '？' || ch == '」' || ch == '』' || ch == '）') &&
+                out.isNotEmpty() && out.last() is InteractiveToken.Plain && (out.last() as InteractiveToken.Plain).word == null
+            ) {
+                val prev = out.removeAt(out.lastIndex) as InteractiveToken.Plain
+                out.add(InteractiveToken.Plain(prev.text + ch, null))
+            } else {
+                out.add(InteractiveToken.Plain(ch.toString(), null))
+            }
+        } else {
+            buf.append(ch)
+            if (ch == ' ' || ch == '\t' || ch == ',' || ch == '.' || ch == '/' || ch == '-') {
+                flush()
+            }
+        }
+    }
+    flush()
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun InteractiveUnderlinedSentenceText(
+    text: String,
+    showFurigana: Boolean,
+    words: List<ReferenceWordItem>,
+    underlineColor: Color,
+    style: TextStyle,
+    onWordSelected: (ReferenceWordItem) -> Unit
+) {
+    val tokens = remember(text, words) { buildInteractiveSentenceTokens(text, words) }
+    val baseFontSize = if (style.fontSize.value > 0f && !style.fontSize.value.isNaN()) {
+        style.fontSize
+    } else {
+        15.sp
+    }
+    val baseInlineStyle = style.copy(
+        fontSize = baseFontSize,
+        lineHeight = (baseFontSize.value * 1.32f).sp
+    )
+    val rubyFontSize = (baseFontSize.value * 0.50f).coerceIn(8.5f, 12f).sp
+    val rubyStyle = style.copy(
+        fontSize = rubyFontSize,
+        lineHeight = (rubyFontSize.value * 1.08f).sp,
+        letterSpacing = 0.sp,
+        fontWeight = FontWeight.Normal,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(
-                text = word.surface,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (word.reading.isNotBlank() && word.reading != word.surface) {
-                Text(
-                    text = word.reading,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        tokens.forEach { token ->
+            when (token) {
+                is InteractiveToken.Plain -> {
+                    val word = token.word
+                    val mod = Modifier
+                        .align(Alignment.Bottom)
+                        .then(
+                            if (word != null) {
+                                Modifier
+                                    .drawBehind {
+                                        val strokePx = 2.dp.toPx()
+                                        val y = size.height - strokePx / 2f
+                                        drawLine(
+                                            color = underlineColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = strokePx
+                                        )
+                                    }
+                                    .combinedClickable(
+                                        onClick = { onWordSelected(word) },
+                                        onLongClick = { onWordSelected(word) }
+                                    )
+                                    .padding(bottom = 1.dp)
+                                    .testTag("ref_word_${word.surface}")
+                            } else {
+                                Modifier.padding(bottom = 1.dp)
+                            }
+                        )
+                    Text(
+                        text = token.text,
+                        style = baseInlineStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = mod
+                    )
+                }
+
+                is InteractiveToken.Ruby -> {
+                    val word = token.word
+                    val colMod = Modifier
+                        .align(Alignment.Bottom)
+                        .then(
+                            if (word != null) {
+                                Modifier
+                                    .drawBehind {
+                                        val strokePx = 2.dp.toPx()
+                                        val y = size.height - strokePx / 2f
+                                        drawLine(
+                                            color = underlineColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = strokePx
+                                        )
+                                    }
+                                    .combinedClickable(
+                                        onClick = { onWordSelected(word) },
+                                        onLongClick = { onWordSelected(word) }
+                                    )
+                                    .padding(bottom = 1.dp)
+                                    .testTag("ref_word_${word.surface}")
+                            } else {
+                                Modifier.padding(bottom = 1.dp)
+                            }
+                        )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = colMod
+                    ) {
+                        if (showFurigana) {
+                            Text(
+                                text = token.reading,
+                                style = rubyStyle,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Text(
+                            text = token.base,
+                            style = baseInlineStyle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -638,6 +792,7 @@ private fun ReferenceWordPopupDialog(
     var newDeckTitle by remember { mutableStateOf("") }
     val successColor = MaterialTheme.extraColorScheme.success
 
+    // Note: MultiplatformDialog already wraps content in verticalScroll — do NOT nest verticalScroll here.
     MultiplatformDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -680,10 +835,7 @@ private fun ReferenceWordPopupDialog(
         },
         content = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!showDeckPicker) {

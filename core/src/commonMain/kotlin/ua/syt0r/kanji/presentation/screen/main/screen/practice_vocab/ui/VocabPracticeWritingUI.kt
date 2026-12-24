@@ -184,25 +184,25 @@ fun VocabPracticeWritingUI(
             modifier = Modifier.fillMaxSize()
         ) {
             val totalHeight = maxHeight
-            val estimatedButtonsHeight = 96.dp
+            val estimatedButtonsHeight = 84.dp
             val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
             val inputCanvasSize = minOf(
-                maxWidth - 40.dp,
-                usableHeight * 0.42f
-            ).coerceIn(176.dp, 300.dp)
-            val canvasSectionHeight = inputCanvasSize + 12.dp
+                maxWidth - 16.dp,
+                usableHeight * 0.48f
+            ).coerceIn(190.dp, 360.dp)
+            val canvasSectionHeight = inputCanvasSize + 6.dp
             val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
 
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Section 1: Fixed Question Area (Prompt, Meaning & Notes, Character Tiles)
+                // Section 1: Fixed Question Area (aligned tight to top bar)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(questionSectionHeight),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.TopCenter
                 ) {
                     Progress(
                         reviewState = reviewState,
@@ -212,11 +212,11 @@ fun VocabPracticeWritingUI(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
-                // Section 2: Fixed Answer Writing Canvas Area
+                // Section 2: Fixed Answer Writing Canvas Area (enlarged, minimal side margin)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -402,7 +402,7 @@ private fun Progress(
     ) {
 
         val isRevealedOrStudy = reviewState.isStudyMode.value || revealAnswer.value
-        val showMeaningCard = isRevealedOrStudy || reviewState.questionMode == VocabQuestionMode.Meaning
+        val showMeaningCard = isRevealedOrStudy
         val isIndonesian = LocalStrings.current === IndonesianStrings
 
         var showLettersInfoHelpDialog by remember { mutableStateOf(false) }
@@ -431,7 +431,31 @@ private fun Progress(
                     }
                 }
 
-                VocabQuestionMode.Meaning -> Unit
+                VocabQuestionMode.Meaning -> {
+                    val showMeaningContent = !reviewState.noTranslationsLayout
+                    val promptMeaning = when {
+                        !showMeaningContent -> resolveString { letterPractice.noKanjiTranslationsLabel }
+                        reviewState.answerMode == VocabQuestionMode.Romaji ->
+                            sanitizePickerMeaningPrompt(reviewState.meaning, reviewState.romaji)
+                        else -> sanitizeHiraganaHints(reviewState.meaning)
+                    }
+                    VocabPromptCard(compact = true) {
+                        Text(
+                            text = promptMeaning,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 22.sp,
+                                lineHeight = 29.sp
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showMeaningContent) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                }
             }
         } else {
             when (reviewState.answerMode) {
@@ -464,7 +488,22 @@ private fun Progress(
                     }
                 }
 
-                VocabQuestionMode.Meaning -> Unit
+                VocabQuestionMode.Meaning -> {
+                    val wordAnswerText = reviewState.vocabReference.kanjiReading
+                        ?: reviewState.vocabReference.kanaReading
+                        ?: reviewState.kanaReading
+                    val wordSubtitle = if (reviewState.showKanaReading &&
+                        reviewState.kanaReading.isNotBlank() &&
+                        reviewState.kanaReading != wordAnswerText
+                    ) {
+                        "${reviewState.kanaReading} · ${reviewState.romaji}"
+                    } else {
+                        reviewState.romaji
+                    }
+                    VocabPromptCard(subtitle = wordSubtitle, compact = true) {
+                        VocabAdaptiveFuriganaText(furiganaString = wordAnswerText.toFurigana(), compact = true)
+                    }
+                }
             }
         }
 
@@ -539,16 +578,50 @@ private fun Progress(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
+                .widthIn(max = 520.dp)
         ) {
-            Box(
+            Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
+                // Row 1: Right-aligned compact "Letters info ?" header (text height only)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showLettersInfoHelpDialog = true }
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .testTag("vocab_writing_letters_info_help_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = if (isIndonesian) "Info huruf" else "Letters info",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.HelpOutline,
+                            contentDescription = if (isIndonesian) "Info huruf" else "Letters info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+
+                // Row 2: Enlarged character tiles
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                        .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     state = lazyListState
                 ) {
                     items(reviewState.charactersData) { charData ->
@@ -568,34 +641,6 @@ private fun Progress(
                                     detailDialogCharacter = details
                                 }
                             }
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .minimumInteractiveComponentSize()
-                        .clickable { showLettersInfoHelpDialog = true }
-                        .testTag("vocab_writing_letters_info_help_button"),
-                    contentAlignment = Alignment.TopEnd
-                ) {
-                    Row(
-                        modifier = Modifier.padding(top = 5.dp, end = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = if (isIndonesian) "Info huruf" else "Letters info",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.HelpOutline,
-                            contentDescription = if (isIndonesian) "Info huruf" else "Letters info",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
@@ -901,9 +946,9 @@ private fun CharacterStateIndicator(
             Text(
                 text = characterData.character,
                 color = textColor,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(43.dp)
                     .clip(MaterialTheme.shapes.small)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .border(2.dp, borderColor, MaterialTheme.shapes.small)
@@ -913,7 +958,7 @@ private fun CharacterStateIndicator(
 
         Box(
             Modifier
-                .width(30.dp)
+                .width(34.dp)
                 .height(2.dp)
                 .clip(CircleShape)
                 .background(

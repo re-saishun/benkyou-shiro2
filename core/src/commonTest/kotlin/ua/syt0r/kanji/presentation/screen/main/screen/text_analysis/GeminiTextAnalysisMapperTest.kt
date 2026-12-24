@@ -140,6 +140,7 @@ class GeminiTextAnalysisMapperTest {
             override val vocabDashboardSortByTime: SuspendedProperty<Boolean> get() = error("Unused")
             override val grammarDashboardSortByTime: SuspendedProperty<Boolean> get() = error("Unused")
             override val grammarGeminiApiKey: SuspendedProperty<String> get() = error("Unused")
+            override val geminiApiUsageJson: SuspendedProperty<String> get() = error("Unused")
             override val learnFuriganaEnabled: SuspendedProperty<Boolean> get() = error("Unused")
             override val dailyResetTime: SuspendedProperty<LocalTime> get() = error("Unused")
             override val contentLanguage: SuspendedProperty<PreferencesContentLanguage> get() = error("Unused")

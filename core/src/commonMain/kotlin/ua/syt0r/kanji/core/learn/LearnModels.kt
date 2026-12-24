@@ -80,17 +80,18 @@ data class LearnPointExtras(
         }
 
         fun decode(rawNuance: String): LearnPointExtras? {
-            if (!rawNuance.startsWith(META_PREFIX)) return null
-            val payload = rawNuance.removePrefix(META_PREFIX)
+            val markerIdx = rawNuance.indexOf(META_PREFIX)
+            if (markerIdx < 0) return null
+            val payload = rawNuance.substring(markerIdx + META_PREFIX.length).trim()
             return runCatching { codec.decodeFromString<LearnPointExtras>(payload) }.getOrNull()
         }
 
         fun plainTextPreview(rawNuance: String): String {
             val decoded = decode(rawNuance) ?: return stripMeta(rawNuance)
             return when (decoded.parsedType) {
-                LearnContentType.General -> decoded.clue.ifBlank { decoded.read }
-                LearnContentType.Culture -> decoded.situation.ifBlank { decoded.note }
-                LearnContentType.Grammar -> decoded.note
+                LearnContentType.General -> stripMeta(decoded.clue.ifBlank { decoded.read })
+                LearnContentType.Culture -> stripMeta(decoded.situation.ifBlank { decoded.note })
+                LearnContentType.Grammar -> stripMeta(decoded.note)
             }
         }
 
@@ -100,6 +101,42 @@ data class LearnPointExtras(
             return rawText.substring(0, markerIdx).trim()
         }
     }
+}
+
+/**
+ * Natural alphanumeric comparator so embedded numbers sort numerically
+ * (e.g. "ch.2" comes before "ch.11").
+ */
+fun compareNatural(a: String, b: String): Int {
+    val s1 = a.trim().lowercase()
+    val s2 = b.trim().lowercase()
+    var i = 0
+    var j = 0
+    while (i < s1.length && j < s2.length) {
+        val c1 = s1[i]
+        val c2 = s2[j]
+        if (c1.isDigit() && c2.isDigit()) {
+            val start1 = i
+            while (i < s1.length && s1[i].isDigit()) i++
+            val start2 = j
+            while (j < s2.length && s2[j].isDigit()) j++
+
+            val num1 = s1.substring(start1, i)
+            val num2 = s2.substring(start2, j)
+            val sig1 = num1.trimStart('0').ifEmpty { "0" }
+            val sig2 = num2.trimStart('0').ifEmpty { "0" }
+
+            if (sig1.length != sig2.length) return sig1.length - sig2.length
+            val digitCmp = sig1.compareTo(sig2)
+            if (digitCmp != 0) return digitCmp
+            if (num1.length != num2.length) return num1.length - num2.length
+        } else {
+            if (c1 != c2) return c1.compareTo(c2)
+            i++
+            j++
+        }
+    }
+    return s1.length - s2.length
 }
 
 /**

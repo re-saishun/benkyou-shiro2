@@ -124,13 +124,13 @@ fun LetterPracticeWritingUI(
             modifier = Modifier.fillMaxSize()
         ) {
             val totalHeight = maxHeight
-            val estimatedButtonsHeight = 96.dp
+            val estimatedButtonsHeight = 84.dp
             val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
             val canvasSize = minOf(
-                maxWidth - 40.dp,
-                usableHeight * 0.44f
-            ).coerceIn(176.dp, 310.dp)
-            val canvasSectionHeight = canvasSize + 12.dp
+                maxWidth - 16.dp,
+                usableHeight * 0.48f
+            ).coerceIn(190.dp, 360.dp)
+            val canvasSectionHeight = canvasSize + 6.dp
             val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
 
             Column(modifier = Modifier.fillMaxSize()) {

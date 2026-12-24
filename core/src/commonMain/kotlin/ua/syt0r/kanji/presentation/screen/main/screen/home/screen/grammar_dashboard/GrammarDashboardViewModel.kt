@@ -19,10 +19,12 @@ import ua.syt0r.kanji.core.deck_organization.DeckExtraMetadata
 import ua.syt0r.kanji.core.deck_organization.DeckOrganizationRepository
 import ua.syt0r.kanji.core.deck_organization.DeckScope
 import ua.syt0r.kanji.core.deck_organization.deckMetaKey
+import ua.syt0r.kanji.core.grammar.GeminiApiUsageTracker
 import ua.syt0r.kanji.core.grammar.GrammarCatalogService
 import ua.syt0r.kanji.core.grammar.RemoteGrammarPack
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.PackSourceTab
+import ua.syt0r.kanji.core.learn.compareNatural
 import ua.syt0r.kanji.core.learn.learnLevelSortRank
 import ua.syt0r.kanji.core.refreshableDataProducerFlow
 import ua.syt0r.kanji.core.srs.GrammarPracticeType
@@ -83,6 +85,7 @@ class GrammarDashboardViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _geminiApiKey.value = appPreferences.grammarGeminiApiKey.get()
             _furiganaEnabled.value = appPreferences.learnFuriganaEnabled.get()
+            GeminiApiUsageTracker.ensureLoaded(appPreferences)
         }
 
         val combinedRefreshFlow = merge(
@@ -515,10 +518,14 @@ class GrammarDashboardViewModel(
                 .map { it.first }
         } else {
             deckEntries
-                .sortedWith(
-                    compareBy<Pair<GrammarDeckItem, *>> { it.first.position * -1 }
-                        .thenBy { learnLevelSortRank(it.first.level, it.first.contentType) }
-                )
+                .sortedWith { a, b ->
+                    val posCmp = (a.first.position * -1).compareTo(b.first.position * -1)
+                    if (posCmp != 0) return@sortedWith posCmp
+                    val levelCmp = learnLevelSortRank(a.first.level, a.first.contentType)
+                        .compareTo(learnLevelSortRank(b.first.level, b.first.contentType))
+                    if (levelCmp != 0) return@sortedWith levelCmp
+                    compareNatural(a.first.title, b.first.title)
+                }
                 .map { it.first }
         }
 

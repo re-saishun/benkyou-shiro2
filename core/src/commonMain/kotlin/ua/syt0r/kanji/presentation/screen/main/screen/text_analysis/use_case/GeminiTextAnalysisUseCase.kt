@@ -23,6 +23,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import ua.syt0r.kanji.core.ApiTextAnalysisResponse
 import ua.syt0r.kanji.core.NetworkClients
+import ua.syt0r.kanji.core.grammar.GeminiApiUsageTracker
 import ua.syt0r.kanji.core.logger.Logger
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContentLanguage
 import ua.syt0r.kanji.core.user_data.preferences.PreferencesContract
@@ -110,23 +111,38 @@ class DefaultGeminiTextAnalysisUseCase(
             contentType(ContentType.Application.Json)
             setBody(requestPayload)
         }
+        val primaryBody = primaryResponse.bodyAsText()
+        GeminiApiUsageTracker.recordFromResponse(
+            appPreferences = appPreferences,
+            model = GeminiTextAnalysisUseCase.GEMINI_MODEL_ID,
+            statusCode = primaryResponse.status.value,
+            requestBody = requestPayload,
+            responseBody = primaryBody
+        )
 
         if (primaryResponse.status == HttpStatusCode.OK) {
-            return primaryResponse.bodyAsText()
+            return primaryBody
         }
 
-        val primaryBody = primaryResponse.bodyAsText()
         if (primaryResponse.status == HttpStatusCode.NotFound) {
-            val fallbackUrl = buildEndpointUrl("gemini-3.1-flash-lite-preview")
+            val fallbackModel = "gemini-3.1-flash-lite-preview"
+            val fallbackUrl = buildEndpointUrl(fallbackModel)
             val fallbackResponse = networkClients.unauthenticatedClient.post(fallbackUrl) {
                 header("x-goog-api-key", apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(requestPayload)
             }
-            if (fallbackResponse.status == HttpStatusCode.OK) {
-                return fallbackResponse.bodyAsText()
-            }
             val fallbackBody = fallbackResponse.bodyAsText()
+            GeminiApiUsageTracker.recordFromResponse(
+                appPreferences = appPreferences,
+                model = fallbackModel,
+                statusCode = fallbackResponse.status.value,
+                requestBody = requestPayload,
+                responseBody = fallbackBody
+            )
+            if (fallbackResponse.status == HttpStatusCode.OK) {
+                return fallbackBody
+            }
             throw IllegalStateException(extractErrorMessage(fallbackResponse.status, fallbackBody))
         }
 

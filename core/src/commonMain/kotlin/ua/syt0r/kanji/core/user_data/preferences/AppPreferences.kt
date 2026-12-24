@@ -233,6 +233,13 @@ class AppPreferences(
         enableBackup = false
     )
 
+    override val geminiApiUsageJson: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "gemini_api_usage_json",
+        initialValue = { "" },
+        enableBackup = false
+    )
+
     override val learnFuriganaEnabled: SuspendedProperty<Boolean> = createProperty(
         type = BooleanSuspendedPropertyType,
         key = "learn_furigana_enabled",

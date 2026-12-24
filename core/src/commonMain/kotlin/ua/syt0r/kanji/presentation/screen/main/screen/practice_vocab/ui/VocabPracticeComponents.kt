@@ -120,7 +120,7 @@ fun VocabPromptCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = if (compact) 420.dp else 520.dp),
+            .widthIn(max = if (compact) 520.dp else 560.dp),
         shape = RoundedCornerShape(if (compact) 14.dp else 20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -129,18 +129,18 @@ fun VocabPromptCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = if (compact) 14.dp else 20.dp,
-                    vertical = if (compact) 10.dp else 22.dp
+                    horizontal = if (compact) 16.dp else 20.dp,
+                    vertical = if (compact) 14.dp else 22.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
         ) {
             content()
 
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
@@ -159,26 +159,26 @@ fun VocabAdaptiveFuriganaText(
     val textStyle = if (compact) {
         when {
             charLength <= 4 -> MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 30.sp,
-                lineHeight = 36.sp,
+                fontSize = 36.sp,
+                lineHeight = 42.sp,
                 textAlign = TextAlign.Center
             )
 
             charLength <= 7 -> MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 28.sp,
+                lineHeight = 35.sp,
+                textAlign = TextAlign.Center
+            )
+
+            charLength <= 11 -> MaterialTheme.typography.titleLarge.copy(
                 fontSize = 24.sp,
                 lineHeight = 30.sp,
                 textAlign = TextAlign.Center
             )
 
-            charLength <= 11 -> MaterialTheme.typography.titleLarge.copy(
+            else -> MaterialTheme.typography.titleMedium.copy(
                 fontSize = 20.sp,
                 lineHeight = 26.sp,
-                textAlign = TextAlign.Center
-            )
-
-            else -> MaterialTheme.typography.titleMedium.copy(
-                fontSize = 18.sp,
-                lineHeight = 24.sp,
                 textAlign = TextAlign.Center
             )
         }
@@ -227,17 +227,18 @@ fun VocabAdaptiveRomajiText(
     val textStyle = if (compact) {
         when {
             romaji.length <= 12 -> MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 28.sp,
+                lineHeight = 34.sp
+            )
+
+            romaji.length <= 22 -> MaterialTheme.typography.titleLarge.copy(
                 fontSize = 24.sp,
                 lineHeight = 30.sp
             )
 
-            romaji.length <= 22 -> MaterialTheme.typography.titleLarge.copy(
+            else -> MaterialTheme.typography.titleMedium.copy(
                 fontSize = 20.sp,
                 lineHeight = 26.sp
-            )
-
-            else -> MaterialTheme.typography.titleMedium.copy(
-                lineHeight = 22.sp
             )
         }
     } else {
@@ -281,13 +282,13 @@ fun VocabMeaningCard(
     mutedText: Boolean = false
 ) {
     val lines = parseMeaningLines(meaning)
-    val horizontalPadding = if (compact) 12.dp else 18.dp
-    val verticalPadding = if (compact) 8.dp else 16.dp
+    val horizontalPadding = if (compact) 20.dp else 18.dp
+    val verticalPadding = if (compact) 12.dp else 16.dp
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = if (compact) 420.dp else 520.dp),
+            .widthIn(max = if (compact) 520.dp else 560.dp),
         shape = RoundedCornerShape(if (compact) 14.dp else 16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -296,16 +297,20 @@ fun VocabMeaningCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = verticalPadding)
-                    .let { if (compact && showInfoButton) it.padding(end = 30.dp) else it },
-                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 10.dp)
+                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
             ) {
                 if (compact) {
                     if (showHeaderLabel) {
                         Text(
                             text = resolveString { vocabPractice.meaningAndExplanationLabel },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (showInfoButton) 26.dp else 0.dp)
                         )
                     }
                 } else if (showHeaderLabel || showInfoButton) {
@@ -345,36 +350,42 @@ fun VocabMeaningCard(
                 if (lines.size <= 1) {
                     val singleLine = lines.firstOrNull() ?: meaning
                     val singleStyle = when {
-                        mutedText -> if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
-                        compact -> MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
+                        mutedText -> if (compact) MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 24.sp) else MaterialTheme.typography.titleMedium
+                        compact -> MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 27.sp)
                         singleLine.length <= 40 -> MaterialTheme.typography.headlineSmall
                         else -> MaterialTheme.typography.titleLarge
                     }
                     Text(
                         text = singleLine,
                         style = singleStyle,
+                        fontWeight = if (compact && !mutedText) FontWeight.SemiBold else null,
                         color = if (mutedText) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth()
+                        textAlign = if (compact) TextAlign.Center else TextAlign.Start,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compact) 4.dp else 0.dp)
                     )
                 } else {
                     val hasLeadingRomaji = isLeadingRomajiLine(lines.first(), romaji)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)
+                        horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
                     ) {
                         lines.forEachIndexed { index, line ->
                             when {
                                 hasLeadingRomaji && index == 0 -> {
                                     Text(
                                         text = line,
-                                        style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                        style = if (compact) MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 21.sp) else MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = if (compact) TextAlign.Center else TextAlign.Start,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
 
@@ -382,12 +393,14 @@ fun VocabMeaningCard(
                                     Text(
                                         text = line,
                                         style = if (compact) {
-                                            MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
+                                            MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 27.sp)
                                         } else {
                                             MaterialTheme.typography.titleLarge
                                         },
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = if (compact) TextAlign.Center else TextAlign.Start,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                     if (index < lines.lastIndex) {
                                         HorizontalDivider(
@@ -400,12 +413,14 @@ fun VocabMeaningCard(
                                     Text(
                                         text = line,
                                         style = if (compact) {
-                                            MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp)
+                                            MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp)
                                         } else {
                                             MaterialTheme.typography.bodyLarge
                                         },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = if (compact) 17.sp else 23.sp
+                                        textAlign = if (compact) TextAlign.Center else TextAlign.Start,
+                                        lineHeight = if (compact) 22.sp else 23.sp,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }

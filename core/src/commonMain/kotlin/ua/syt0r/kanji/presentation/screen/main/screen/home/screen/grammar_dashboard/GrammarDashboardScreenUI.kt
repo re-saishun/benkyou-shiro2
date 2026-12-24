@@ -54,6 +54,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -67,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +85,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
 import kotlinx.coroutines.launch
+import ua.syt0r.kanji.core.grammar.GeminiApiUsageStats
+import ua.syt0r.kanji.core.grammar.GeminiApiUsageTracker
+import ua.syt0r.kanji.core.grammar.GeminiUsageSafetyLevel
 import ua.syt0r.kanji.core.grammar.RemoteGrammarPack
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.PackSourceTab
@@ -95,6 +101,7 @@ import ua.syt0r.kanji.presentation.common.ScreenGrammarPracticeType
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
 import ua.syt0r.kanji.presentation.common.theme.appColors
+import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.ui.FancyLoading
 import ua.syt0r.kanji.presentation.common.ui.FuriganaLearnText
 import ua.syt0r.kanji.presentation.screen.main.screen.deck_details.rememberPracticeSharer
@@ -926,6 +933,11 @@ private fun GrammarSettingsDialog(
 ) {
     var apiKeyDraft by remember(currentKey) { mutableStateOf(currentKey) }
     var furiganaDraft by remember(currentFuriganaEnabled) { mutableStateOf(currentFuriganaEnabled) }
+    val usageStats by GeminiApiUsageTracker.stats.collectAsState()
+
+    LaunchedEffect(Unit) {
+        GeminiApiUsageTracker.refreshStats()
+    }
 
     MultiplatformDialog(
         onDismissRequest = onDismissRequest,
@@ -953,6 +965,7 @@ private fun GrammarSettingsDialog(
                         Text("Use System Default")
                     }
                 }
+                GeminiUsageStatsCard(usage = usageStats)
                 HorizontalDivider()
                 Row(
                     modifier = Modifier
@@ -992,6 +1005,134 @@ private fun GrammarSettingsDialog(
             }
         }
     )
+}
+
+@Composable
+private fun GeminiUsageStatsCard(usage: GeminiApiUsageStats) {
+    val successColor = MaterialTheme.extraColorScheme.success
+    val cautionColor = MaterialTheme.colorScheme.tertiary
+    val dangerColor = MaterialTheme.colorScheme.error
+
+    val statusColor = when (usage.safetyLevel) {
+        GeminiUsageSafetyLevel.Safe -> successColor
+        GeminiUsageSafetyLevel.Caution -> cautionColor
+        GeminiUsageSafetyLevel.NearLimit -> dangerColor
+    }
+    val statusLabel = when {
+        usage.lastErrorStatus == 429 -> "Rate limited (429)"
+        usage.safetyLevel == GeminiUsageSafetyLevel.Safe -> "Safe"
+        usage.safetyLevel == GeminiUsageSafetyLevel.Caution -> "Caution"
+        else -> "Near limit"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth().testTag("gemini_usage_stats_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "API Usage Limits",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = statusColor.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            UsageLimitRow(
+                label = "RPM",
+                valueText = "${usage.rpmUsed} / ${usage.rpmLimit}",
+                fraction = usage.rpmFraction,
+                barColor = statusColor
+            )
+            UsageLimitRow(
+                label = "TPM",
+                valueText = "${formatTokenCount(usage.tpmUsed)} / ${formatTokenCount(usage.tpmLimit)}",
+                fraction = usage.tpmFraction,
+                barColor = statusColor
+            )
+            UsageLimitRow(
+                label = "RPD",
+                valueText = "${usage.rpdUsed} / ${usage.rpdLimit}",
+                fraction = usage.rpdFraction,
+                barColor = statusColor
+            )
+
+            Text(
+                text = "Local count of Gemini requests from this app vs typical Flash free-tier limits.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun UsageLimitRow(
+    label: String,
+    valueText: String,
+    fraction: Float,
+    barColor: androidx.compose.ui.graphics.Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        LinearProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp)),
+            color = barColor,
+            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    }
+}
+
+private fun formatTokenCount(tokens: Int): String {
+    return if (tokens >= 1000) {
+        val k = tokens / 1000
+        val rem = (tokens % 1000) / 100
+        if (rem > 0 && k < 100) "${k}.${rem}k" else "${k}k"
+    } else {
+        tokens.toString()
+    }
 }
 
 @Composable

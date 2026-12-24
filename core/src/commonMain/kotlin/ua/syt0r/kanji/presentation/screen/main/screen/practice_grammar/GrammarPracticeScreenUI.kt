@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material3.Button
@@ -299,8 +301,8 @@ private fun ReviewContent(
                 .verticalScroll(rememberScrollState())
                 .wrapContentSize(Alignment.TopCenter)
                 .widthIn(max = 560.dp)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
             Row(
@@ -498,10 +500,10 @@ private fun ColumnScope.ReadBody(
     val showFurigana = state.furiganaEnabled
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
-    val referenceText = extras?.reference.orEmpty().trim()
+    val referenceText = LearnPointExtras.stripMeta(extras?.reference.orEmpty()).trim()
 
     FuriganaLearnText(
-        text = point.title,
+        text = LearnPointExtras.stripMeta(point.title),
         showFurigana = showFurigana,
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold
@@ -511,8 +513,8 @@ private fun ColumnScope.ReadBody(
 
     when (effectiveType) {
         LearnContentType.General -> {
-            val readContent = extras?.read.orEmpty().ifBlank { point.structure }
-            val clueContent = extras?.clue.orEmpty().ifBlank { point.meaning }
+            val readContent = LearnPointExtras.stripMeta(extras?.read.orEmpty().ifBlank { point.structure })
+            val clueContent = LearnPointExtras.stripMeta(extras?.clue.orEmpty().ifBlank { point.meaning })
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -565,10 +567,10 @@ private fun ColumnScope.ReadBody(
         }
 
         LearnContentType.Culture -> {
-            val situationText = extras?.situation.orEmpty().ifBlank { point.structure }
-            val dos = extras?.dos.orEmpty().filter { it.isNotBlank() }
-            val donts = extras?.donts.orEmpty().filter { it.isNotBlank() }
-            val noteText = extras?.note.orEmpty().ifBlank { point.meaning }
+            val situationText = LearnPointExtras.stripMeta(extras?.situation.orEmpty().ifBlank { point.structure })
+            val dos = extras?.dos.orEmpty().map { LearnPointExtras.stripMeta(it) }.filter { it.isNotBlank() }
+            val donts = extras?.donts.orEmpty().map { LearnPointExtras.stripMeta(it) }.filter { it.isNotBlank() }
+            val noteText = LearnPointExtras.stripMeta(extras?.note.orEmpty().ifBlank { point.meaning })
             val strings = resolveString { grammar }
 
             if (situationText.isNotBlank()) {
@@ -677,8 +679,8 @@ private fun ColumnScope.ReadBody(
 
         LearnContentType.Grammar -> {
             val strings = resolveString { grammar }
-            LabeledSection(strings.practiceStructureLabel, point.structure, showFurigana)
-            LabeledSection(strings.practiceMeaningLabel, point.meaning, showFurigana)
+            LabeledSection(strings.practiceStructureLabel, LearnPointExtras.stripMeta(point.structure), showFurigana)
+            LabeledSection(strings.practiceMeaningLabel, LearnPointExtras.stripMeta(point.meaning), showFurigana)
             val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance)
             if (cleanNuance.isNotBlank()) {
                 LabeledSection(strings.practiceNuanceLabel, cleanNuance, showFurigana)
@@ -857,14 +859,15 @@ private fun ColumnScope.McqOptionsSection(
     val success = MaterialTheme.extraColorScheme.success
     val error = MaterialTheme.colorScheme.error
     val showFurigana = state.furiganaEnabled
+    val cleanHeaderTag = LearnPointExtras.stripMeta(headerTag)
 
-    if (headerTag.isNotBlank()) {
+    if (cleanHeaderTag.isNotBlank()) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.small
+            shape = RoundedCornerShape(8.dp)
         ) {
             FuriganaLearnText(
-                text = headerTag,
+                text = cleanHeaderTag,
                 showFurigana = showFurigana,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -873,39 +876,120 @@ private fun ColumnScope.McqOptionsSection(
         }
     }
 
-    FuriganaLearnText(
-        text = questionText,
-        showFurigana = showFurigana,
-        style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp)
-    )
-
-    options.forEachIndexed { index, option ->
-        val answered = selectedIndex != null
-        val isCorrectOption = index == correctIndex
-        val isWrongSelection = answered && index == selectedIndex && !isCorrectOption
-        val highlighted = answered && (isCorrectOption || isWrongSelection)
-        val borderColor: Color = when {
-            answered && isCorrectOption -> success
-            isWrongSelection -> error
-            else -> MaterialTheme.colorScheme.outlineVariant
-        }
-
-        Card(
+    // Polished Question Card
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("learn_question_card"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    ) {
+        FuriganaLearnText(
+            text = questionText,
+            showFurigana = showFurigana,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 20.sp,
+                lineHeight = 29.sp
+            ),
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !answered) { onOptionSelected(index) },
-            border = BorderStroke(
-                width = if (highlighted) 2.dp else 1.dp,
-                color = borderColor
-            ),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            FuriganaLearnText(
-                text = LearnPointExtras.stripMeta(option),
-                showFurigana = showFurigana,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                modifier = Modifier.padding(16.dp)
-            )
+                .padding(horizontal = 18.dp, vertical = 18.dp)
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        options.forEachIndexed { index, option ->
+            val answered = selectedIndex != null
+            val isCorrectOption = index == correctIndex
+            val isWrongSelection = answered && index == selectedIndex && !isCorrectOption
+            val highlighted = answered && (isCorrectOption || isWrongSelection)
+            val borderColor: Color = when {
+                answered && isCorrectOption -> success
+                isWrongSelection -> error
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+            }
+            val containerColor: Color = when {
+                answered && isCorrectOption -> success.copy(alpha = 0.12f)
+                isWrongSelection -> error.copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.surface
+            }
+            val badgeBgColor: Color = when {
+                answered && isCorrectOption -> success
+                isWrongSelection -> error
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val badgeFgColor: Color = when {
+                highlighted -> Color.White
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val optionLetter = ('A' + index).toString()
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(enabled = !answered) { onOptionSelected(index) }
+                    .testTag("learn_option_$index"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    width = if (highlighted) 2.dp else 1.dp,
+                    color = borderColor
+                ),
+                colors = CardDefaults.cardColors(containerColor = containerColor)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeBgColor,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            when {
+                                answered && isCorrectOption -> Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Correct option",
+                                    tint = badgeFgColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+
+                                isWrongSelection -> Icon(
+                                    imageVector = Icons.Rounded.Cancel,
+                                    contentDescription = "Wrong option",
+                                    tint = badgeFgColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+
+                                else -> Text(
+                                    text = optionLetter,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeFgColor
+                                )
+                            }
+                        }
+                    }
+
+                    FuriganaLearnText(
+                        text = LearnPointExtras.stripMeta(option),
+                        showFurigana = showFurigana,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
     }
 
@@ -938,7 +1022,7 @@ private fun StructuredExplanationSection(
     val extras = remember(point.nuance) { LearnPointExtras.decode(point.nuance) }
     val effectiveType = extras?.parsedType ?: contentType
     val cleanExplanation = remember(rawExplanation) { LearnPointExtras.stripMeta(rawExplanation) }
-    val referenceText = extras?.reference.orEmpty().trim()
+    val referenceText = LearnPointExtras.stripMeta(extras?.reference.orEmpty()).trim()
     val strings = resolveString { grammar }
 
     Card(
@@ -967,11 +1051,12 @@ private fun StructuredExplanationSection(
 
             when (effectiveType) {
                 LearnContentType.General -> {
-                    val readContent = extras?.read.orEmpty().ifBlank { point.structure }.trim()
-                    val clueContent = extras?.clue.orEmpty().ifBlank { point.meaning }.trim()
-                    if (point.title.isNotBlank()) {
+                    val readContent = LearnPointExtras.stripMeta(extras?.read.orEmpty().ifBlank { point.structure }).trim()
+                    val clueContent = LearnPointExtras.stripMeta(extras?.clue.orEmpty().ifBlank { point.meaning }).trim()
+                    val cleanTitle = LearnPointExtras.stripMeta(point.title).trim()
+                    if (cleanTitle.isNotBlank()) {
                         FuriganaLearnText(
-                            text = point.title,
+                            text = cleanTitle,
                             showFurigana = showFurigana,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
@@ -993,14 +1078,15 @@ private fun StructuredExplanationSection(
                 }
 
                 LearnContentType.Culture -> {
-                    val situationText = extras?.situation.orEmpty().ifBlank { point.structure }.trim()
-                    val dos = extras?.dos.orEmpty().filter { it.isNotBlank() }
-                    val donts = extras?.donts.orEmpty().filter { it.isNotBlank() }
-                    val noteText = extras?.note.orEmpty().ifBlank { point.meaning }.trim()
+                    val situationText = LearnPointExtras.stripMeta(extras?.situation.orEmpty().ifBlank { point.structure }).trim()
+                    val dos = extras?.dos.orEmpty().map { LearnPointExtras.stripMeta(it).trim() }.filter { it.isNotBlank() }
+                    val donts = extras?.donts.orEmpty().map { LearnPointExtras.stripMeta(it).trim() }.filter { it.isNotBlank() }
+                    val noteText = LearnPointExtras.stripMeta(extras?.note.orEmpty().ifBlank { point.meaning }).trim()
+                    val cleanTitle = LearnPointExtras.stripMeta(point.title).trim()
 
-                    if (point.title.isNotBlank()) {
+                    if (cleanTitle.isNotBlank()) {
                         FuriganaLearnText(
-                            text = point.title,
+                            text = cleanTitle,
                             showFurigana = showFurigana,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
@@ -1083,11 +1169,13 @@ private fun StructuredExplanationSection(
                 }
 
                 LearnContentType.Grammar -> {
-                    if (point.structure.isNotBlank()) {
-                        LabeledSection(strings.practiceStructureLabel, point.structure, showFurigana)
+                    val structureText = LearnPointExtras.stripMeta(point.structure).trim()
+                    val meaningText = LearnPointExtras.stripMeta(point.meaning).trim()
+                    if (structureText.isNotBlank()) {
+                        LabeledSection(strings.practiceStructureLabel, structureText, showFurigana)
                     }
-                    if (point.meaning.isNotBlank()) {
-                        LabeledSection(strings.practiceMeaningLabel, point.meaning, showFurigana)
+                    if (meaningText.isNotBlank()) {
+                        LabeledSection(strings.practiceMeaningLabel, meaningText, showFurigana)
                     }
                     val cleanNuance = LearnPointExtras.plainTextPreview(point.nuance).trim()
                     if (cleanNuance.isNotBlank()) {
@@ -1119,13 +1207,34 @@ private fun StructuredExplanationSection(
 @Composable
 private fun ResultLabel(isCorrect: Boolean) {
     val strings = resolveString { grammar }
-    Text(
-        text = if (isCorrect) strings.practiceCorrectAnswerLabel
-        else strings.practiceIncorrectAnswerLabel,
-        style = MaterialTheme.typography.titleMedium,
-        color = if (isCorrect) MaterialTheme.extraColorScheme.success
-        else MaterialTheme.colorScheme.error
-    )
+    val accent = if (isCorrect) MaterialTheme.extraColorScheme.success
+    else MaterialTheme.colorScheme.error
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isCorrect) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = if (isCorrect) strings.practiceCorrectAnswerLabel
+                else strings.practiceIncorrectAnswerLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent
+            )
+        }
+    }
 }
 
 // endregion

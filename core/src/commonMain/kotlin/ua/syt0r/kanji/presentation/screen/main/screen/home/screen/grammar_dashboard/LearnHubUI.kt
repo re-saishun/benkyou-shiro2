@@ -52,6 +52,7 @@ import ua.syt0r.kanji.core.grammar.GrammarPackStatus
 import ua.syt0r.kanji.core.grammar.RemoteGrammarPack
 import ua.syt0r.kanji.core.learn.LearnContentType
 import ua.syt0r.kanji.core.learn.PackSourceTab
+import ua.syt0r.kanji.core.learn.compareNatural
 import ua.syt0r.kanji.presentation.common.MultiplatformDialog
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.appCardBorder
@@ -190,8 +191,11 @@ internal fun LearnCatalogDialog(
         if (state !is CatalogState.Loaded) {
             emptyList()
         } else {
-            state.packs.sortedBy { pack ->
-                pack.entry.title.stripFuriganaAnnotations().trim().lowercase()
+            state.packs.sortedWith { a, b ->
+                compareNatural(
+                    a.entry.title.stripFuriganaAnnotations(),
+                    b.entry.title.stripFuriganaAnnotations()
+                )
             }
         }
     }

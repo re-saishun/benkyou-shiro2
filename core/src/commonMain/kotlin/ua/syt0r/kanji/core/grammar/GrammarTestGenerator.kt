@@ -263,7 +263,7 @@ class DefaultGrammarTestGenerator(
             2. "sentences": EXACTLY ${rawSentences.size} items in the same order as the numbered sentences below. Each item has:
                - "original": the original sentence text (without furigana tags).
                - "translation": natural $targetLanguage translation for that single sentence.
-            3. "words": every important content word/kotoba/expression from the text (nouns, verbs, adjectives, adverbs, key grammar expressions — skip single-char trivial punctuation). For each item:
+            3. "words": every important UNIQUE content word/kotoba/expression from the text (nouns, verbs, adjectives, adverbs, key grammar expressions — skip single-char trivial punctuation). If the same word appears in multiple sentences, include it ONLY ONCE in this array (it will be reused across all sentences). For each unique item:
                - "surface": exact word form appearing in the text (no furigana tags).
                - "baseForm": dictionary form in kanji/kana.
                - "reading": kana reading (hiragana/katakana).
@@ -336,21 +336,38 @@ class DefaultGrammarTestGenerator(
             }
         }.toString()
 
-        val primaryUrl = buildGeminiEndpoint("gemini-2.5-flash")
+        val primaryModel = "gemini-2.5-flash"
+        val primaryUrl = buildGeminiEndpoint(primaryModel)
+        var usedModel = primaryModel
         var response = networkClients.unauthenticatedClient.post(primaryUrl) {
             header("x-goog-api-key", customApiKey)
             contentType(ContentType.Application.Json)
             setBody(requestBody)
         }
         var bodyText = response.bodyAsText()
+        GeminiApiUsageTracker.recordFromResponse(
+            appPreferences = appPreferences,
+            model = usedModel,
+            statusCode = response.status.value,
+            requestBody = requestBody,
+            responseBody = bodyText
+        )
         if (response.status == HttpStatusCode.NotFound) {
-            val fallbackUrl = buildGeminiEndpoint("gemini-2.5-flash-lite")
+            usedModel = "gemini-2.5-flash-lite"
+            val fallbackUrl = buildGeminiEndpoint(usedModel)
             response = networkClients.unauthenticatedClient.post(fallbackUrl) {
                 header("x-goog-api-key", customApiKey)
                 contentType(ContentType.Application.Json)
                 setBody(requestBody)
             }
             bodyText = response.bodyAsText()
+            GeminiApiUsageTracker.recordFromResponse(
+                appPreferences = appPreferences,
+                model = usedModel,
+                statusCode = response.status.value,
+                requestBody = requestBody,
+                responseBody = bodyText
+            )
         }
         if (!response.status.isSuccess()) {
             throw IllegalStateException(extractErrorMessage(response.status.value, bodyText))
@@ -379,11 +396,17 @@ class DefaultGrammarTestGenerator(
         }
 
         val mergedWords = linkedMapOf<String, ReferenceWordItem>()
-        // Start with AI words ordered naturally as they appear in the text
+        // Deduplicate by surface & baseForm so recurring words across sentences reuse a single entry
         parsed.words.forEach { aiWord ->
             val surface = aiWord.surface.stripFuriganaAnnotations().trim()
             if (surface.isEmpty()) return@forEach
             val baseForm = aiWord.baseForm.stripFuriganaAnnotations().trim().ifEmpty { surface }
+            val alreadyExists = mergedWords.containsKey(surface) ||
+                mergedWords.values.any {
+                    it.surface.equals(surface, ignoreCase = true) ||
+                        (baseForm.length >= 2 && it.baseForm.equals(baseForm, ignoreCase = true) && it.reading == aiWord.reading.trim())
+                }
+            if (alreadyExists) return@forEach
             val dbHit = dbWordsBySurface[surface] ?: dbWordsBySurface[baseForm]
             if (dbHit != null) {
                 mergedWords[surface] = dbHit.copy(
@@ -410,7 +433,10 @@ class DefaultGrammarTestGenerator(
         // Include any DB-matched words that AI skipped
         dbWordsBySurface.forEach { (surface, dbWord) ->
             val alreadyCovered = mergedWords.containsKey(surface) ||
-                mergedWords.values.any { it.baseForm == dbWord.baseForm && it.dictionaryId == dbWord.dictionaryId }
+                mergedWords.values.any {
+                    it.surface == surface ||
+                        (it.baseForm == dbWord.baseForm && dbWord.dictionaryId != null && it.dictionaryId == dbWord.dictionaryId)
+                }
             if (!alreadyCovered) {
                 mergedWords[surface] = dbWord.copy(explanation = dbWord.meaning)
             }
@@ -440,21 +466,38 @@ class DefaultGrammarTestGenerator(
         questionCount: Int
     ): String {
         val requestBody = buildDirectGeminiRequest(deckTitle, contentType, targetLanguage, stats, questionCount)
-        val primaryUrl = buildGeminiEndpoint("gemini-2.5-flash")
+        val primaryModel = "gemini-2.5-flash"
+        val primaryUrl = buildGeminiEndpoint(primaryModel)
+        var usedModel = primaryModel
         var response = networkClients.unauthenticatedClient.post(primaryUrl) {
             header("x-goog-api-key", apiKey)
             contentType(ContentType.Application.Json)
             setBody(requestBody)
         }
         var bodyText = response.bodyAsText()
+        GeminiApiUsageTracker.recordFromResponse(
+            appPreferences = appPreferences,
+            model = usedModel,
+            statusCode = response.status.value,
+            requestBody = requestBody,
+            responseBody = bodyText
+        )
         if (response.status == HttpStatusCode.NotFound) {
-            val fallbackUrl = buildGeminiEndpoint("gemini-2.5-flash-lite")
+            usedModel = "gemini-2.5-flash-lite"
+            val fallbackUrl = buildGeminiEndpoint(usedModel)
             response = networkClients.unauthenticatedClient.post(fallbackUrl) {
                 header("x-goog-api-key", apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(requestBody)
             }
             bodyText = response.bodyAsText()
+            GeminiApiUsageTracker.recordFromResponse(
+                appPreferences = appPreferences,
+                model = usedModel,
+                statusCode = response.status.value,
+                requestBody = requestBody,
+                responseBody = bodyText
+            )
         }
         if (!response.status.isSuccess()) {
             throw IllegalStateException(extractErrorMessage(response.status.value, bodyText))
