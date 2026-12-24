@@ -49,6 +49,17 @@ fun VersionChangeDialog(
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
+                version("2.3.1", LocalDate(2026, 12, 24)) {
+                    append(
+                        """
+                        - Fixed force close crashes in Letters Info popup, Edit Group dialog, Add to Group dialog, Select mode, and Jisho search results
+                        - Removed dropdown arrow icon on Question and Answer Prompt options in practice configuration
+                        - Simplified group/accordion deck header styling to match regular decks using only the folder icon
+                        - Refined Vocab & Letter Writing layouts into 3 fixed sections (Question, Answer Canvas, Review Buttons) to prevent overlap and movement
+                        - Made writing prompt, meaning/notes, character tiles, and Letters Info badge more compact and proportionally aligned
+                        """.trimIndent()
+                    )
+                }
                 version("2.3.0", LocalDate(2026, 12, 24)) {
                     append(
                         """

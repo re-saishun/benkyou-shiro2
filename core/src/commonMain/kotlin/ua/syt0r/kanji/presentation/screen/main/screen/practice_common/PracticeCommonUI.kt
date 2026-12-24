@@ -338,6 +338,7 @@ fun PracticeConfigurationAccordion(
     subtitle: String? = null,
     summaryText: String? = null,
     initiallyExpanded: Boolean = false,
+    showExpandIcon: Boolean = true,
     testTag: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
@@ -404,11 +405,13 @@ fun PracticeConfigurationAccordion(
                     }
                 }
 
-                Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (showExpandIcon) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

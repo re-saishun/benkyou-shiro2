@@ -344,9 +344,10 @@ private fun DeckDashboardListState.addBrowseItems(
     navigateToEdit: (VocabDeckDashboardItem) -> Unit,
     navigateToPractice: (VocabDeckDashboardItem, ScreenVocabPracticeType, List<Long>, DeckExtraMetadata?) -> Unit,
 ) = scope.apply {
+    val uniqueItems = items.distinctBy { it.deckId }
     items(
-        items = items,
-        key = { DeckDashboardListMode.Browsing::class.simpleName to it.deckId }
+        items = uniqueItems,
+        key = { "${DeckDashboardListMode.Browsing::class.simpleName}_${it.deckId}" }
     ) { item ->
         item as VocabDeckDashboardItem
         val studyProgress = remember {

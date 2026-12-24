@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -118,17 +119,21 @@ fun LetterPracticeWritingUI(
         coroutineScope.launch { scaffoldState.bottomSheetState.collapse() }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
-    ) {
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+    if (LocalOrientation.current == Orientation.Portrait) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
         ) {
-            if (LocalOrientation.current == Orientation.Portrait) {
+            val totalHeight = maxHeight
+            val estimatedButtonsHeight = 96.dp
+            val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
+            val canvasSize = minOf(
+                maxWidth - 40.dp,
+                usableHeight * 0.44f
+            ).coerceIn(176.dp, 310.dp)
+            val canvasSectionHeight = canvasSize + 12.dp
+            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
 
+            Column(modifier = Modifier.fillMaxSize()) {
                 Material3BottomSheetScaffold(
                     scaffoldState = scaffoldState,
                     sheetContent = {
@@ -140,112 +145,116 @@ fun LetterPracticeWritingUI(
                         )
                     },
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .height(questionSectionHeight + canvasSectionHeight)
                         .onGloballyPositioned(onBottomSheetScaffoldCoordinatesUpdate)
                 ) {
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        val canvasSize = minOf(
-                            maxWidth - 40.dp,
-                            maxHeight * 0.50f
-                        ).coerceIn(180.dp, 380.dp)
-
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            LetterPracticeWritingInfoSection(
-                                state = infoSectionState,
-                                onExpressionsClick = openBottomSheet,
-                                onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
-                                speakKana = speakKana,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .padding(top = 6.dp, bottom = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                LetterPracticeWritingInputSection(
-                                    state = reviewState,
-                                    modifier = Modifier.size(canvasSize)
-                                )
-                            }
-                        }
-                    }
-                }
-
-            } else {
-
-                val infoSection: @Composable RowScope.() -> Unit = {
-                    Material3BottomSheetScaffold(
-                        scaffoldState = scaffoldState,
-                        sheetContent = {
-                            LetterPracticeWritingWordsBottomSheet(
-                                state = wordsBottomSheetState,
-                                sheetContentHeight = bottomSheetHeight,
-                                hideSheet = hideBottomSheet,
-                                onWordClick = onWordClick
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .weight(1f)
-                            .onGloballyPositioned(onBottomSheetScaffoldCoordinatesUpdate)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         LetterPracticeWritingInfoSection(
                             state = infoSectionState,
                             onExpressionsClick = openBottomSheet,
                             onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
                             speakKana = speakKana,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(questionSectionHeight)
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(canvasSectionHeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LetterPracticeWritingInputSection(
+                                state = reviewState,
+                                modifier = Modifier.size(canvasSize)
+                            )
+                        }
                     }
                 }
 
-                val inputSection: @Composable RowScope.() -> Unit = {
-                    LetterPracticeWritingInputSection(
-                        state = reviewState,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .weight(1f)
-                            .wrapContentSize()
-                            .sizeIn(maxWidth = 400.dp)
-                            .aspectRatio(1f)
-                            .padding(20.dp)
-                    )
-                }
-
-                val (firstSection, secondSection) = when (layoutConfiguration.leftHandedMode) {
-                    true -> inputSection to infoSection
-                    false -> infoSection to inputSection
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    firstSection()
-                    secondSection()
-                }
-
+                AnswerButtons(
+                    resetKey = reviewState.value,
+                    placeholderAnswers = reviewState.value.answers,
+                    letterWritingButtonsState = reviewState.toAnswerButtonsState(),
+                    studyCompleted = { reviewState.value.isStudyMode.value = false },
+                    answerSelected = onNextClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
             }
         }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val infoSection: @Composable RowScope.() -> Unit = {
+                Material3BottomSheetScaffold(
+                    scaffoldState = scaffoldState,
+                    sheetContent = {
+                        LetterPracticeWritingWordsBottomSheet(
+                            state = wordsBottomSheetState,
+                            sheetContentHeight = bottomSheetHeight,
+                            hideSheet = hideBottomSheet,
+                            onWordClick = onWordClick
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(1f)
+                        .onGloballyPositioned(onBottomSheetScaffoldCoordinatesUpdate)
+                ) {
+                    LetterPracticeWritingInfoSection(
+                        state = infoSectionState,
+                        onExpressionsClick = openBottomSheet,
+                        onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
+                        speakKana = speakKana,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
 
-        AnswerButtons(
-            resetKey = reviewState.value,
-            placeholderAnswers = reviewState.value.answers,
-            letterWritingButtonsState = reviewState.toAnswerButtonsState(),
-            studyCompleted = { reviewState.value.isStudyMode.value = false },
-            answerSelected = onNextClick,
-            modifier = Modifier.fillMaxWidth()
-        )
+            val inputSection: @Composable RowScope.() -> Unit = {
+                LetterPracticeWritingInputSection(
+                    state = reviewState,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(1f)
+                        .wrapContentSize()
+                        .sizeIn(maxWidth = 400.dp)
+                        .aspectRatio(1f)
+                        .padding(20.dp)
+                )
+            }
 
+            val (firstSection, secondSection) = when (layoutConfiguration.leftHandedMode) {
+                true -> inputSection to infoSection
+                false -> infoSection to inputSection
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                firstSection()
+                secondSection()
+            }
+
+            AnswerButtons(
+                resetKey = reviewState.value,
+                placeholderAnswers = reviewState.value.answers,
+                letterWritingButtonsState = reviewState.toAnswerButtonsState(),
+                studyCompleted = { reviewState.value.isStudyMode.value = false },
+                answerSelected = onNextClick,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
 }
@@ -301,7 +310,8 @@ private fun AnswerButtons(
     }
 
     Box(
-        modifier = modifier.height(IntrinsicSize.Max)
+        modifier = modifier.height(IntrinsicSize.Max),
+        contentAlignment = Alignment.BottomCenter
     ) {
         PracticeAnswerButtonsRow(
             answers = placeholderAnswers,
@@ -309,6 +319,7 @@ private fun AnswerButtons(
             enabled = false,
             onClick = {},
             modifier = Modifier
+                .fillMaxWidth()
                 .graphicsLayer { alpha = 0f }
                 .clearAndSetSemantics { }
         )
@@ -317,20 +328,22 @@ private fun AnswerButtons(
             visible = current !is LetterWritingButtonsState.Hidden,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(120)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.matchParentSize()
         ) {
             when (val writingButtonsState = lastVisibleState.value) {
                 LetterWritingButtonsState.Hidden -> Unit
 
                 LetterWritingButtonsState.StudyButtons -> {
-                    PracticeAnswerButtonsContainer {
+                    PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
-                                .padding(AppListItemDefaults.ListItemDefaultPaddings)
+                                .fillMaxHeight()
+                                .padding(horizontal = 20.dp)
                                 .clip(MaterialTheme.shapes.medium)
                                 .clickable(studyCompleted)
-                                .width(400.dp)
-                                .padding(Dimens.SpacingBig),
+                                .widthIn(max = 400.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.SpacingBig),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
                         ) {
@@ -359,7 +372,8 @@ private fun AnswerButtons(
                         onClick = {
                             val updatedAnswer = it.copy(mistakes = writingButtonsState.mistakes)
                             answerSelected(updatedAnswer)
-                        }
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }

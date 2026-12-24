@@ -173,10 +173,11 @@ fun DeckDashboardListState.addMergeItems(
     }
 
     val listModeKey = DeckDashboardListMode.MergeMode::class.simpleName
+    val uniqueItems = items.distinctBy { it.deckId }
 
     items(
-        items = items,
-        key = { listModeKey to it.deckId }
+        items = uniqueItems,
+        key = { "${listModeKey}_${it.deckId}" }
     ) {
         val isSelected = selected.contains(it.deckId)
         val onClick = {
@@ -250,10 +251,11 @@ fun DeckDashboardListState.addSortItems(
 
     val sortEnabled = !sortByReviewTime
     val listModeKey = DeckDashboardListMode.SortMode::class.simpleName
+    val uniqueReordered = reorderedList.distinctBy { it.deckId }
 
     itemsIndexed(
-        items = reorderedList,
-        key = { _, item -> listModeKey to item.deckId }
+        items = uniqueReordered,
+        key = { _, item -> "${listModeKey}_${item.deckId}" }
     ) { index, item ->
         Row(
             modifier = Modifier
@@ -347,9 +349,10 @@ fun DeckDashboardListState.addSelectItems(
     }
 
     val listModeKey = DeckDashboardListMode.SelectMode::class.simpleName
+    val uniqueItems = items.distinctBy { it.deckId }
     items(
-        items = items,
-        key = { listModeKey to it.deckId }
+        items = uniqueItems,
+        key = { "${listModeKey}_${it.deckId}" }
     ) { item ->
         val isSelected = selected.contains(item.deckId)
         val toggle = {

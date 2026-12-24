@@ -57,6 +57,7 @@ fun VocabQuestionModeSelector(
         title = title,
         subtitle = subtitle,
         summaryText = resolveString(selected.titleResolver),
+        showExpandIcon = false,
         testTag = "${testTagPrefix}_accordion",
         modifier = modifier
     ) {
@@ -112,30 +113,34 @@ fun VocabPromptBadgeRow(
 fun VocabPromptCard(
     badge: String? = null,
     subtitle: String? = null,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 520.dp),
-        shape = RoundedCornerShape(20.dp),
+            .widthIn(max = if (compact) 420.dp else 520.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                .padding(
+                    horizontal = if (compact) 14.dp else 20.dp,
+                    vertical = if (compact) 10.dp else 22.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)
         ) {
             content()
 
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
@@ -147,39 +152,68 @@ fun VocabPromptCard(
 @Composable
 fun VocabAdaptiveFuriganaText(
     furiganaString: FuriganaString,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val charLength = furiganaString.withoutAnnotations().length
-    val textStyle = when {
-        charLength <= 4 -> MaterialTheme.typography.displayLarge.copy(
-            fontSize = 46.sp,
-            lineHeight = 56.sp,
-            textAlign = TextAlign.Center
-        )
+    val textStyle = if (compact) {
+        when {
+            charLength <= 4 -> MaterialTheme.typography.headlineLarge.copy(
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                textAlign = TextAlign.Center
+            )
 
-        charLength <= 7 -> MaterialTheme.typography.displayMedium.copy(
-            fontSize = 36.sp,
-            lineHeight = 46.sp,
-            textAlign = TextAlign.Center
-        )
+            charLength <= 7 -> MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                textAlign = TextAlign.Center
+            )
 
-        charLength <= 11 -> MaterialTheme.typography.displaySmall.copy(
-            fontSize = 28.sp,
-            lineHeight = 38.sp,
-            textAlign = TextAlign.Center
-        )
+            charLength <= 11 -> MaterialTheme.typography.titleLarge.copy(
+                fontSize = 20.sp,
+                lineHeight = 26.sp,
+                textAlign = TextAlign.Center
+            )
 
-        else -> MaterialTheme.typography.headlineMedium.copy(
-            fontSize = 24.sp,
-            lineHeight = 32.sp,
-            textAlign = TextAlign.Center
-        )
+            else -> MaterialTheme.typography.titleMedium.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    } else {
+        when {
+            charLength <= 4 -> MaterialTheme.typography.displayLarge.copy(
+                fontSize = 46.sp,
+                lineHeight = 56.sp,
+                textAlign = TextAlign.Center
+            )
+
+            charLength <= 7 -> MaterialTheme.typography.displayMedium.copy(
+                fontSize = 36.sp,
+                lineHeight = 46.sp,
+                textAlign = TextAlign.Center
+            )
+
+            charLength <= 11 -> MaterialTheme.typography.displaySmall.copy(
+                fontSize = 28.sp,
+                lineHeight = 38.sp,
+                textAlign = TextAlign.Center
+            )
+
+            else -> MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 24.sp,
+                lineHeight = 32.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 
     FuriganaText(
         furiganaString = furiganaString,
         textStyle = textStyle,
-        annotationTextStyle = MaterialTheme.typography.bodyMedium,
+        annotationTextStyle = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyMedium,
         modifier = modifier
     )
 }
@@ -187,22 +221,41 @@ fun VocabAdaptiveFuriganaText(
 @Composable
 fun VocabAdaptiveRomajiText(
     romaji: String,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val textStyle = when {
-        romaji.length <= 12 -> MaterialTheme.typography.displaySmall.copy(
-            fontSize = 32.sp,
-            lineHeight = 40.sp
-        )
+    val textStyle = if (compact) {
+        when {
+            romaji.length <= 12 -> MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 24.sp,
+                lineHeight = 30.sp
+            )
 
-        romaji.length <= 22 -> MaterialTheme.typography.headlineMedium.copy(
-            fontSize = 26.sp,
-            lineHeight = 34.sp
-        )
+            romaji.length <= 22 -> MaterialTheme.typography.titleLarge.copy(
+                fontSize = 20.sp,
+                lineHeight = 26.sp
+            )
 
-        else -> MaterialTheme.typography.titleLarge.copy(
-            lineHeight = 30.sp
-        )
+            else -> MaterialTheme.typography.titleMedium.copy(
+                lineHeight = 22.sp
+            )
+        }
+    } else {
+        when {
+            romaji.length <= 12 -> MaterialTheme.typography.displaySmall.copy(
+                fontSize = 32.sp,
+                lineHeight = 40.sp
+            )
+
+            romaji.length <= 22 -> MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 26.sp,
+                lineHeight = 34.sp
+            )
+
+            else -> MaterialTheme.typography.titleLarge.copy(
+                lineHeight = 30.sp
+            )
+        }
     }
 
     Text(
@@ -228,125 +281,155 @@ fun VocabMeaningCard(
     mutedText: Boolean = false
 ) {
     val lines = parseMeaningLines(meaning)
-    val horizontalPadding = if (compact) 14.dp else 18.dp
-    val verticalPadding = if (compact) 12.dp else 16.dp
+    val horizontalPadding = if (compact) 12.dp else 18.dp
+    val verticalPadding = if (compact) 8.dp else 16.dp
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 520.dp),
-        shape = RoundedCornerShape(16.dp),
+            .widthIn(max = if (compact) 420.dp else 520.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
-        ) {
-            if (showHeaderLabel || showInfoButton) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+                    .let { if (compact && showInfoButton) it.padding(end = 30.dp) else it },
+                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 10.dp)
+            ) {
+                if (compact) {
                     if (showHeaderLabel) {
                         Text(
                             text = resolveString { vocabPractice.meaningAndExplanationLabel },
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
-                    } else {
-                        Spacer(Modifier.weight(1f))
                     }
+                } else if (showHeaderLabel || showInfoButton) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (showHeaderLabel) {
+                            Text(
+                                text = resolveString { vocabPractice.meaningAndExplanationLabel },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
 
-                    if (showInfoButton) {
-                        IconButton(
-                            enabled = infoEnabled,
-                            onClick = onInfoClick,
-                            modifier = Modifier.then(
-                                if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
-                                else Modifier
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowOutward,
-                                contentDescription = resolveString { vocabPractice.detailsButton }
-                            )
+                        if (showInfoButton) {
+                            IconButton(
+                                enabled = infoEnabled,
+                                onClick = onInfoClick,
+                                modifier = Modifier.then(
+                                    if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
+                                    else Modifier
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowOutward,
+                                    contentDescription = resolveString { vocabPractice.detailsButton }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (lines.size <= 1) {
+                    val singleLine = lines.firstOrNull() ?: meaning
+                    val singleStyle = when {
+                        mutedText -> if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
+                        compact -> MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
+                        singleLine.length <= 40 -> MaterialTheme.typography.headlineSmall
+                        else -> MaterialTheme.typography.titleLarge
+                    }
+                    Text(
+                        text = singleLine,
+                        style = singleStyle,
+                        color = if (mutedText) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    val hasLeadingRomaji = isLeadingRomajiLine(lines.first(), romaji)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)
+                    ) {
+                        lines.forEachIndexed { index, line ->
+                            when {
+                                hasLeadingRomaji && index == 0 -> {
+                                    Text(
+                                        text = line,
+                                        style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                (hasLeadingRomaji && index == 1) || (!hasLeadingRomaji && index == 0) -> {
+                                    Text(
+                                        text = line,
+                                        style = if (compact) {
+                                            MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
+                                        } else {
+                                            MaterialTheme.typography.titleLarge
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (index < lines.lastIndex) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    Text(
+                                        text = line,
+                                        style = if (compact) {
+                                            MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp)
+                                        } else {
+                                            MaterialTheme.typography.bodyLarge
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        lineHeight = if (compact) 17.sp else 23.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            if (lines.size <= 1) {
-                val singleLine = lines.firstOrNull() ?: meaning
-                val singleStyle = when {
-                    mutedText -> MaterialTheme.typography.titleMedium
-                    compact -> MaterialTheme.typography.titleMedium
-                    singleLine.length <= 40 -> MaterialTheme.typography.headlineSmall
-                    else -> MaterialTheme.typography.titleLarge
-                }
-                Text(
-                    text = singleLine,
-                    style = singleStyle,
-                    color = if (mutedText) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                val hasLeadingRomaji = isLeadingRomajiLine(lines.first(), romaji)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+            if (compact && showInfoButton) {
+                IconButton(
+                    enabled = infoEnabled,
+                    onClick = onInfoClick,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .then(
+                            if (infoButtonTestTag != null) Modifier.testTag(infoButtonTestTag)
+                            else Modifier
+                        )
                 ) {
-                    lines.forEachIndexed { index, line ->
-                        when {
-                            hasLeadingRomaji && index == 0 -> {
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            (hasLeadingRomaji && index == 1) || (!hasLeadingRomaji && index == 0) -> {
-                                Text(
-                                    text = line,
-                                    style = if (compact) {
-                                        MaterialTheme.typography.titleMedium
-                                    } else {
-                                        MaterialTheme.typography.titleLarge
-                                    },
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (index < lines.lastIndex) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                Text(
-                                    text = line,
-                                    style = if (compact) {
-                                        MaterialTheme.typography.bodyMedium
-                                    } else {
-                                        MaterialTheme.typography.bodyLarge
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    lineHeight = if (compact) 20.sp else 23.sp
-                                )
-                            }
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.ArrowOutward,
+                        contentDescription = resolveString { vocabPractice.detailsButton },
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

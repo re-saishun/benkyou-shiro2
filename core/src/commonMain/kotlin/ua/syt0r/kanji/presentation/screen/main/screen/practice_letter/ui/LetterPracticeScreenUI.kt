@@ -511,6 +511,7 @@ fun LetterPromptModeSelector(
         title = title,
         subtitle = subtitle,
         summaryText = resolveString(selected.titleResolver),
+        showExpandIcon = false,
         testTag = "${testTagPrefix}_accordion",
         modifier = modifier
     ) {

@@ -72,7 +72,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -174,104 +177,119 @@ fun VocabPracticeWritingUI(
 
     val selectedReviewState = rememberUpdatedState(reviewState.selected.value)
 
-    Column(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    val portrait = LocalOrientation.current == Orientation.Portrait
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+    if (portrait) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
         ) {
-            when (LocalOrientation.current) {
-                Orientation.Portrait -> {
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        val inputCanvasSize = minOf(
-                            maxWidth - 40.dp,
-                            maxHeight * 0.48f
-                        ).coerceIn(180.dp, 380.dp)
+            val totalHeight = maxHeight
+            val estimatedButtonsHeight = 96.dp
+            val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
+            val inputCanvasSize = minOf(
+                maxWidth - 40.dp,
+                usableHeight * 0.42f
+            ).coerceIn(176.dp, 300.dp)
+            val canvasSectionHeight = inputCanvasSize + 12.dp
+            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
 
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Progress(
-                                reviewState = reviewState,
-                                revealAnswer = revealAnswer,
-                                onInfoClick = onInfoClick,
-                                onCharacterInfoClick = onCharacterInfoClick,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Input(
-                                    state = selectedReviewState,
-                                    modifier = Modifier.size(inputCanvasSize)
-                                )
-                            }
-                        }
-                    }
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Section 1: Fixed Question Area (Prompt, Meaning & Notes, Character Tiles)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(questionSectionHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Progress(
+                        reviewState = reviewState,
+                        revealAnswer = revealAnswer,
+                        onInfoClick = onInfoClick,
+                        onCharacterInfoClick = onCharacterInfoClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
                 }
 
-                Orientation.Landscape -> {
-                    val progressPane: @Composable RowScope.() -> Unit = {
-                        Progress(
-                            reviewState = reviewState,
-                            revealAnswer = revealAnswer,
-                            onInfoClick = onInfoClick,
-                            onCharacterInfoClick = onCharacterInfoClick,
-                            modifier = Modifier.weight(1f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .padding(20.dp)
-                        )
-                    }
-                    val inputPane: @Composable RowScope.() -> Unit = {
-                        Input(
-                            state = selectedReviewState,
-                            modifier = Modifier.weight(1f)
-                                .fillMaxHeight()
-                                .padding(20.dp)
-                                .wrapContentSize()
-                                .widthIn(max = 400.dp)
-                                .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                        )
-                    }
-
-                    val (firstPane, secondPane) = if (reviewState.leftHandedMode) {
-                        inputPane to progressPane
-                    } else {
-                        progressPane to inputPane
-                    }
-
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        firstPane()
-                        secondPane()
-                    }
+                // Section 2: Fixed Answer Writing Canvas Area
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(canvasSectionHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Input(
+                        state = selectedReviewState,
+                        modifier = Modifier.size(inputCanvasSize)
+                    )
                 }
+
+                // Section 3: Fixed Review Buttons Area
+                VocabWritingAnswerButtons(
+                    resetKey = reviewState,
+                    placeholderAnswers = answers,
+                    buttonsState = buttonsState,
+                    studyCompleted = onStudyCompleted,
+                    answerSelected = handleAnswer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
             }
         }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val progressPane: @Composable RowScope.() -> Unit = {
+                Progress(
+                    reviewState = reviewState,
+                    revealAnswer = revealAnswer,
+                    onInfoClick = onInfoClick,
+                    onCharacterInfoClick = onCharacterInfoClick,
+                    modifier = Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp)
+                )
+            }
+            val inputPane: @Composable RowScope.() -> Unit = {
+                Input(
+                    state = selectedReviewState,
+                    modifier = Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .padding(20.dp)
+                        .wrapContentSize()
+                        .widthIn(max = 400.dp)
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                )
+            }
 
-        VocabWritingAnswerButtons(
-            resetKey = reviewState,
-            placeholderAnswers = answers,
-            buttonsState = buttonsState,
-            studyCompleted = onStudyCompleted,
-            answerSelected = handleAnswer,
-            modifier = Modifier.fillMaxWidth()
-        )
+            val (firstPane, secondPane) = if (reviewState.leftHandedMode) {
+                inputPane to progressPane
+            } else {
+                progressPane to inputPane
+            }
 
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                firstPane()
+                secondPane()
+            }
+
+            VocabWritingAnswerButtons(
+                resetKey = reviewState,
+                placeholderAnswers = answers,
+                buttonsState = buttonsState,
+                studyCompleted = onStudyCompleted,
+                answerSelected = handleAnswer,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
 }
@@ -300,7 +318,8 @@ private fun VocabWritingAnswerButtons(
     }
 
     Box(
-        modifier = modifier.height(IntrinsicSize.Max)
+        modifier = modifier.height(IntrinsicSize.Max),
+        contentAlignment = Alignment.BottomCenter
     ) {
         PracticeAnswerButtonsRow(
             answers = placeholderAnswers,
@@ -308,6 +327,7 @@ private fun VocabWritingAnswerButtons(
             enabled = false,
             onClick = {},
             modifier = Modifier
+                .fillMaxWidth()
                 .graphicsLayer { alpha = 0f }
                 .clearAndSetSemantics { }
         )
@@ -316,20 +336,22 @@ private fun VocabWritingAnswerButtons(
             visible = current !is VocabWritingButtonsState.Hidden,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(120)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.matchParentSize()
         ) {
             when (val state = lastVisibleState.value) {
                 VocabWritingButtonsState.Hidden -> Unit
 
                 VocabWritingButtonsState.StudyButtons -> {
-                    PracticeAnswerButtonsContainer {
+                    PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
-                                .padding(AppListItemDefaults.ListItemDefaultPaddings)
+                                .fillMaxHeight()
+                                .padding(horizontal = 20.dp)
                                 .clip(MaterialTheme.shapes.medium)
                                 .clickable(onClick = studyCompleted)
-                                .width(400.dp)
-                                .padding(Dimens.SpacingBig)
+                                .widthIn(max = 400.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.SpacingBig)
                                 .testTag("vocab_writing_review_button"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
@@ -355,7 +377,8 @@ private fun VocabWritingAnswerButtons(
                 is VocabWritingButtonsState.AnswerButtons -> {
                     PracticeAnswerButtonsRow(
                         answers = state.answers,
-                        onClick = answerSelected
+                        onClick = answerSelected,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -375,7 +398,7 @@ private fun Progress(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
 
         val isRevealedOrStudy = reviewState.isStudyMode.value || revealAnswer.value
@@ -391,20 +414,20 @@ private fun Progress(
                     val wordPrompt = reviewState.vocabReference.kanjiReading
                         ?: reviewState.vocabReference.kanaReading
                         ?: reviewState.kanaReading
-                    VocabPromptCard {
-                        VocabAdaptiveFuriganaText(furiganaString = wordPrompt.toFurigana())
+                    VocabPromptCard(compact = true) {
+                        VocabAdaptiveFuriganaText(furiganaString = wordPrompt.toFurigana(), compact = true)
                     }
                 }
 
                 VocabQuestionMode.Kana -> {
-                    VocabPromptCard {
-                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
+                    VocabPromptCard(compact = true) {
+                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana(), compact = true)
                     }
                 }
 
                 VocabQuestionMode.Romaji -> {
-                    VocabPromptCard {
-                        VocabAdaptiveRomajiText(romaji = reviewState.romaji)
+                    VocabPromptCard(compact = true) {
+                        VocabAdaptiveRomajiText(romaji = reviewState.romaji, compact = true)
                     }
                 }
 
@@ -424,20 +447,20 @@ private fun Progress(
                     } else {
                         reviewState.romaji
                     }
-                    VocabPromptCard(subtitle = wordSubtitle) {
-                        VocabAdaptiveFuriganaText(furiganaString = wordAnswerText.toFurigana())
+                    VocabPromptCard(subtitle = wordSubtitle, compact = true) {
+                        VocabAdaptiveFuriganaText(furiganaString = wordAnswerText.toFurigana(), compact = true)
                     }
                 }
 
                 VocabQuestionMode.Kana -> {
-                    VocabPromptCard(subtitle = reviewState.romaji) {
-                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana())
+                    VocabPromptCard(subtitle = reviewState.romaji, compact = true) {
+                        VocabAdaptiveFuriganaText(furiganaString = reviewState.kanaReading.toFurigana(), compact = true)
                     }
                 }
 
                 VocabQuestionMode.Romaji -> {
-                    VocabPromptCard {
-                        VocabAdaptiveRomajiText(romaji = reviewState.romaji)
+                    VocabPromptCard(compact = true) {
+                        VocabAdaptiveRomajiText(romaji = reviewState.romaji, compact = true)
                     }
                 }
 
@@ -498,10 +521,10 @@ private fun Progress(
                 ) {
                     Text(
                         text = readingHintText,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -511,46 +534,21 @@ private fun Progress(
         AutoscrollCharacterIndicatorRowLaunchedEffect(reviewState, lazyListState)
 
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 420.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Box(
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = { showLettersInfoHelpDialog = true },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("vocab_writing_letters_info_help_button")
-                    ) {
-                        Text(
-                            text = if (isIndonesian) "Info huruf" else "Letters info",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.HelpOutline,
-                            contentDescription = if (isIndonesian) "Info huruf" else "Letters info",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                     state = lazyListState
                 ) {
                     items(reviewState.charactersData) { charData ->
@@ -570,6 +568,34 @@ private fun Progress(
                                     detailDialogCharacter = details
                                 }
                             }
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .minimumInteractiveComponentSize()
+                        .clickable { showLettersInfoHelpDialog = true }
+                        .testTag("vocab_writing_letters_info_help_button"),
+                    contentAlignment = Alignment.TopEnd
+                ) {
+                    Row(
+                        modifier = Modifier.padding(top = 5.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = if (isIndonesian) "Info huruf" else "Letters info",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.HelpOutline,
+                            contentDescription = if (isIndonesian) "Info huruf" else "Letters info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
@@ -651,9 +677,7 @@ private fun CharacterDetailPopupDialog(
         },
         content = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (details) {
@@ -859,39 +883,46 @@ private fun CharacterStateIndicator(
 
     Column(
         modifier = Modifier.width(IntrinsicSize.Max),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-
-        Text(
-            text = characterData.character,
-            color = textColor,
+        Box(
             modifier = Modifier
-                .size(48.dp)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(MaterialTheme.shapes.small)
                 .clickable(
                     enabled = state != CharacterWritingDisplayState.NoWritingData
                 ) {
                     selectedState.value = characterData
                     onTileClick()
-                }
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(2.dp, borderColor, MaterialTheme.shapes.small)
-                .wrapContentSize()
-        )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = characterData.character,
+                color = textColor,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(2.dp, borderColor, MaterialTheme.shapes.small)
+                    .wrapContentSize()
+            )
+        }
 
         Box(
-            Modifier.fillMaxWidth()
+            Modifier
+                .width(30.dp)
                 .height(2.dp)
-                .padding(horizontal = 4.dp)
                 .clip(CircleShape)
                 .background(
                     when (characterData == selectedState.value) {
                         true -> MaterialTheme.colorScheme.onSurface
-                        false -> MaterialTheme.colorScheme.surface
+                        false -> MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                     }
                 )
         )
-
     }
 }
 
