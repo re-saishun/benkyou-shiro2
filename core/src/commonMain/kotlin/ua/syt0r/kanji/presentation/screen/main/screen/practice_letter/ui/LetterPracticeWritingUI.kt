@@ -57,6 +57,8 @@ import ua.syt0r.kanji.presentation.common.FuriganaWordHeadline
 import ua.syt0r.kanji.presentation.common.MultiplatformBackHandler
 import ua.syt0r.kanji.presentation.common.clickable
 import ua.syt0r.kanji.presentation.common.copyCentered
+import ua.syt0r.kanji.presentation.common.resources.string.IndonesianStrings
+import ua.syt0r.kanji.presentation.common.resources.string.LocalStrings
 import ua.syt0r.kanji.presentation.common.resources.string.resolveString
 import ua.syt0r.kanji.presentation.common.theme.Dimens
 import ua.syt0r.kanji.presentation.common.trackItemPosition
@@ -127,11 +129,11 @@ fun LetterPracticeWritingUI(
             val estimatedButtonsHeight = 84.dp
             val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
             val canvasSize = minOf(
-                maxWidth - 16.dp,
-                usableHeight * 0.48f
-            ).coerceIn(190.dp, 360.dp)
-            val canvasSectionHeight = canvasSize + 6.dp
-            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
+                maxWidth - 24.dp,
+                usableHeight * 0.49f
+            ).coerceIn(210.dp, 370.dp)
+            val canvasSectionHeight = canvasSize + 10.dp
+            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(200.dp)
 
             Column(modifier = Modifier.fillMaxSize()) {
                 Material3BottomSheetScaffold(
@@ -153,15 +155,20 @@ fun LetterPracticeWritingUI(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        LetterPracticeWritingInfoSection(
-                            state = infoSectionState,
-                            onExpressionsClick = openBottomSheet,
-                            onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
-                            speakKana = speakKana,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(questionSectionHeight)
-                        )
+                                .height(questionSectionHeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LetterPracticeWritingInfoSection(
+                                state = infoSectionState,
+                                onExpressionsClick = openBottomSheet,
+                                onExpressionSectionCoordinatesUpdate = onExpressionSectionCoordinatesUpdate,
+                                speakKana = speakKana,
+                                modifier = Modifier.width(canvasSize)
+                            )
+                        }
 
                         Box(
                             modifier = Modifier
@@ -262,6 +269,7 @@ fun LetterPracticeWritingUI(
 
 private sealed interface LetterWritingButtonsState {
     object Hidden : LetterWritingButtonsState
+    object SkipStudyButtons : LetterWritingButtonsState
     object StudyButtons : LetterWritingButtonsState
     data class DefaultButtons(
         val answers: PracticeAnswers,
@@ -286,6 +294,8 @@ private fun State<LetterPracticeReviewState.Writing>.toAnswerButtonsState(): Sta
                     )
                 }
 
+                currentState.isStudyMode.value -> LetterWritingButtonsState.SkipStudyButtons
+
                 else -> LetterWritingButtonsState.Hidden
             }
         }
@@ -301,6 +311,7 @@ private fun AnswerButtons(
     answerSelected: (PracticeAnswer) -> Unit,
     modifier: Modifier
 ) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
     val current = letterWritingButtonsState.value
     val lastVisibleState = remember(resetKey) {
         mutableStateOf<LetterWritingButtonsState>(LetterWritingButtonsState.Hidden)
@@ -332,6 +343,40 @@ private fun AnswerButtons(
         ) {
             when (val writingButtonsState = lastVisibleState.value) {
                 LetterWritingButtonsState.Hidden -> Unit
+
+                LetterWritingButtonsState.SkipStudyButtons -> {
+                    PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(horizontal = 20.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(studyCompleted)
+                                .widthIn(max = 400.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.SpacingBig),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = if (isIndonesian) "Lewati" else "Skip",
+                                style = MaterialTheme.typography.bodyLarge.copyCentered(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Default.NavigateNext,
+                                contentDescription = if (isIndonesian) "Lewati" else "Skip",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(24.dp, 24.dp)
+                                    .wrapContentSize(Alignment.CenterStart)
+                            )
+                        }
+                    }
+                }
 
                 LetterWritingButtonsState.StudyButtons -> {
                     PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {

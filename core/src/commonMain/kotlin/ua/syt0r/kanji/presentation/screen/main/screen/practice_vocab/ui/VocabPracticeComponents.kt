@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -120,27 +121,32 @@ fun VocabPromptCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = if (compact) 520.dp else 560.dp),
-        shape = RoundedCornerShape(if (compact) 14.dp else 20.dp),
+            .then(if (compact) Modifier else Modifier.widthIn(max = 560.dp)),
+        shape = RoundedCornerShape(if (compact) 16.dp else 20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (compact) Modifier.heightIn(min = 104.dp) else Modifier)
                 .padding(
-                    horizontal = if (compact) 16.dp else 20.dp,
-                    vertical = if (compact) 14.dp else 22.dp
+                    horizontal = if (compact) 18.dp else 20.dp,
+                    vertical = if (compact) 20.dp else 22.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp, Alignment.CenterVertically)
         ) {
             content()
 
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    style = if (compact) {
+                        MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 23.sp)
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
@@ -158,27 +164,27 @@ fun VocabAdaptiveFuriganaText(
     val charLength = furiganaString.withoutAnnotations().length
     val textStyle = if (compact) {
         when {
-            charLength <= 4 -> MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 36.sp,
+            charLength <= 4 -> MaterialTheme.typography.displayMedium.copy(
+                fontSize = 54.sp,
+                lineHeight = 62.sp,
+                textAlign = TextAlign.Center
+            )
+
+            charLength <= 7 -> MaterialTheme.typography.displaySmall.copy(
+                fontSize = 42.sp,
+                lineHeight = 50.sp,
+                textAlign = TextAlign.Center
+            )
+
+            charLength <= 11 -> MaterialTheme.typography.headlineLarge.copy(
+                fontSize = 34.sp,
                 lineHeight = 42.sp,
                 textAlign = TextAlign.Center
             )
 
-            charLength <= 7 -> MaterialTheme.typography.headlineMedium.copy(
+            else -> MaterialTheme.typography.headlineSmall.copy(
                 fontSize = 28.sp,
                 lineHeight = 35.sp,
-                textAlign = TextAlign.Center
-            )
-
-            charLength <= 11 -> MaterialTheme.typography.titleLarge.copy(
-                fontSize = 24.sp,
-                lineHeight = 30.sp,
-                textAlign = TextAlign.Center
-            )
-
-            else -> MaterialTheme.typography.titleMedium.copy(
-                fontSize = 20.sp,
-                lineHeight = 26.sp,
                 textAlign = TextAlign.Center
             )
         }
@@ -213,7 +219,7 @@ fun VocabAdaptiveFuriganaText(
     FuriganaText(
         furiganaString = furiganaString,
         textStyle = textStyle,
-        annotationTextStyle = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyMedium,
+        annotationTextStyle = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
         modifier = modifier
     )
 }
@@ -226,19 +232,19 @@ fun VocabAdaptiveRomajiText(
 ) {
     val textStyle = if (compact) {
         when {
-            romaji.length <= 12 -> MaterialTheme.typography.headlineSmall.copy(
-                fontSize = 28.sp,
-                lineHeight = 34.sp
+            romaji.length <= 12 -> MaterialTheme.typography.displaySmall.copy(
+                fontSize = 40.sp,
+                lineHeight = 48.sp
             )
 
-            romaji.length <= 22 -> MaterialTheme.typography.titleLarge.copy(
-                fontSize = 24.sp,
-                lineHeight = 30.sp
+            romaji.length <= 22 -> MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 32.sp,
+                lineHeight = 39.sp
             )
 
-            else -> MaterialTheme.typography.titleMedium.copy(
-                fontSize = 20.sp,
-                lineHeight = 26.sp
+            else -> MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 26.sp,
+                lineHeight = 33.sp
             )
         }
     } else {
@@ -288,8 +294,8 @@ fun VocabMeaningCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = if (compact) 520.dp else 560.dp),
-        shape = RoundedCornerShape(if (compact) 14.dp else 16.dp),
+            .then(if (compact) Modifier else Modifier.widthIn(max = 560.dp)),
+        shape = RoundedCornerShape(if (compact) 16.dp else 16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {

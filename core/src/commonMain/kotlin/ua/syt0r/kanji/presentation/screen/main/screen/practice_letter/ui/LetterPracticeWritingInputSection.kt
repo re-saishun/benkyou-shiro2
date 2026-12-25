@@ -22,10 +22,12 @@ fun LetterPracticeWritingInputSection(
 ) {
 
     val writerState = remember { derivedStateOf { state.value.writerState.value } }
+    val isStudyMode = remember { derivedStateOf { state.value.isStudyMode.value } }
 
     CharacterWriterDecorations(
         modifier = modifier,
-        state = writerState
+        state = writerState,
+        showStudyModeIndicator = isStudyMode.value
     ) {
 
         val transition = updateTransition(

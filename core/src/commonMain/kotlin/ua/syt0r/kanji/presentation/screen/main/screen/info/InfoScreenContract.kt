@@ -5,6 +5,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.appendPathSegments
 import io.ktor.http.buildUrl
 import kotlinx.coroutines.CoroutineScope
+import ua.syt0r.kanji.core.jisho.JishoWordEntry
 
 interface InfoScreenContract {
 
@@ -26,6 +27,10 @@ interface InfoScreenContract {
 
     interface ViewModel {
         val state: State<ScreenState>
+        val addingJishoSlug: State<String?>
+        val jishoSaveNotice: State<String?>
+        fun clearJishoSaveNotice()
+        fun addJishoEntryToDetail(entry: JishoWordEntry, onSaved: () -> Unit = {})
     }
 
     sealed interface ScreenState {

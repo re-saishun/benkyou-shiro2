@@ -17,7 +17,8 @@ val infoScreenModule = module {
 
     factory<InfoScreenContract.LoadVocabStateUseCase> {
         InfoLoadVocabStateUseCase(
-            appDataRepository = get()
+            appDataRepository = get(),
+            appPreferences = get()
         )
     }
 
@@ -27,7 +28,10 @@ val infoScreenModule = module {
             screenData = it.component2(),
             loadLetterStateUseCase = get(),
             loadVocabStateUseCase = get(),
-            analyticsManager = get()
+            analyticsManager = get(),
+            appDataRepository = get(),
+            appPreferences = get(),
+            networkClients = get()
         )
     }
 

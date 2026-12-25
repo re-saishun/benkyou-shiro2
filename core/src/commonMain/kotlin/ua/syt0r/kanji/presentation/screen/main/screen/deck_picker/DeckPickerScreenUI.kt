@@ -2,8 +2,13 @@ package ua.syt0r.kanji.presentation.screen.main.screen.deck_picker
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -522,8 +528,8 @@ private fun StudyPacksCatalogDialog(
         content = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 PackSourceTabs(
@@ -614,18 +620,39 @@ private fun StudyPacksCatalogDialog(
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = appColors.textMuted
                                             )
+                                            val arrowRotation by animateFloatAsState(
+                                                targetValue = if (isExpanded) 180f else 0f,
+                                                animationSpec = tween(
+                                                    durationMillis = 220,
+                                                    easing = FastOutSlowInEasing
+                                                ),
+                                                label = "pack_accordion_arrow"
+                                            )
                                             Icon(
-                                                imageVector = if (isExpanded) {
-                                                    Icons.Default.KeyboardArrowUp
-                                                } else {
-                                                    Icons.Default.KeyboardArrowDown
-                                                },
+                                                imageVector = Icons.Default.KeyboardArrowDown,
                                                 contentDescription = null,
-                                                tint = appColors.textMuted
+                                                tint = appColors.textMuted,
+                                                modifier = Modifier.rotate(arrowRotation)
                                             )
                                         }
 
-                                        AnimatedVisibility(visible = isExpanded) {
+                                        AnimatedVisibility(
+                                            visible = isExpanded,
+                                            enter = expandVertically(
+                                                animationSpec = tween(
+                                                    durationMillis = 260,
+                                                    easing = FastOutSlowInEasing
+                                                ),
+                                                expandFrom = Alignment.Top
+                                            ) + fadeIn(animationSpec = tween(durationMillis = 190)),
+                                            exit = shrinkVertically(
+                                                animationSpec = tween(
+                                                    durationMillis = 220,
+                                                    easing = FastOutSlowInEasing
+                                                ),
+                                                shrinkTowards = Alignment.Top
+                                            ) + fadeOut(animationSpec = tween(durationMillis = 140))
+                                        ) {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()

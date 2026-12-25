@@ -15,6 +15,12 @@ fun InfoScreen(
 
     InfoScreenUI(
         state = viewModel.state,
+        addingJishoSlug = viewModel.addingJishoSlug,
+        jishoSaveNotice = viewModel.jishoSaveNotice,
+        onClearJishoSaveNotice = viewModel::clearJishoSaveNotice,
+        onAddJishoEntryToDetail = { entry, onSaved ->
+            viewModel.addJishoEntryToDetail(entry, onSaved)
+        },
         onUpButtonClick = { mainNavigationState.navigateBack() },
         onLetterClick = {
             val nextScreenData = InfoScreenData.Letter(it)

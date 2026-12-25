@@ -7,7 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ua.syt0r.kanji.presentation.common.resources.icon.ExtraIcons
 import ua.syt0r.kanji.presentation.common.resources.icon.Help
+import ua.syt0r.kanji.presentation.common.theme.extraColorScheme
 import ua.syt0r.kanji.presentation.common.theme.snapToBiggerContainerCrossfadeTransitionSpec
 import ua.syt0r.kanji.presentation.common.ui.kanji.KanjiBackground
 
@@ -35,6 +39,7 @@ import ua.syt0r.kanji.presentation.common.ui.kanji.KanjiBackground
 fun CharacterWriterDecorations(
     modifier: Modifier,
     state: State<CharacterWriterState?>,
+    showStudyModeIndicator: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
 
@@ -51,6 +56,17 @@ fun CharacterWriterDecorations(
 
         KanjiBackground(Modifier.fillMaxSize())
         content()
+        if (showStudyModeIndicator) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .width(24.dp)
+                    .height(10.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.extraColorScheme.due)
+            )
+        }
         SingleStrokeInputButtons(state)
         MultiStrokeInputButtons(state)
         SummaryButtons(state)

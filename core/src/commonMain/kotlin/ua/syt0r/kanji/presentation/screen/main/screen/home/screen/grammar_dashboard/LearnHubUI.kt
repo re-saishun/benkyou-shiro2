@@ -1,6 +1,9 @@
 package ua.syt0r.kanji.presentation.screen.main.screen.home.screen.grammar_dashboard
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -226,8 +229,14 @@ internal fun LearnCatalogDialog(
         content = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = tween(
+                            durationMillis = 240,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 PackSourceTabs(

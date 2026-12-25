@@ -94,7 +94,6 @@ fun ExperimentalMultiplatformDialog(
 
         Column(
             modifier = Modifier
-                .height(IntrinsicSize.Max)
                 .padding(top = 20.dp, bottom = 10.dp)
         ) {
 
@@ -128,7 +127,7 @@ fun ExperimentalMultiplatformDialog(
                 modifier = Modifier
                     .padding(horizontal = if (paddedContent) 20.dp else 0.dp)
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .verticalScroll(contentScrollState),
                 verticalArrangement = contentVerticalArrangement
             ) {

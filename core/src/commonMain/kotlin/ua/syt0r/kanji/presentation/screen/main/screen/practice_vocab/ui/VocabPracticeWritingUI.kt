@@ -161,6 +161,7 @@ fun VocabPracticeWritingUI(
                 .all { it.writerState.value.progress.value is CharacterWritingProgress.Completed.Idle }
 
             when {
+                state.isStudyMode.value && !allCompletedIdle -> VocabWritingButtonsState.SkipStudyButtons
                 !allCompletedIdle -> VocabWritingButtonsState.Hidden
                 state.isStudyMode.value -> VocabWritingButtonsState.StudyButtons
                 else -> VocabWritingButtonsState.AnswerButtons(currentAnswers)
@@ -185,24 +186,24 @@ fun VocabPracticeWritingUI(
         ) {
             val totalHeight = maxHeight
             val estimatedButtonsHeight = 84.dp
-            val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(320.dp)
+            val usableHeight = (totalHeight - estimatedButtonsHeight).coerceAtLeast(360.dp)
             val inputCanvasSize = minOf(
-                maxWidth - 16.dp,
-                usableHeight * 0.48f
-            ).coerceIn(190.dp, 360.dp)
-            val canvasSectionHeight = inputCanvasSize + 6.dp
-            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(180.dp)
+                maxWidth - 24.dp,
+                usableHeight * 0.49f
+            ).coerceIn(210.dp, 370.dp)
+            val canvasSectionHeight = inputCanvasSize + 10.dp
+            val questionSectionHeight = (usableHeight - canvasSectionHeight).coerceAtLeast(200.dp)
 
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Section 1: Fixed Question Area (aligned tight to top bar)
+                // Section 1: Fixed Question Area (matching canvas outer width exactly)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(questionSectionHeight),
-                    contentAlignment = Alignment.TopCenter
+                    contentAlignment = Alignment.Center
                 ) {
                     Progress(
                         reviewState = reviewState,
@@ -210,13 +211,13 @@ fun VocabPracticeWritingUI(
                         onInfoClick = onInfoClick,
                         onCharacterInfoClick = onCharacterInfoClick,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(inputCanvasSize)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(top = 10.dp, bottom = 6.dp)
                     )
                 }
 
-                // Section 2: Fixed Answer Writing Canvas Area (enlarged, minimal side margin)
+                // Section 2: Fixed Answer Writing Canvas Area
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -225,6 +226,7 @@ fun VocabPracticeWritingUI(
                 ) {
                     Input(
                         state = selectedReviewState,
+                        showStudyModeIndicator = reviewState.isStudyMode.value,
                         modifier = Modifier.size(inputCanvasSize)
                     )
                 }
@@ -261,6 +263,7 @@ fun VocabPracticeWritingUI(
             val inputPane: @Composable RowScope.() -> Unit = {
                 Input(
                     state = selectedReviewState,
+                    showStudyModeIndicator = reviewState.isStudyMode.value,
                     modifier = Modifier.weight(1f)
                         .fillMaxHeight()
                         .padding(20.dp)
@@ -296,6 +299,7 @@ fun VocabPracticeWritingUI(
 
 private sealed interface VocabWritingButtonsState {
     object Hidden : VocabWritingButtonsState
+    object SkipStudyButtons : VocabWritingButtonsState
     object StudyButtons : VocabWritingButtonsState
     data class AnswerButtons(val answers: PracticeAnswers) : VocabWritingButtonsState
 }
@@ -309,6 +313,7 @@ private fun VocabWritingAnswerButtons(
     answerSelected: (PracticeAnswer) -> Unit,
     modifier: Modifier
 ) {
+    val isIndonesian = LocalStrings.current === IndonesianStrings
     val current = buttonsState.value
     val lastVisibleState = remember(resetKey) {
         mutableStateOf<VocabWritingButtonsState>(VocabWritingButtonsState.Hidden)
@@ -340,6 +345,41 @@ private fun VocabWritingAnswerButtons(
         ) {
             when (val state = lastVisibleState.value) {
                 VocabWritingButtonsState.Hidden -> Unit
+
+                VocabWritingButtonsState.SkipStudyButtons -> {
+                    PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(horizontal = 20.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(onClick = studyCompleted)
+                                .widthIn(max = 400.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.SpacingBig)
+                                .testTag("vocab_writing_skip_study_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingMid)
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = if (isIndonesian) "Lewati" else "Skip",
+                                style = MaterialTheme.typography.bodyLarge.copyCentered(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Default.NavigateNext,
+                                contentDescription = if (isIndonesian) "Lewati" else "Skip",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(24.dp, 24.dp)
+                                    .wrapContentSize(Alignment.CenterStart)
+                            )
+                        }
+                    }
+                }
 
                 VocabWritingButtonsState.StudyButtons -> {
                     PracticeAnswerButtonsContainer(modifier = Modifier.fillMaxSize()) {
@@ -439,13 +479,24 @@ private fun Progress(
                             sanitizePickerMeaningPrompt(reviewState.meaning, reviewState.romaji)
                         else -> sanitizeHiraganaHints(reviewState.meaning)
                     }
+                    val meaningStyle = when {
+                        promptMeaning.length <= 24 -> MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp
+                        )
+                        promptMeaning.length <= 50 -> MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 25.sp,
+                            lineHeight = 31.sp
+                        )
+                        else -> MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 21.sp,
+                            lineHeight = 27.sp
+                        )
+                    }
                     VocabPromptCard(compact = true) {
                         Text(
                             text = promptMeaning,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 22.sp,
-                                lineHeight = 29.sp
-                            ),
+                            style = meaningStyle,
                             fontWeight = FontWeight.SemiBold,
                             color = if (showMeaningContent) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -573,12 +624,10 @@ private fun Progress(
         AutoscrollCharacterIndicatorRowLaunchedEffect(reviewState, lazyListState)
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth()
@@ -849,11 +898,13 @@ private fun VocabAnimatedKanjiPreview(
 @Composable
 private fun Input(
     state: State<VocabCharacterWritingData>,
+    showStudyModeIndicator: Boolean,
     modifier: Modifier
 ) {
 
     CharacterWriterDecorations(
         modifier = modifier,
+        showStudyModeIndicator = showStudyModeIndicator,
         state = remember {
             derivedStateOf {
                 state.value.let { it as? VocabCharacterWritingData.WithStrokes }?.writerState?.value

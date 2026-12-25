@@ -60,6 +60,7 @@ interface PreferencesContract {
         val geminiApiUsageJson: SuspendedProperty<String>
         val learnFuriganaEnabled: SuspendedProperty<Boolean>
         val referenceTranslationHistoryJson: SuspendedProperty<String>
+        val customVocabDetailsJson: SuspendedProperty<String>
 
         val dailyResetTime: SuspendedProperty<LocalTime>
         val contentLanguage: SuspendedProperty<PreferencesContentLanguage>

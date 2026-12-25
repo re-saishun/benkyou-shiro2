@@ -39,6 +39,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -60,6 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 import ua.syt0r.kanji.Res
 import ua.syt0r.kanji.core.app_data.Sentence
 import ua.syt0r.kanji.core.app_data.data.JapaneseWord
+import ua.syt0r.kanji.core.jisho.JishoWordEntry
 import ua.syt0r.kanji.info_no_data_copy
 import ua.syt0r.kanji.info_no_data_jisho
 import ua.syt0r.kanji.info_no_data_letter
@@ -88,11 +90,17 @@ fun InfoScreenUI(
     state: State<ScreenState>,
     onUpButtonClick: () -> Unit,
     onLetterClick: (String) -> Unit,
-    onWordClick: (JapaneseWord) -> Unit
+    onWordClick: (JapaneseWord) -> Unit,
+    addingJishoSlug: State<String?> = remember { mutableStateOf(null) },
+    jishoSaveNotice: State<String?> = remember { mutableStateOf(null) },
+    onClearJishoSaveNotice: () -> Unit = {},
+    onAddJishoEntryToDetail: (JishoWordEntry, onSaved: () -> Unit) -> Unit = { _, _ -> }
 ) {
 
     ScreenLayout(
         state = state,
+        noticeMessage = jishoSaveNotice.value,
+        onClearNotice = onClearJishoSaveNotice,
         toolbar = {
             TopAppBar(
                 title = { Text(text = "") },
@@ -164,6 +172,16 @@ fun InfoScreenUI(
                     JishoSearchDialog(
                         initialQuery = searchTerm,
                         onDismiss = { showJishoDialog = false },
+                        onAddToDetail = if (it is InfoScreenData.Vocab) {
+                            { entry ->
+                                onAddJishoEntryToDetail(entry) {
+                                    showJishoDialog = false
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        addingToDetailSlug = addingJishoSlug.value,
                         allowSaveToDeck = true
                     )
                 }
@@ -185,6 +203,8 @@ fun InfoScreenUI(
 @Composable
 private fun ScreenLayout(
     state: State<ScreenState>,
+    noticeMessage: String?,
+    onClearNotice: () -> Unit,
     toolbar: @Composable () -> Unit,
     letter: @Composable (LetterInfoData, LazyListState, ExtraListSpacerState) -> Unit,
     vocab: @Composable (VocabInfoData, LazyListState, ExtraListSpacerState) -> Unit,
@@ -193,6 +213,12 @@ private fun ScreenLayout(
 
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(noticeMessage) {
+        val msg = noticeMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onClearNotice()
+    }
 
     val listState = rememberLazyListState()
 

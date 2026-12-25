@@ -12,6 +12,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+@Serializable
+data class JishoWordSense(
+    val definitions: List<String> = emptyList(),
+    val partsOfSpeech: List<String> = emptyList()
+)
+
 data class JishoWordEntry(
     val slug: String,
     val kanji: String?,
@@ -19,7 +25,8 @@ data class JishoWordEntry(
     val meanings: List<String>,
     val partsOfSpeech: List<String>,
     val jlpt: List<String>,
-    val isCommon: Boolean
+    val isCommon: Boolean,
+    val senses: List<JishoWordSense> = emptyList()
 ) {
     val primaryDisplay: String get() = kanji ?: kana
     val primaryMeaning: String get() = meanings.joinToString("; ")
@@ -82,15 +89,17 @@ object JishoApiClient {
                     ?: item.slug.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
                 val kanji = jp?.word?.takeIf { it.isNotBlank() && it != kana }
-                val meanings = item.senses
-                    .flatMap { it.englishDefinitions }
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
+                val parsedSenses = item.senses.mapNotNull { sense ->
+                    val defs = sense.englishDefinitions.map { it.trim() }.filter { it.isNotEmpty() }
+                    if (defs.isEmpty()) return@mapNotNull null
+                    val sensePos = sense.partsOfSpeech.map { it.trim() }.filter { it.isNotEmpty() }
+                    JishoWordSense(definitions = defs, partsOfSpeech = sensePos)
+                }
+                val meanings = parsedSenses
+                    .flatMap { it.definitions }
                     .distinct()
-                val pos = item.senses
+                val pos = parsedSenses
                     .flatMap { it.partsOfSpeech }
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
                     .distinct()
                 JishoWordEntry(
                     slug = item.slug,
@@ -99,7 +108,8 @@ object JishoApiClient {
                     meanings = meanings,
                     partsOfSpeech = pos,
                     jlpt = item.jlpt,
-                    isCommon = item.isCommon
+                    isCommon = item.isCommon,
+                    senses = parsedSenses
                 )
             }
         }

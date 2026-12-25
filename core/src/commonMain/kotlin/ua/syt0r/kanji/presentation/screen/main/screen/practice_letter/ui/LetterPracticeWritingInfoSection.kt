@@ -152,7 +152,7 @@ fun LetterPracticeWritingInfoSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(top = 10.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val questionMode = currentSectionData.layoutConfiguration.questionMode

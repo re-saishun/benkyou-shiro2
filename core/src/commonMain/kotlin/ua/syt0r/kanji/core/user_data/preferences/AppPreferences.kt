@@ -253,6 +253,13 @@ class AppPreferences(
         affectSync = true
     )
 
+    override val customVocabDetailsJson: SuspendedProperty<String> = createProperty(
+        type = StringSuspendedPropertyType,
+        key = "custom_vocab_details_json",
+        initialValue = { "" },
+        affectSync = true
+    )
+
     override val dailyResetTime: SuspendedProperty<LocalTime> = createProperty(
         type = LocalTimeSuspendedPropertyType,
         key = "daily_reset_time",

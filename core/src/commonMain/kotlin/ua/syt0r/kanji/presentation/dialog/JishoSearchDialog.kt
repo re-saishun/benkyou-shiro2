@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,8 @@ fun JishoSearchDialog(
     initialQuery: String,
     onDismiss: () -> Unit,
     onSelectEntry: ((JishoWordEntry) -> Unit)? = null,
+    onAddToDetail: ((JishoWordEntry) -> Unit)? = null,
+    addingToDetailSlug: String? = null,
     allowSaveToDeck: Boolean = true
 ) {
     val networkClients = koinInject<NetworkClients>()
@@ -238,13 +241,36 @@ fun JishoSearchDialog(
                                                             clipboardManager.setText(
                                                                 AnnotatedString("${entry.primaryDisplay} (${entry.kana}) — ${entry.primaryMeaning}")
                                                             )
-                                                        }
+                                                        },
+                                                        modifier = Modifier.testTag("jisho_copy_button")
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.ContentCopy,
                                                             contentDescription = if (isIndonesian) "Salin" else "Copy",
                                                             modifier = Modifier.size(18.dp)
                                                         )
+                                                    }
+                                                }
+                                                if (onAddToDetail != null && onSelectEntry == null) {
+                                                    val isSavingThis = addingToDetailSlug == entry.slug
+                                                    val anySaving = addingToDetailSlug != null
+                                                    IconButton(
+                                                        onClick = { onAddToDetail(entry) },
+                                                        enabled = !anySaving,
+                                                        modifier = Modifier.testTag("jisho_add_to_detail_button")
+                                                    ) {
+                                                        if (isSavingThis) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(18.dp),
+                                                                strokeWidth = 2.dp
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Save,
+                                                                contentDescription = if (isIndonesian) "Tambah ke detail" else "Add to detail",
+                                                                modifier = Modifier.size(19.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 if (allowSaveToDeck && onSelectEntry == null) {
@@ -256,7 +282,8 @@ fun JishoSearchDialog(
                                                                 meaning = entry.meanings.take(3).joinToString(", "),
                                                                 dictionaryId = null
                                                             )
-                                                        }
+                                                        },
+                                                        modifier = Modifier.testTag("jisho_add_to_deck_button")
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.Add,
